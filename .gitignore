@@ -1,8 +1,24 @@
+# deps / build
 node_modules/
+dist/
+build/
+*.tsbuildinfo
+
+# legacy python (pre-relocation mainline)
 __pycache__/
 *.pyc
 .venv/
 venv/
+
+# compose runtime data + operator-supplied extension binaries (see NOTES.md)
+compose/pg-data*/
+compose/extensions/lib/*.so
+compose/extensions/share/extension/pgrdf--*.sql
+
+# test / playwright output
+test-results/
+playwright-report/
+artifacts/
+
+# os
 .DS_Store
-dist/
-build/

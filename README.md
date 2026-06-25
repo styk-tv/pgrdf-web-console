@@ -1,63 +1,54 @@
-# project-azure-pgRDF
+# pgRDF Web Console
 
-A scale-to-zero pgRDF deployment, packaged as a Marketplace SaaS offer (Microsoft ISV Success partnership).
+A local web workbench for exploring a [**pgRDF**](https://github.com/styk-tv/pgRDF)
+database — SPARQL editor, the translated-SQL view, a named-graph browser, and a
+graph-scoped materialize action — served from a small Node + TypeScript server
+that talks to Postgres over `postgres.js`.
 
-> **Status: v0.1 scaffolding.** Folder layout + UI files unpacked + FastAPI shell + auth copied from asset-gateway. Not yet runnable end-to-end. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the picture.
+Pinned to pgRDF **v0.6.14**. This repo is the standalone console, sibling to
+`../pgRDF`; it contains no Azure / SaaS wrapper and no vendored extension
+binaries.
 
-## Topology
+## What's here
 
-One project = one isolated tenant:
+- `src/server.ts` → `src/app-server.ts` — the Node HTTP server: serves the UI
+  from `src/ui/` and exposes the local JSON APIs.
+- `src/pgrdf-console.ts` — bootstraps/seeds local graphs, vendors ontology
+  graphs from `fixtures/ontologies.manifest.json`, runs the SPARQL / SQL
+  introspection calls against `pgrdf.*`.
+- `src/pgrdf-workbench.ts` — the workbench model (graph grouping, quick
+  queries, generated-SQL surfacing).
+- `src/local-semantic-workbench.ts` — a Turtle-backed browse fallback for when
+  the live dictionary surface is degraded.
+- `src/ui/` — the JSX UI shell (`workbench-shell`, `canvas`, `browser`,
+  `sidebar`, `progression-rail`, `code-block-card`, `tweaks-panel`).
+- `compose/` — a local-dev Postgres stack with `shared_preload_libraries=pgrdf`.
+- `fixtures/ontologies/` — the vendored ontology bundle the console can load.
 
-```
-                            Marketplace subscribe → CLI provisioner
-                                          │
-                  ┌───────────────────────┴─────────────────────────┐
-                  │                                                 │
-        ┌─────────▼──────────┐                       ┌──────────────▼─────────────┐
-        │  ACA Container App │                       │ Azure Files (Premium SMB)  │
-        │  (scale-to-zero)   │ ◀── private 5432 ──▶  │  CMK = team's KEK in KV    │
-        │  postgres + pgRDF  │                       │  /var/lib/postgresql/data  │
-        │  + AGE + FDW       │                       └────────────────────────────┘
-        │  + FastAPI sidecar │
-        └─────────┬──────────┘
-                  │ ingress (public HTTPS)
-                  ▼
-       https://<project>.nicedune-XXX.westeurope.azurecontainerapps.io/
-                  │
-       ┌──────────┴──────────────────┐
-       │ /ui/  → React Console SPA   │  (browser-side React 18 + Babel-standalone)
-       │ /api/v1/* → REST API        │  (Bearer JWT via id.tech.games/realms/techgames)
-       │ /health → public            │
-       └─────────────────────────────┘
-```
+## Run
 
-- **TCP (5432) is never publicly exposed.** All access flows through the FastAPI sidecar.
-- **Bearer JWT** is the only auth perimeter. Cookie-based Easy Auth is OFF.
-- **Cryptographic team isolation:** each team in Keycloak has its own KEK in Key Vault; each project's Azure Files share is encrypted with that team's KEK. Different teams' projects cannot mount each other's volumes even with the same managed identity.
+The extension binaries are operator-supplied — see [`NOTES.md`](./NOTES.md)
+to drop the v0.6.14 `.so` / `.sql` into `compose/extensions/` first (from the
+attested OCI bundle or a `../pgRDF` build).
 
-## Local-dev (planned, not yet wired)
-
-```bash
-docker-compose up        # pg-with-pgRDF + fastapi + fake-keycloak
-open http://localhost:8000/ui/
+```sh
+npm install
+npm run db:up      # stock postgres:17 + pgrdf on host port 55442
+npm run app        # console server on http://127.0.0.1:3301/
 ```
 
-## Deploy a new project (planned)
+Then open <http://127.0.0.1:3301/>.
 
-```bash
-./infra/new-project.sh <project-slug> <team-id>
-# Provisions ACA app + Azure Files share + KEK ref. Prints the project URL.
-```
+- `npm run smoke` — minimal `postgres.js` connectivity + version smoke.
+- `npm test` — the Node unit tests (console helpers, workbench, smoke).
+- `npm run test:ui` — the Playwright UI checks.
 
-## What's in the box
+The `db:*` scripts use an isolated compose project (`codex002_pgrdf`, host port
+`55442`) so they don't collide with other local pgRDF / pgCK containers.
 
-| Path | Purpose |
-|---|---|
-| [`LLD_ Ontology-Driven Architecture on Azure.md`](LLD_ Ontology-Driven Architecture on Azure.md) | Low-Level Design (the picture, the FDW model, the controller procs) |
-| [`app/`](app/) | FastAPI sidecar — auth middleware, routes, static SPA serving |
-| [`app/static/ui/`](app/static/ui/) | The pgRDF Console (React 18 + Babel-standalone, no build step) |
-| [`sql/`](sql/) | One-time init SQL: extensions, FDW, ontology tables, controller procs |
-| [`infra/`](infra/) | Bicep templates + provisioning scripts |
-| [`tools/`](tools/) | `build.sh`, `deploy.sh`, `seed.sh` |
-| [`tests/`](tests/) | smoke + cold-start tests |
-| [`docs/`](docs/) | architecture, marketplace offer draft, onboarding |
+## Relationship to pgRDF
+
+This console is a **client** of pgRDF; it ships no extension code. The contract
+it targets is the v0.6.14 surface — `pgrdf.version()`, `pgrdf.sparql()`,
+`pgrdf.parse_turtle()`, `pgrdf.add_graph()` / `drop_graph()`, `pgrdf.materialize()`.
+See [`vendor/pgRDF.SOURCE`](./vendor/pgRDF.SOURCE).

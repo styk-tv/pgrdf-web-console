@@ -1,0 +1,28 @@
+{
+  "name": "codex-002-pgrdf-smoke",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "db:up": "docker compose -p codex002_pgrdf -f compose/compose.codex002.yml --env-file compose/.env.codex002 up -d",
+    "db:down": "docker compose -p codex002_pgrdf -f compose/compose.codex002.yml --env-file compose/.env.codex002 down",
+    "db:logs": "docker compose -p codex002_pgrdf -f compose/compose.codex002.yml --env-file compose/.env.codex002 logs -f postgres",
+    "db:psql": "docker compose -p codex002_pgrdf -f compose/compose.codex002.yml --env-file compose/.env.codex002 exec postgres psql -U pgrdf -d pgrdf",
+    "app": "PGRDF_HOST=127.0.0.1 PGRDF_PORT=55442 tsx src/server.ts",
+    "start": "PGRDF_HOST=127.0.0.1 PGRDF_PORT=55442 tsx src/server.ts",
+    "smoke": "PGRDF_HOST=127.0.0.1 PGRDF_PORT=55442 tsx src/smoke.ts",
+    "test": "PGRDF_HOST=127.0.0.1 PGRDF_PORT=55442 node --import tsx --test --test-concurrency=1 src/*.test.ts",
+    "test:ui": "playwright test tests/ui/playground.spec.ts"
+  },
+  "dependencies": {
+    "n3": "^2.0.3",
+    "pg": "^8.16.0",
+    "postgres": "^3.4.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.60.0",
+    "@types/node": "^24.10.1",
+    "@types/pg": "^8.15.6",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,0 +1,29 @@
+services:
+  postgres:
+    image: docker.io/library/postgres:17.4-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pgrdf
+    ports:
+      - "${POSTGRES_PORT}:5432"
+    volumes:
+      - pg-data-codex002:/var/lib/postgresql/data
+      - ./extensions/lib/pgrdf.so:/usr/lib/postgresql/17/lib/pgrdf.so:ro
+      - ./extensions/share/extension/pgrdf.control:/usr/share/postgresql/17/extension/pgrdf.control:ro
+      - ./extensions/share/extension/pgrdf--0.6.14.sql:/usr/share/postgresql/17/extension/pgrdf--0.6.14.sql:ro
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+      - ./fixtures:/fixtures:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pg-data-codex002:
