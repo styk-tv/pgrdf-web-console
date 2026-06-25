@@ -1,0 +1,9 @@
+# pgRDF.SOURCE
+
+This Console targets the pgRDF PostgreSQL extension. As a standalone repo it
+references pgRDF as a sibling checkout (../pgRDF — styk-tv/pgRDF) or a pinned
+release (oras pull ghcr.io/styk-tv/pgrdf-bundle:<ver>). Do not vendor a copy.
+
+Origin: project-azure-pgRDF (sku/pgrdf/v0.1, 2026-05-27) — the live-query admin
+console. Next: evolve toward the codex_002 "Workbench" (live query + graph
+exploration, non-Azure) as the newest base, and de-Azure the SaaS wrapper.
