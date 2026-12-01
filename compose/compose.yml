@@ -1,6 +1,13 @@
+# pgRDF.Web.Console — dedicated, isolated pgRDF backend for THIS project.
+# Launched via colima docker (no local PostgreSQL). pgRDF 0.6.17 is mounted as an
+# operator-supplied extension into stock postgres:17.4-bookworm (glibc/arm64).
+# Project + container are prefixed `pgrdfweb-` so this instance is unambiguously ours.
+name: pgrdfweb
+
 services:
   postgres:
     image: docker.io/library/postgres:17.4-bookworm
+    container_name: pgrdfweb-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
@@ -11,12 +18,19 @@ services:
       - -c
       - shared_preload_libraries=pgrdf
     ports:
+      # host port (>57000, fixed) -> container 5432
       - "${POSTGRES_PORT}:5432"
     volumes:
-      - pg-data:/var/lib/postgresql/data
+      # data persisted in the named volume `pgrdfweb_pgdata` (on the host, in the
+      # colima VM disk). A macOS bind mount can't be used for PGDATA under colima:
+      # virtiofs denies the chown Postgres needs. Survives `compose down`; removed
+      # only with `compose down -v`.
+      - pgdata:/var/lib/postgresql/data
+      # pgRDF 0.6.17 extension artifacts (operator-supplied, gitignored)
       - ./extensions/lib/pgrdf.so:/usr/lib/postgresql/17/lib/pgrdf.so:ro
       - ./extensions/share/extension/pgrdf.control:/usr/share/postgresql/17/extension/pgrdf.control:ro
-      - ./extensions/share/extension/pgrdf--0.6.14.sql:/usr/share/postgresql/17/extension/pgrdf--0.6.14.sql:ro
+      - ./extensions/share/extension/pgrdf--0.6.17.sql:/usr/share/postgresql/17/extension/pgrdf--0.6.17.sql:ro
+      - ./extensions/share/extension/pgrdf--0.5.1--0.6.17.sql:/usr/share/postgresql/17/extension/pgrdf--0.5.1--0.6.17.sql:ro
       - ./initdb:/docker-entrypoint-initdb.d:ro
       - ./fixtures:/fixtures:ro
     healthcheck:
@@ -26,4 +40,4 @@ services:
       retries: 5
 
 volumes:
-  pg-data:
+  pgdata:
