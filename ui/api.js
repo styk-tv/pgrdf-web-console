@@ -1,0 +1,63 @@
+// The workbench's one way to the server. Every answer is an outcome: a result, a refusal
+// or a fault. A request that was aborted resolves to null and is simply dropped.
+
+import * as auth from './auth.js';
+
+const enc = encodeURIComponent;
+
+async function request(path, { method = 'GET', body, signal } = {}) {
+  let res;
+  try {
+    res = await fetch(path, method === 'GET'
+      ? { signal, headers: { accept: 'application/json', ...auth.header() } }
+      : { method, signal, headers: { accept: 'application/json', 'content-type': 'application/json', ...auth.header() }, body: JSON.stringify(body ?? {}) });
+  } catch {
+    return signal?.aborted ? null : { outcome: 'fault', message: 'the console server could not be reached' };
+  }
+  // The token went stale or was revoked: sign in again (the browser leaves for the issuer).
+  if (res.status === 401 && auth.loginsOn()) { await auth.expired(); return null; }
+  try { return await res.json(); } catch {
+    return signal?.aborted ? null : { outcome: 'fault', message: `the server answered ${res.status} with no readable body` };
+  }
+}
+
+export const door = (signal) => request('/api/door', { signal });
+export const graphs = (signal) => request('/api/graphs', { signal });
+export const glance = (iri, signal) => request(`/api/graphs/glance?iri=${enc(iri)}`, { signal });
+export const shape = (iri, part, { force = false, signal } = {}) =>
+  request(`/api/graphs/shape?iri=${enc(iri)}&part=${part}${force ? '&force=1' : ''}`, { method: 'POST', signal });
+/** Runs one tool. Answers with the envelope: the call, the door, the outcome and its data. */
+export const call = (name, args, signal) => request(`/api/call/${enc(name)}`, { method: 'POST', body: { args }, signal });
+
+/** `onInventory(changed)`: the graphs that changed, by name, or null when anything may have. */
+export function events(onInventory) {
+  if (!auth.loginsOn()) {
+    const source = new EventSource('/api/events');
+    source.addEventListener('inventory', (e) => onInventory(JSON.parse(e.data).changed));
+    return () => source.close();
+  }
+  // EventSource cannot send a header, so with logins on the stream is read with fetch.
+  const ac = new AbortController();
+  (async () => {
+    try {
+      const res = await fetch('/api/events', { signal: ac.signal, headers: { accept: 'text/event-stream', ...auth.header() } });
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+        let at;
+        while ((at = buf.indexOf('\n\n')) >= 0) {
+          const frame = buf.slice(0, at);
+          buf = buf.slice(at + 2);
+          const event = /^event: ?(.*)$/m.exec(frame)?.[1];
+          const data = /^data: ?(.*)$/m.exec(frame)?.[1];
+          if (event === 'inventory' && data) onInventory(JSON.parse(data).changed);
+        }
+      }
+    } catch { /* closed, or the page left */ }
+  })();
+  return () => ac.abort();
+}

@@ -22,3 +22,6 @@ artifacts/
 
 # os
 .DS_Store
+
+# rust build output
+console/target/

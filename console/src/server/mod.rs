@@ -1,0 +1,10 @@
+//! The HTTP side: the front layer, the files, `/api` and `/mcp`. No SQL here.
+
+pub mod api;
+pub mod auth;
+pub mod http;
+pub mod mcp;
+pub mod settings;
+
+#[cfg(test)]
+mod http_tests;

@@ -1,0 +1,452 @@
+//! Test doubles for the database. Only compiled for tests.
+
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use tokio::sync::Notify;
+
+use super::db::{Answer, Backend, Canceller, Checkout, Session};
+use super::outcome::DbError;
+
+/// What a scripted statement does.
+#[derive(Clone)]
+pub enum Step {
+    /// Answers with this value (the text of the first column of the last row).
+    Value(Option<String>),
+    /// Answers with no row at all.
+    NoRows,
+    /// Fails with this database error.
+    Error(DbError),
+    /// The connection breaks under it.
+    Lost,
+    /// Runs until cancelled through the session's canceller, then fails with 57014.
+    UntilCancelled,
+    /// Answers after a while.
+    Slow(Duration, Option<String>),
+    /// Fails after a while.
+    FailAfter(Duration, DbError),
+    /// Answers with many rows (for a FETCH).
+    Rows(Vec<Option<String>>),
+}
+
+pub fn value(json: &str) -> Step {
+    Step::Value(Some(json.to_string()))
+}
+
+pub fn sql_error(code: &str, message: &str) -> Step {
+    Step::Error(DbError {
+        code: Some(code.into()),
+        message: message.into(),
+        ..Default::default()
+    })
+}
+
+#[derive(Default)]
+pub struct Counters {
+    pub checkouts: AtomicUsize,
+    pub returned: AtomicUsize,
+    pub discarded: AtomicUsize,
+    pub cancels: AtomicUsize,
+    pub closed: AtomicUsize,
+}
+
+#[derive(Default)]
+struct Inner {
+    /// The rows of the last `Rows` step, for `rows()`.
+    last_rows: Mutex<Option<Vec<Option<String>>>>,
+    steps: Mutex<VecDeque<Step>>,
+    sent: Mutex<Vec<String>>,
+    counters: Counters,
+    busy: Mutex<bool>,
+    listeners: Mutex<Vec<Arc<dyn Fn() + Send + Sync>>>,
+}
+
+#[derive(Clone, Default)]
+pub struct FakeBackend {
+    inner: Arc<Inner>,
+}
+
+impl FakeBackend {
+    pub fn new(steps: impl IntoIterator<Item = Step>) -> Self {
+        let b = Self::default();
+        b.inner.steps.lock().unwrap().extend(steps);
+        b
+    }
+    pub fn push(&self, step: Step) {
+        self.inner.steps.lock().unwrap().push_back(step);
+    }
+    pub fn sent(&self) -> Vec<String> {
+        self.inner.sent.lock().unwrap().clone()
+    }
+    pub fn count(&self, f: impl Fn(&Counters) -> &AtomicUsize) -> usize {
+        f(&self.inner.counters).load(Ordering::SeqCst)
+    }
+    pub fn set_busy(&self, busy: bool) {
+        *self.inner.busy.lock().unwrap() = busy;
+    }
+    /// Pretends a new backend connection was made.
+    pub fn connect_new(&self) {
+        let listeners = self.inner.listeners.lock().unwrap().clone();
+        for f in listeners {
+            f();
+        }
+    }
+}
+
+#[async_trait]
+impl Backend for FakeBackend {
+    async fn checkout(&self) -> Result<Box<dyn Session>, Checkout> {
+        if *self.inner.busy.lock().unwrap() {
+            return Err(Checkout::Busy);
+        }
+        self.inner.counters.checkouts.fetch_add(1, Ordering::SeqCst);
+        Ok(Box::new(FakeSession {
+            inner: self.inner.clone(),
+            cancel: Arc::new(FakeCanceller {
+                notify: Notify::new(),
+                inner: self.inner.clone(),
+            }),
+            discarded: false,
+        }))
+    }
+    fn on_new_connection(&self, f: Arc<dyn Fn() + Send + Sync>) {
+        self.inner.listeners.lock().unwrap().push(f);
+    }
+    async fn close(&self) {
+        self.inner.counters.closed.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+struct FakeCanceller {
+    notify: Notify,
+    inner: Arc<Inner>,
+}
+
+#[async_trait]
+impl Canceller for FakeCanceller {
+    async fn cancel(&self) {
+        self.inner.counters.cancels.fetch_add(1, Ordering::SeqCst);
+        self.notify.notify_one();
+    }
+}
+
+struct FakeSession {
+    inner: Arc<Inner>,
+    cancel: Arc<FakeCanceller>,
+    discarded: bool,
+}
+
+#[async_trait]
+impl Session for FakeSession {
+    async fn batch(&mut self, sql: &str) -> Result<Answer, DbError> {
+        self.inner.sent.lock().unwrap().push(sql.to_string());
+        let step = self
+            .inner
+            .steps
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or(Step::NoRows);
+        match step {
+            Step::Value(v) => Ok(Some(v)),
+            Step::NoRows => Ok(None),
+            Step::Error(e) => Err(e),
+            Step::Lost => Err(DbError {
+                code: None,
+                message: "Connection terminated unexpectedly".into(),
+                ..Default::default()
+            }),
+            Step::UntilCancelled => {
+                self.cancel.notify.notified().await;
+                Err(DbError {
+                    code: Some("57014".into()),
+                    message: "canceling statement due to user request".into(),
+                    ..Default::default()
+                })
+            }
+            Step::Slow(d, v) => {
+                tokio::time::sleep(d).await;
+                Ok(Some(v))
+            }
+            Step::FailAfter(d, e) => {
+                tokio::time::sleep(d).await;
+                Err(e)
+            }
+            Step::Rows(rows) => {
+                let last = rows.last().cloned();
+                *self.inner.last_rows.lock().unwrap() = Some(rows);
+                Ok(last)
+            }
+        }
+    }
+    async fn rows(&mut self, sql: &str) -> Result<Vec<Option<String>>, DbError> {
+        let answer = self.batch(sql).await?;
+        let scripted = self.inner.last_rows.lock().unwrap().take();
+        Ok(scripted.unwrap_or_else(|| answer.into_iter().collect()))
+    }
+    fn canceller(&self) -> Arc<dyn Canceller> {
+        self.cancel.clone()
+    }
+    fn discard(mut self: Box<Self>) {
+        self.discarded = true;
+        self.inner.counters.discarded.fetch_add(1, Ordering::SeqCst);
+    }
+    fn pid(&self) -> Option<i32> {
+        Some(4242)
+    }
+}
+
+impl Drop for FakeSession {
+    fn drop(&mut self) {
+        if !self.discarded {
+            self.inner.counters.returned.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+}
+
+// ── a fake engine, for the core's and the server's tests ─────────────────────
+
+use std::collections::HashMap;
+
+use serde_json::{Value, json};
+
+use super::engine::{
+    Engine, EngineIdentity, FeedRow, ListAnswer, ReadOpts, Row, RowAnswer, ShapePart, Triple,
+};
+use super::outcome::Failure;
+
+pub fn identity(role: &str, version: &str) -> EngineIdentity {
+    EngineIdentity {
+        role: role.into(),
+        version: version.into(),
+        build_id: format!("v{version}"),
+        extversion: Some(version.into()),
+        server_version: "18.7".into(),
+    }
+}
+
+/// An inventory row with the 0.6.42 columns.
+pub fn graph_row(id: i64, iri: &str, asserted: i64) -> Row {
+    let v = json!({
+        "graph_id": id, "iri": iri, "asserted": asserted, "inferred": 0, "locked": false, "lock_reason": null,
+        "materialization": "never", "source_sha256": null, "source_loads": 1, "identity_digest": null,
+        "owner": "pgrdf", "created_at": null, "created_workspace": null, "created_agent": null,
+        "created_thread": null, "locked_by": null, "change_seq": 0, "counts_verified": true,
+        "counts_scanned_at": "2026-11-30T10:00:00Z", "last_act_id": null
+    });
+    match v {
+        Value::Object(m) => m,
+        _ => unreachable!(),
+    }
+}
+
+pub fn feed_row(below: &str, act: Option<(i64, &str)>, next_page: Option<&str>) -> FeedRow {
+    FeedRow {
+        complete_below: below.into(),
+        next_page: next_page.map(str::to_string),
+        act_id: act.map(|a| a.0),
+        graph_id: act.map(|_| 1),
+        graph_iri: act.map(|a| a.1.to_string()),
+        act: act.map(|_| "load".to_string()),
+    }
+}
+
+#[derive(Default)]
+pub struct EngineCalls {
+    pub identity: usize,
+    pub list: usize,
+    pub row: usize,
+    pub sample: Vec<(u32, u64)>,
+    pub shape: Vec<(String, ShapePart, u32)>,
+    pub feed: Vec<(Option<String>, Option<String>, u32)>,
+    pub closed: usize,
+}
+
+/// Everything a fake engine answers. Tests change it between calls.
+/// Changes the graph while a shape is being computed.
+pub type ShapeHook = Arc<dyn Fn(&mut EngineState) + Send + Sync>;
+type Listeners = Arc<Mutex<Vec<Arc<dyn Fn() + Send + Sync>>>>;
+
+pub struct EngineState {
+    pub identity: Result<EngineIdentity, Failure>,
+    pub totals: Value,
+    pub graphs: Vec<Row>,
+    pub states: Option<serde_json::Map<String, Value>>,
+    pub list_failure: Option<Failure>,
+    pub row_failure: Option<Failure>,
+    pub sample: Result<Vec<Triple>, Failure>,
+    /// The sample waits this long before it answers, respecting its budget like the database would.
+    pub sample_delay: Option<Duration>,
+    pub shape: HashMap<ShapePart, Vec<(String, i64)>>,
+    /// The shape waits until cancelled.
+    pub shape_hangs: bool,
+    /// Called while a shape is being computed: lets a test change the graph mid-computation.
+    pub during_shape: Option<ShapeHook>,
+    pub feed: VecDeque<Result<Vec<FeedRow>, Failure>>,
+}
+
+impl Default for EngineState {
+    fn default() -> Self {
+        Self {
+            identity: Ok(identity("pgrdf_mcp__test", "0.6.44")),
+            totals: json!({"scope": "all", "graphs_listed": 0, "graphs_total": 0, "asserted": 0, "inferred": 0, "unverified_graphs": 0, "terms": 0, "terms_verified": true}),
+            graphs: vec![],
+            states: None,
+            list_failure: None,
+            row_failure: None,
+            sample: Ok(vec![]),
+            sample_delay: None,
+            shape: HashMap::new(),
+            shape_hangs: false,
+            during_shape: None,
+            feed: VecDeque::new(),
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct FakeEngine {
+    pub state: Arc<Mutex<EngineState>>,
+    pub calls: Arc<Mutex<EngineCalls>>,
+    listeners: Listeners,
+}
+
+impl FakeEngine {
+    pub fn with(f: impl FnOnce(&mut EngineState)) -> Self {
+        let e = Self::default();
+        f(&mut e.state.lock().unwrap());
+        e
+    }
+    pub fn set(&self, f: impl FnOnce(&mut EngineState)) {
+        f(&mut self.state.lock().unwrap());
+    }
+    pub fn connect_new(&self) {
+        let l = self.listeners.lock().unwrap().clone();
+        for f in l {
+            f();
+        }
+    }
+    pub fn calls<T>(&self, f: impl FnOnce(&EngineCalls) -> T) -> T {
+        f(&self.calls.lock().unwrap())
+    }
+}
+
+#[async_trait]
+impl Engine for FakeEngine {
+    async fn identity(&self, _o: &ReadOpts) -> Result<EngineIdentity, Failure> {
+        self.calls.lock().unwrap().identity += 1;
+        self.state.lock().unwrap().identity.clone()
+    }
+    async fn list(&self, _o: &ReadOpts) -> Result<ListAnswer, Failure> {
+        self.calls.lock().unwrap().list += 1;
+        let s = self.state.lock().unwrap();
+        if let Some(f) = &s.list_failure {
+            return Err(f.clone());
+        }
+        Ok(ListAnswer {
+            totals: s.totals.clone(),
+            graphs: s.graphs.clone(),
+            states: s.states.clone(),
+        })
+    }
+    async fn row(&self, iri: &str, _o: &ReadOpts) -> Result<RowAnswer, Failure> {
+        self.calls.lock().unwrap().row += 1;
+        let s = self.state.lock().unwrap();
+        if let Some(f) = &s.row_failure {
+            return Err(f.clone());
+        }
+        let row = s
+            .graphs
+            .iter()
+            .find(|g| g.get("iri").and_then(Value::as_str) == Some(iri))
+            .cloned();
+        let state = s
+            .states
+            .as_ref()
+            .and_then(|m| m.get(iri))
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        Ok(RowAnswer { row, state })
+    }
+    async fn sample(&self, _iri: &str, limit: u32, o: &ReadOpts) -> Result<Vec<Triple>, Failure> {
+        self.calls.lock().unwrap().sample.push((limit, o.budget_ms));
+        let (delay, answer) = {
+            let s = self.state.lock().unwrap();
+            (s.sample_delay, s.sample.clone())
+        };
+        if let Some(d) = delay {
+            let budget = Duration::from_millis(o.budget_ms);
+            tokio::select! {
+                _ = tokio::time::sleep(d.min(budget)) => {}
+                _ = o.cancel.cancelled() => return Err(super::door::cancelled()),
+            }
+            if d >= budget {
+                return Err(super::outcome::PolicyRefusal::new(
+                    format!("ran past its {} ms budget: the database stopped the running statement and rolled it back. Nothing this call ran had committed.", o.budget_ms),
+                    "call budget",
+                ).into());
+            }
+        }
+        answer
+    }
+    async fn shape(
+        &self,
+        iri: &str,
+        part: ShapePart,
+        limit: u32,
+        o: &ReadOpts,
+    ) -> Result<Vec<(String, i64)>, Failure> {
+        self.calls
+            .lock()
+            .unwrap()
+            .shape
+            .push((iri.to_string(), part, limit));
+        let (hangs, during) = {
+            let s = self.state.lock().unwrap();
+            (s.shape_hangs, s.during_shape.clone())
+        };
+        if let Some(f) = during {
+            f(&mut self.state.lock().unwrap());
+        }
+        if hangs {
+            o.cancel.cancelled().await;
+            return Err(super::door::cancelled());
+        }
+        Ok(self
+            .state
+            .lock()
+            .unwrap()
+            .shape
+            .get(&part)
+            .cloned()
+            .unwrap_or_default())
+    }
+    async fn feed(
+        &self,
+        after: Option<&str>,
+        page: Option<&str>,
+        max_acts: u32,
+        _o: &ReadOpts,
+    ) -> Result<Vec<FeedRow>, Failure> {
+        self.calls.lock().unwrap().feed.push((
+            after.map(str::to_string),
+            page.map(str::to_string),
+            max_acts,
+        ));
+        self.state
+            .lock()
+            .unwrap()
+            .feed
+            .pop_front()
+            .unwrap_or_else(|| Ok(vec![]))
+    }
+    fn on_new_connection(&self, f: Arc<dyn Fn() + Send + Sync>) {
+        self.listeners.lock().unwrap().push(f);
+    }
+    async fn close(&self) {
+        self.calls.lock().unwrap().closed += 1;
+    }
+}

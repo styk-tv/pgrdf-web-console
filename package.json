@@ -11,7 +11,11 @@
     "start": "PGRDF_HOST=127.0.0.1 PGRDF_PORT=55442 tsx src/server.ts",
     "smoke": "PGRDF_HOST=127.0.0.1 PGRDF_PORT=55442 tsx src/smoke.ts",
     "test": "PGRDF_HOST=127.0.0.1 PGRDF_PORT=55442 node --import tsx --test --test-concurrency=1 src/*.test.ts",
-    "test:ui": "playwright test tests/ui/playground.spec.ts"
+    "test:ui": "playwright test tests/ui/playground.spec.ts",
+    "console": "tsx server/main.ts",
+    "console:demo": "tsx server/testing/demo-server.ts",
+    "test:console": "node --import tsx --test core/*.test.ts server/*.test.ts server/api/*.test.ts server/mcp/*.test.ts tests/ui-lib.test.ts",
+    "typecheck:console": "tsc --noEmit -p tsconfig.console.json"
   },
   "dependencies": {
     "n3": "^2.0.3",

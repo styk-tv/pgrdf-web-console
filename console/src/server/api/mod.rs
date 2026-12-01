@@ -1,0 +1,6 @@
+//! The JSON API the UI is built on (SPEC v0.3 section 7.5, unchanged in v0.4).
+
+pub mod calls;
+pub mod feed_follower;
+pub mod routes;
+pub mod summary_cache;
