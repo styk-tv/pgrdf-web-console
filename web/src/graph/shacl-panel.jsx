@@ -19,7 +19,7 @@ const short = (iri) => {
 };
 const isIri = (t) => typeof t === "string" && /^[a-z][a-z0-9+.-]*:\S+$/i.test(t);
 
-export function ShaclPanel({ graphIri, graphs, readOnly, onPickGraph, onPickShape, onFocus, toast }) {
+export function ShaclPanel({ graphIri, graphs, readOnly, onPickGraph, onPickShape, onFocus, toast, lens, onLens }) {
   const [read, setRead] = useState({ for: null });
   const [dataGraph, setDataGraph] = useState("");
   const [armed, setArmed] = useState(false);
@@ -61,6 +61,8 @@ export function ShaclPanel({ graphIri, graphs, readOnly, onPickGraph, onPickShap
   if (!read.shapes?.length) return <><div className="dim">No SHACL shapes in this graph.</div>{suggest}</>;
 
   const targeted = read.shapes.filter((s) => s.targets?.length).length;
+  const classTargets = new Set(read.shapes.flatMap((s) => (s.targets || []).filter((t) => t.kind === "class").map((t) => t.value)));
+  const lensOn = lens?.shapes === graphIri;
   const validate = async () => {
     if (!armed) { setArmed(true); return; }
     setArmed(false);
@@ -70,12 +72,21 @@ export function ShaclPanel({ graphIri, graphs, readOnly, onPickGraph, onPickShap
     if (o.outcome !== "result") { setJudged({ error: LIB.outcomeLine(o) }); toast?.(LIB.outcomeLine(o), "bad"); return; }
     const results = resultsFrom(o);
     setJudged({ verdict: o.data?.verdict, results, data: dataGraph });
+    // The failing nodes join the lens, so they show red wherever they are drawn.
+    onLens?.({ shapes: graphIri, targets: classTargets, failing: new Set(results.map((r) => r.focus).filter(isIri)) });
     toast?.(`validated ${short(dataGraph)}: ${o.data?.verdict ?? `${results.length} results`}`, results.length ? "bad" : "ok");
   };
 
   return (
     <>
       <div className="subh" title={graphIri}>{read.shapes.length} shape{read.shapes.length === 1 ? "" : "s"} · {targeted} with a target</div>
+      <div className="acts" style={{ marginBottom: 4 }}>
+        <button className={"btn" + (lensOn ? " primary" : "")} disabled={!classTargets.size}
+          title={classTargets.size ? "mark the classes these shapes target wherever they appear on the stage" : "these shapes target no class"}
+          onClick={() => onLens?.(lensOn ? null : { shapes: graphIri, targets: classTargets, failing: null })}>
+          {lensOn ? "lens on" : "lens"} · {classTargets.size} class{classTargets.size === 1 ? "" : "es"}
+        </button>
+      </div>
       {read.capped && <div className="warnc">The reads were capped: some constraints may be missing.</div>}
       {read.incompleteLists?.length > 0 && <div className="warnc">{read.incompleteLists.length} list{read.incompleteLists.length === 1 ? "" : "s"} could not be read to the end.</div>}
       {LAYERS.filter((l) => l.key !== "results").map((layer) => {

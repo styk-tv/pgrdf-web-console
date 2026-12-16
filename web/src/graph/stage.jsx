@@ -8,7 +8,7 @@ import { elbow, lanes, rounded } from "./route.js";
 
 const KINDS = { door: 0, ns: 1, graph: 2 };
 
-export function Stage({ model, selected, onSelect, room, fitSignal, onReady }) {
+export function Stage({ model, selected, onSelect, room, fitSignal, onReady, marks }) {
   const svgRef = useRef(null);
   const worldRef = useRef(null);
   const sim = useRef(null);
@@ -244,7 +244,7 @@ export function Stage({ model, selected, onSelect, room, fitSignal, onReady }) {
               key={n.id}
               data-id={n.id}
               ref={(el) => (el ? els.current.nodes.set(n.id, el) : els.current.nodes.delete(n.id))}
-              className={`node k-${n.kind} s-${n.state || "none"}${n.id === selected ? " sel" : ""}${lit.has(n.id) ? " hl" : ""}`}
+              className={`node k-${n.kind} s-${n.state || "none"}${n.id === selected ? " sel" : ""}${lit.has(n.id) ? " hl" : ""}${marks?.get(n.id) ? ` ${marks.get(n.id)}` : ""}`}
               tabIndex={0}
             >
               <title>{n.iri || n.label}</title>

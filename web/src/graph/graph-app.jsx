@@ -83,6 +83,9 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const [drill, setDrill] = useState({ for: "" });
   // Rows drawn on the stage from a result (the "rows" level holds no query of its own).
   const [pinned, setPinned] = useState(null);
+  // The SHACL lens: a shapes graph's targets (and, after a validation, its failing nodes)
+  // marked on whatever level is on the stage.
+  const [lens, setLens] = useState(null);
   const deckRef = useRef(null);
   const filterRef = useRef(null);
   const toastTimer = useRef(null);
@@ -196,6 +199,16 @@ export default function GraphApp({ chrome, theme, openInText }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [graphs, door, opened, closed, keepOpen, levelKey, drill, graphRow, pinned]);
   const nodeById = useMemo(() => new Map(model.nodes.map((n) => [n.id, n])), [model]);
+  const marks = useMemo(() => {
+    if (!lens) return null;
+    const out = new Map();
+    for (const n of model.nodes) {
+      if (!n.iri) continue;
+      if (lens.failing?.has(n.iri)) out.set(n.id, "lens-fail");
+      else if (lens.targets.has(n.iri)) out.set(n.id, "lens-target");
+    }
+    return out;
+  }, [lens, model]);
   const selectedNode = selected ? nodeById.get(selected) : null;
   const selectedIri = !level && selectedNode?.kind === "graph" ? selectedNode.iri : null;
   // The graph everything else is about: the one explored, or the one selected.
@@ -385,7 +398,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     door: { num: door?.engine ? `pgRDF ${door.engine.version}` : null, body: <DoorPanel door={door} totals={totals}/> },
     shacl: {
       num: focusGraph ? LIB.shortenMiddle(focusGraph.replace(/^.*[/#:]/, ""), 18) : null,
-      body: <ShaclPanel graphIri={focusGraph} graphs={graphs} readOnly={door?.posture === "read-only"} toast={say}
+      body: <ShaclPanel graphIri={focusGraph} graphs={graphs} readOnly={door?.posture === "read-only"} toast={say} lens={lens} onLens={setLens}
         onPickGraph={pickIri}
         onPickShape={(iri) => { if (focusGraph) { setSelected(null); setTrail([{ kind: "schema", graph: focusGraph }, { kind: "iri", graph: focusGraph, iri }]); } }}
         onFocus={(g, iri) => { setSelected(null); setTrail([{ kind: "schema", graph: g }, { kind: "iri", graph: g, iri }]); }}/>,
@@ -463,7 +476,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
 
   return (
     <div className={"kframe" + (bare ? " bare" : "")} data-theme-name={theme}>
-      <Stage model={model} selected={selected} onSelect={select} room={room} fitSignal={fitSignal}/>
+      <Stage model={model} selected={selected} onSelect={select} room={room} fitSignal={fitSignal} marks={marks}/>
       <div className="k-veil"/>
       {!graphs.length && <div className="k-empty">{live === false ? "the database could not be read" : "reading the catalog…"}</div>}
 
@@ -518,6 +531,14 @@ export default function GraphApp({ chrome, theme, openInText }) {
           ))}
           <span className="hint">{drill.for === levelKey && drill.loading ? "reading…" : "↵ closer · ⌫ back"}</span>
         </nav>
+      )}
+      {lens && (
+        <div className="k-lens" title={lens.shapes}>
+          <span className="led ask"/>lens · {LIB.shortenMiddle(lens.shapes, 34)} · {lens.targets.size} target{lens.targets.size === 1 ? "" : "s"}
+          {lens.failing?.size ? <span className="badc"> · {lens.failing.size} failing</span> : null}
+          {marks && <span className="dim"> · {marks.size} on the stage</span>}
+          <button className="ico" title="take the lens off" onClick={() => setLens(null)}>×</button>
+        </div>
       )}
       {card && <div className="k-card" style={{ left: cardAt.x, top: cardAt.y }}>{card}</div>}
       {toast && <div className={"k-toast " + toast.kind}>{toast.text}</div>}
