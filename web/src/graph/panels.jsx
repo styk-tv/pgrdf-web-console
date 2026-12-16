@@ -36,6 +36,8 @@ export function GraphsPanel({ graphs, selectedIri, onPick, filterRef }) {
         );
       })}
       {shown.length > 400 && <div className="dim">… {shown.length - 400} more: narrow the filter</div>}
+      {!graphs.length && <div className="dim">Reading the catalog…</div>}
+      {graphs.length > 0 && !shown.length && <div className="dim">No graph name holds every word of “{filter}”.</div>}
     </>
   );
 }
@@ -252,6 +254,25 @@ export function DrillCard({ n, level, graph, onDrill, quick, running, onRun, ope
         {n.role === "graph" && <button className="btn" onClick={() => openInText(level.graph)}>open in text</button>}
         {name && <button className="btn" onClick={() => copy(name, toast)}><Icon name="copy" size={9}/>copy</button>}
       </div>
+    </>
+  );
+}
+
+// What happened, newest first: every toast and every query's outcome.
+export function LogPanel({ log, onClear }) {
+  if (!log.length) return <div className="dim">Nothing yet. Toasts, errors and query outcomes stay here after they fade.</div>;
+  return (
+    <>
+      <div className="acts" style={{ marginBottom: 4 }}><button className="btn" onClick={onClear}>clear</button></div>
+      {log.map((x, i) => (
+        <div key={`${x.at}-${i}`} className="row">
+          <div className="t">
+            <span className={`led ${x.kind === "bad" ? "bad" : x.kind === "ok" ? "ok" : "ring"}`}/>
+            <span className={"name" + (x.kind === "bad" ? " badc" : "")} title={x.text} style={{ whiteSpace: "normal" }}>{x.text}</span>
+            <span className="lab numf">{new Date(x.at).toLocaleTimeString()}</span>
+          </div>
+        </div>
+      ))}
     </>
   );
 }

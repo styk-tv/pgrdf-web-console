@@ -7,7 +7,7 @@ import { catalogModel, lifecycle } from "./model.js";
 import { schemaModel, classModel, iriModel, drillQueries, drillable, crumb, INSTANCES, LINKS, trailFromSearch, trailToSearch } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { Help } from "./help.jsx";
-import { CallsPanel, DoorPanel, DrillCard, GraphsPanel, McpPanel, QueriesPanel, QueryPanel, ResultsPanel } from "./panels.jsx";
+import { CallsPanel, DoorPanel, DrillCard, GraphsPanel, LogPanel, McpPanel, QueriesPanel, QueryPanel, ResultsPanel } from "./panels.jsx";
 import "./frame.css";
 
 // Graph mode: the stage fills the window; panels sit on its edges and fold to their rail
@@ -19,10 +19,11 @@ const PANELS = [
   { id: "mcp", edge: "right", title: "mcp · agents", icon: "agents" },
   { id: "door", edge: "right", title: "door", icon: "door" },
   { id: "calls", edge: "right", title: "calls", icon: "list" },
+  { id: "log", edge: "right", title: "log", icon: "log" },
   { id: "query", edge: "deck", title: "query", icon: "code" },
   { id: "results", edge: "deck", title: "results", icon: "table" },
 ];
-const DEFAULT_OPEN = { graphs: true, queries: true, mcp: true, door: false, calls: true, query: false, results: false };
+const DEFAULT_OPEN = { graphs: true, queries: true, mcp: true, door: false, calls: true, log: false, query: false, results: false };
 const PANEL_W = 272;
 
 // A narrow window starts with fewer panels open, so the stage keeps room; after that the
@@ -81,7 +82,11 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const filterRef = useRef(null);
   const toastTimer = useRef(null);
 
+  // Every toast, and every query's outcome, stays in the log (newest first).
+  const [log, setLog] = useState([]);
+  const note = useCallback((text, kind = "") => setLog((l) => [{ at: Date.now(), text, kind }, ...l].slice(0, 200)), []);
   const say = useCallback((text, kind = "") => {
+    note(text, kind);
     clearTimeout(toastTimer.current);
     setToast({ text, kind });
     toastTimer.current = setTimeout(() => setToast(null), kind === "bad" ? 6000 : 2600);
@@ -258,9 +263,10 @@ export default function GraphApp({ chrome, theme, openInText }) {
     } else {
       const table = LIB.resultTable(answer.data.rows || [], form === "select" ? parse?.variables : undefined);
       setResult({ ...table, count: answer.data.row_count ?? table.rows.length, ms, label, capped: !!answer.data.capped });
+      note(`${label || "query"}: ${answer.data.row_count ?? table.rows.length} row${(answer.data.row_count ?? table.rows.length) === 1 ? "" : "s"} · ${ms} ms${answer.data.capped ? " · capped" : ""}`, "ok");
     }
     setRunning(false);
-  }, [sparql, say, toggle]);
+  }, [sparql, say, note, toggle]);
 
   const quick = focusGraph ? LIB.quickQueries(focusGraph) : [];
 
@@ -355,6 +361,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
     queries: { num: quick.length ? quick.length : null, body: <QueriesPanel selectedIri={focusGraph} onRun={(t, l) => void runQuery(t, l)} running={running}/> },
     mcp: { num: mcp && !mcp.error ? (mcp.exposed ? `${mcp.agents?.length ?? 0} seen` : "off") : null, bad: mcp && !mcp.exposed, body: <McpPanel mcp={mcp} onSwitch={switchMcp} switching={switching} toast={say}/> },
     door: { num: door?.engine ? `pgRDF ${door.engine.version}` : null, body: <DoorPanel door={door} totals={totals}/> },
+    log: { num: log.length ? (log.some((x) => x.kind === "bad") ? `${log.filter((x) => x.kind === "bad").length} bad` : log.length) : null, bad: log.some((x) => x.kind === "bad"),
+      body: <LogPanel log={log} onClear={() => setLog([])}/> },
     calls: { num: calls.filter((c) => c.state === "running").length ? `${calls.filter((c) => c.state === "running").length} running` : calls.length || null, body: <CallsPanel calls={calls}/> },
     query: { num: null, tabs: queryPanel.tabs, body: queryPanel.body },
     results: {
