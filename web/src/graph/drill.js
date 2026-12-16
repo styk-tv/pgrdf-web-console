@@ -42,6 +42,7 @@ export function drillable(level) {
 
 // A label for each step of the trail.
 export function crumb(level) {
+  if (level.kind === "rows") return `rows: ${level.label}`;
   if (level.kind === "schema") return short(level.graph);
   if (level.kind === "class") return short(level.cls);
   return short(level.iri);
@@ -175,12 +176,68 @@ export function iriModel(graph, iri, outRows, inRows, note = "") {
   return { key: `iri:${graph}:${iri}:${outRows?.length ?? "-"}:${inRows?.length ?? "-"}`, nodes, edges };
 }
 
+// A query's rows drawn as a graph: subject → object for each row, the predicate kept on the
+// edge. Columns: s/p/o or subject/predicate/object by name, else the last three, else the two
+// or one there are. A term with three or more links becomes a hub. At most ROWS_DRAWN boxes.
+export const ROWS_DRAWN = 150;
+export function rowsModel(cols, rows, label = "query") {
+  const names = cols.map((c) => c.v);
+  const pick = (...want) => (want.every((n) => names.includes(n)) ? want.map((n) => names.indexOf(n)) : null);
+  const at = pick("s", "p", "o") || pick("subject", "predicate", "object")
+    || (names.length >= 3 ? [names.length - 3, names.length - 2, names.length - 1] : names.length === 2 ? [0, null, 1] : [0, null, null]);
+  const [si, pi, oi] = at;
+  const nodes = new Map();
+  const edges = new Map();
+  const degree = new Map();
+  let literals = 0;
+  let dropped = 0;
+  const term = (v) => {
+    if (v == null || v === "") return null;
+    if (isIri(v)) {
+      const id = `t:${v}`;
+      if (!nodes.has(id)) {
+        if (nodes.size >= ROWS_DRAWN) return undefined;
+        nodes.set(id, { id, kind: "graph", role: "iri", iri: v, label: short(v), sub: nsOf(v), val: "", w: 0, h: 30, state: "iri" });
+      }
+      return id;
+    }
+    if (nodes.size >= ROWS_DRAWN) return undefined;
+    const text = String(v);
+    const id = `l:${literals++}`;
+    nodes.set(id, { id, kind: "graph", role: "lit", value: text, label: JSON.stringify(text.length > 40 ? `${text.slice(0, 38)}…` : text), sub: "literal", val: "", w: 0, h: 30, state: "lit" });
+    return id;
+  };
+  for (const row of rows) {
+    const a = term(row[si]);
+    const b = oi == null ? null : term(row[oi]);
+    if (a === undefined || b === undefined) { dropped++; continue; }
+    if (!a || !b) continue;
+    const id = `${a}>${b}`;
+    if (!edges.has(id)) {
+      edges.set(id, { id, from: a, to: b, p: pi == null ? null : row[pi] });
+      degree.set(a, (degree.get(a) || 0) + 1);
+      degree.set(b, (degree.get(b) || 0) + 1);
+    }
+  }
+  for (const [id, n] of degree) {
+    const node = nodes.get(id);
+    if (n >= 3 && node.role === "iri") Object.assign(node, { kind: "ns", h: 34, count: n, open: true, val: String(n), state: "open" });
+  }
+  const list = [...nodes.values()];
+  sizeNodes(list);
+  return { key: `rows:${label}:${rows.length}:${list.length}`, nodes: list, edges: [...edges.values()], dropped };
+}
+
 // The trail lives in the address as repeated `at` entries — g:<graph>, c:<class>, t:<term> —
 // so a reload or a shared link lands on the same level.
 export function trailToSearch(search, trail) {
   const params = new URLSearchParams(search);
   params.delete("at");
-  for (const l of trail) params.append("at", l.kind === "schema" ? `g:${l.graph}` : l.kind === "class" ? `c:${l.cls}` : `t:${l.iri}`);
+  // Drawn rows are data, not a place: the address keeps the trail up to them.
+  for (const l of trail) {
+    if (l.kind === "rows") break;
+    params.append("at", l.kind === "schema" ? `g:${l.graph}` : l.kind === "class" ? `c:${l.cls}` : `t:${l.iri}`);
+  }
   const s = params.toString();
   return s ? `?${s}` : "";
 }

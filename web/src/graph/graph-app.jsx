@@ -4,7 +4,7 @@ import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
 import { typing } from "../shell/keys.js";
 import { catalogModel, lifecycle } from "./model.js";
-import { schemaModel, classModel, iriModel, drillQueries, drillable, crumb, INSTANCES, LINKS, trailFromSearch, trailToSearch } from "./drill.js";
+import { schemaModel, classModel, iriModel, rowsModel, drillQueries, drillable, crumb, INSTANCES, LINKS, trailFromSearch, trailToSearch } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { Help } from "./help.jsx";
 import { ShaclPanel } from "./shacl-panel.jsx";
@@ -81,6 +81,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
   // The trail below the catalog: [] is the catalog; then a graph, a class, a term, …
   const [trail, setTrail] = useState(() => trailFromSearch(location.search));
   const [drill, setDrill] = useState({ for: "" });
+  // Rows drawn on the stage from a result (the "rows" level holds no query of its own).
+  const [pinned, setPinned] = useState(null);
   const deckRef = useRef(null);
   const filterRef = useRef(null);
   const toastTimer = useRef(null);
@@ -141,6 +143,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const levelKey = level ? JSON.stringify(level) : "";
   useEffect(() => {
     if (!level) return undefined;
+    if (level.kind === "rows") { setDrill({ for: levelKey }); return undefined; }
     if (!drillable(level)) { setDrill({ for: levelKey, error: "this name cannot be written in a SPARQL query" }); return undefined; }
     const ac = new AbortController();
     const why = (o) => (o ? LIB.outcomeLine(o) : "the request was dropped");
@@ -188,9 +191,10 @@ export default function GraphApp({ chrome, theme, openInText }) {
     const note = d.loading ? "reading…" : d.error ? "could not be read" : "";
     if (level.kind === "schema") return schemaModel(graphRow || { iri: level.graph }, d.classes, d.predicates, note);
     if (level.kind === "class") return classModel(level.graph, level.cls, level.count, d.rows, note);
+    if (level.kind === "rows") return pinned ? rowsModel(pinned.cols, pinned.rows, level.label) : { key: "rows:none", nodes: [], edges: [] };
     return iriModel(level.graph, level.iri, d.out, d.in, note);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [graphs, door, opened, closed, keepOpen, levelKey, drill, graphRow]);
+  }, [graphs, door, opened, closed, keepOpen, levelKey, drill, graphRow, pinned]);
   const nodeById = useMemo(() => new Map(model.nodes.map((n) => [n.id, n])), [model]);
   const selectedNode = selected ? nodeById.get(selected) : null;
   const selectedIri = !level && selectedNode?.kind === "graph" ? selectedNode.iri : null;
@@ -294,11 +298,14 @@ export default function GraphApp({ chrome, theme, openInText }) {
       return;
     }
     if (n.role === "class") push({ kind: "class", graph: level.graph, cls: n.iri, count: n.n });
-    else if (n.role === "iri" && n.iri && n.id !== "c") push({ kind: "iri", graph: level.graph, iri: n.iri });
+    else if (n.role === "iri" && n.iri && n.id !== "c") {
+      if (!level.graph) { say("these rows span graphs: pick a graph first to look closer", "bad"); return; }
+      push({ kind: "iri", graph: level.graph, iri: n.iri });
+    }
     else if (n.role === "pred" && n.iri && level.kind === "iri") void runQuery(drillQueries.along(level.graph, level.iri, n.iri, n.id.startsWith("h:in:") ? "in" : "out"), n.label);
     else if (n.role === "pred" && n.iri) void runQuery(drillQueries.uses(level.graph, n.iri), `uses of ${n.label}`);
     else if (n.role === "more") void runQuery(drillQueries.along(level.graph, level.iri, n.iri, n.dir), `${n.dir === "in" ? "links in" : "links out"}: ${n.iri}`);
-  }, [level, push, runQuery]);
+  }, [level, push, runQuery, say]);
 
   // ─── selection ───
   // Clicking a namespace opens or closes it as well as selecting it.
@@ -390,7 +397,10 @@ export default function GraphApp({ chrome, theme, openInText }) {
     results: {
       num: result ? (result.error ? "error" : `${result.count} row${result.count === 1 ? "" : "s"} · ${result.ms} ms${result.capped ? " · capped" : ""}`) : null,
       bad: !!result?.error,
-      body: <ResultsPanel result={result} onPickIri={pickIri}/>,
+      body: <ResultsPanel result={result} onPickIri={pickIri} onDraw={() => {
+        setPinned({ cols: result.cols, rows: result.rows });
+        push({ kind: "rows", graph: focusGraph ?? null, label: result.label || "query" });
+      }}/>,
     },
   };
   const panel = (def) => open[def.id] && (

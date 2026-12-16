@@ -217,11 +217,18 @@ export function QueryPanel({ tab, setTab, sparql, setSparql, onRun, running, sql
   };
 }
 
-export function ResultsPanel({ result, onPickIri }) {
+export function ResultsPanel({ result, onPickIri, onDraw }) {
   if (!result) return <div className="dim">Run a query: its rows land here. Click an IRI to look it up on the stage.</div>;
   if (result.error) return <div className="badc">{result.error}</div>;
   if (!result.rows.length) return <div className="dim">No rows. Empty is an answer.</div>;
+  const drawable = result.rows.some((r) => r.some((v) => /^[a-z][a-z0-9+.-]*:\S+$/i.test(v)));
   return (
+    <>
+    {drawable && (
+      <div className="acts" style={{ marginBottom: 4 }}>
+        <button className="btn" onClick={onDraw} title="draw these rows on the stage: subject → object, one box per term (up to 150)"><Icon name="graph" size={9}/>draw on the stage</button>
+      </div>
+    )}
     <table className="t">
       <thead><tr><th className="n">#</th>{result.cols.map((c) => <th key={c.v}>?{c.label}</th>)}</tr></thead>
       <tbody>
@@ -237,6 +244,7 @@ export function ResultsPanel({ result, onPickIri }) {
         ))}
       </tbody>
     </table>
+    </>
   );
 }
 

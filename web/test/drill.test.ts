@@ -124,3 +124,33 @@ test('a trail from the address stops at a name SPARQL cannot write, and needs a 
   const t = trailFromSearch(`?at=${encodeURIComponent(`g:${G}`)}&at=${encodeURIComponent('t:urn:x> } DROP')}&at=${encodeURIComponent('t:urn:y')}`);
   assert.deepEqual(t, [{ kind: 'schema', graph: G }]);
 });
+
+test('rows draw as subject → object, a busy term becomes a hub, literals stay leaves', async () => {
+  // @ts-expect-error — the UI is plain JavaScript with no type declarations
+  const { rowsModel, trailToSearch } = await import('../src/graph/drill.js');
+  const cols = [{ v: 'g' }, { v: 's' }, { v: 'p' }, { v: 'o' }];
+  const rows = [
+    [G, 'urn:x/a', 'urn:x#knows', 'urn:x/b'],
+    [G, 'urn:x/a', 'urn:x#knows', 'urn:x/c'],
+    [G, 'urn:x/a', 'urn:x#name', 'Alice'],
+    [G, 'urn:x/a', 'urn:x#knows', 'urn:x/b'],
+    [G, 'urn:x/b', 'urn:x#name', ''],
+  ];
+  const m = rowsModel(cols, rows, 'people');
+  const a = m.nodes.find((n: { id: string }) => n.id === 't:urn:x/a');
+  assert.equal(a.kind, 'ns', 'three links make a hub');
+  assert.equal(a.count, 3);
+  assert.equal(m.nodes.filter((n: { role: string }) => n.role === 'lit').length, 1, 'an empty value draws nothing');
+  assert.equal(m.edges.length, 3, 'a repeated row is one edge');
+  assert.equal(m.edges.find((e: { to: string }) => e.to === 't:urn:x/c').p, 'urn:x#knows');
+  assert.equal(trailToSearch('', [{ kind: 'schema', graph: G }, { kind: 'rows', graph: G, label: 'people' }]), `?at=${encodeURIComponent(`g:${G}`)}`);
+});
+
+test('rows past the cap are counted, not drawn', async () => {
+  // @ts-expect-error — the UI is plain JavaScript with no type declarations
+  const { rowsModel, ROWS_DRAWN } = await import('../src/graph/drill.js');
+  const rows = Array.from({ length: 400 }, (_, i) => [`urn:x/s${i}`, `urn:x/o${i}`]);
+  const m = rowsModel([{ v: 'a' }, { v: 'b' }], rows);
+  assert.ok(m.nodes.length <= ROWS_DRAWN);
+  assert.ok(m.dropped > 0);
+});
