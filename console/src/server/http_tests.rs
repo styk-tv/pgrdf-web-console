@@ -209,33 +209,48 @@ async fn the_root_serves_the_ui_page_with_a_policy_that_allows_only_its_own_orig
         r.headers["content-security-policy"]
             .to_str()
             .unwrap()
-            .starts_with("default-src 'self'; script-src 'self' blob:")
+            .starts_with("default-src 'self'; script-src 'self';")
     );
     assert!(
         r.body.contains("<html") || r.body.contains("<!doctype") || r.body.contains("<!DOCTYPE")
     );
 }
 
+/// A folder standing in for a built UI, so the file tests never depend on `web/dist`.
+fn ui_folder(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("pgrdf-console-ui-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    std::fs::write(dir.join("index.html"), "<!doctype html><title>t</title>").unwrap();
+    std::fs::write(dir.join("assets/index.css"), "body{}").unwrap();
+    std::fs::write(dir.join("assets/index.js"), "export{}").unwrap();
+    std::fs::write(dir.join("notes.txt"), "n").unwrap();
+    dir
+}
+
 #[tokio::test]
 async fn a_ui_file_is_served_with_its_own_content_type() {
-    let a = app(options(&bench()));
-    assert!(
-        get(&a, "/styles.css").await.headers["content-type"]
-            .to_str()
-            .unwrap()
-            .starts_with("text/css")
-    );
-    assert!(
-        get(&a, "/app.jsx").await.headers["content-type"]
-            .to_str()
-            .unwrap()
-            .starts_with("text/plain")
-    );
-    assert!(
-        get(&a, "/api.js").await.headers["content-type"]
-            .to_str()
-            .unwrap()
-            .starts_with("text/javascript")
+    let mut o = options(&bench());
+    o.ui_dir = Some(ui_folder("types"));
+    let a = app(o);
+    for (path, kind) in [
+        ("/", "text/html"),
+        ("/assets/index.css", "text/css"),
+        ("/assets/index.js", "text/javascript"),
+        ("/notes.txt", "text/plain"),
+    ] {
+        let r = get(&a, path).await;
+        assert_eq!(r.status, StatusCode::OK, "{path}");
+        assert!(
+            r.headers["content-type"]
+                .to_str()
+                .unwrap()
+                .starts_with(kind),
+            "{path}"
+        );
+    }
+    assert_eq!(
+        get(&a, "/assets/missing.js").await.status,
+        StatusCode::NOT_FOUND
     );
 }
 

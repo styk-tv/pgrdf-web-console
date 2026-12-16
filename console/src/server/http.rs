@@ -22,9 +22,19 @@ use super::api::routes::{Api, handle, refuse};
 use crate::core::gate::Core;
 use crate::server::auth::{AuthError, OAuth};
 
+/// The built UI (`npm run build` in `web/`). A build without it still starts and says how to
+/// make one.
 #[derive(RustEmbed)]
-#[folder = "../ui/"]
+#[folder = "../web/dist/"]
+#[allow_missing = true]
 struct Ui;
+
+/// Served at `/` when there is no built UI.
+const NO_UI_PAGE: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>pgRDF Console</title></head>\
+<body style=\"font-family:ui-monospace,monospace;padding:2rem\"><h1>pgRDF Console</h1>\
+<p>The API and <code>/mcp</code> are up, but this build carries no UI.</p>\
+<p>Build it with <code>npm ci &amp;&amp; npm run build</code> in <code>web/</code>, then restart, \
+or point <code>CONSOLE_UI_DIR</code> at a built folder.</p></body></html>";
 
 pub struct ServerOptions {
     pub core: Arc<Core>,
@@ -46,12 +56,11 @@ pub struct ServerOptions {
 
 const LOOPBACK: [&str; 3] = ["localhost", "127.0.0.1", "::1"];
 
-/// The page may load and call only its own origin. `blob:` is for the UI's dev loader,
-/// which runs each transformed module from a blob URL.
+/// The page may load and call only its own origin.
 const PAGE_HEADERS: [(&str, &str); 4] = [
     (
         "content-security-policy",
-        "default-src 'self'; script-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        "default-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     ),
     ("x-content-type-options", "nosniff"),
     ("referrer-policy", "no-referrer"),
@@ -255,7 +264,7 @@ fn content_policy(issuer: Option<&str>) -> String {
         })
         .unwrap_or_default();
     format!(
-        "default-src 'self'; {connect}script-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        "default-src 'self'; {connect}script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     )
 }
 
@@ -292,6 +301,7 @@ async fn serve_file(State(files): State<Files>, req: Request) -> Response {
         },
         None => match Ui::get(rel) {
             Some(f) => f.data.into_owned(),
+            None if rel == "index.html" => NO_UI_PAGE.as_bytes().to_vec(),
             None => return not_found(),
         },
     };

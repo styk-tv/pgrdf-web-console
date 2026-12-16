@@ -1,3 +1,4 @@
+import React from "react";
 function CodeBlockCard({ title, description, language, value, onUse, onRun, onCopy }) {
   return (
     <section className="code-block-card">
@@ -18,4 +19,4 @@ function CodeBlockCard({ title, description, language, value, onUse, onRun, onCo
   );
 }
 
-window.CodeBlockCard = CodeBlockCard;
+export { CodeBlockCard };

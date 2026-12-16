@@ -1,7 +1,7 @@
 // The browser's sign-in (front end): the parts that are plain functions.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { authorizeUrl, pkceChallenge, returnFrom, tokenFresh } from '../ui/auth.js';
+import { authorizeUrl, pkceChallenge, returnFrom, tokenFresh } from '../src/lib/auth.js';
 
 test('the PKCE challenge is the base64url SHA-256 of the verifier', async () => {
   // Expected value computed outside this code: sha256 = abb5f6f3…0ef25926 (openssl, shasum).

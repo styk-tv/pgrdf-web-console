@@ -1,3 +1,4 @@
+import React from "react";
 function BrandMark() {
   return (
     <svg viewBox="0 0 20 20" fill="none">
@@ -87,5 +88,5 @@ function SubBar({ shellMode = "browse", view, focus, dbStats }) {
   );
 }
 
-window.TopBar = TopBar;
-window.SubBar = SubBar;
+export { TopBar };
+export { SubBar };

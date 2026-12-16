@@ -1,8 +1,21 @@
+import React from "react";
+import * as API from "../lib/api.js";
+import * as LIB from "../lib/lib.js";
+import { WorkbenchState } from "./workbench-state.jsx";
+import { TopBar, SubBar } from "./components/topbar.jsx";
+import { WorkbenchShell } from "./components/workbench-shell.jsx";
+import { Sidebar } from "./components/sidebar.jsx";
+import { GraphDetailView, ReferenceInspector } from "./components/browser.jsx";
+import { BottomPanel } from "./components/bottom.jsx";
+import { ProgressionRail, buildProgressionActions } from "./components/progression-rail.jsx";
+import { CodeBlockCard } from "./components/code-block-card.jsx";
+
+// What the status line shows before the database has answered.
+const BOOT_STATS = { triples: "0", inferred: "0", dict: "0", cache: "booting" };
+
 const { startTransition: startTransitionA, useEffect: useEffectA, useRef: useRefA, useState: useStateA } = React;
 
-const WORKBENCH_STATE = window.WorkbenchState;
-const API = window.ConsoleApi;
-const LIB = window.ConsoleLib;
+const WORKBENCH_STATE = WorkbenchState;
 const initialShellLayout = WORKBENCH_STATE.readStoredLayout();
 
 const DWELL_MS = 400;                 // a selection must rest this long before its shape is computed
@@ -515,7 +528,7 @@ function App() {
         dict: totals.terms != null ? LIB.fullCount(totals.terms) : "—",
         cache: problem ? "degraded" : "ok",
       }
-    : { ...window.PGRDF_DATA.dbStats, cache: problem ? "degraded" : "booting" };
+    : { ...BOOT_STATS, cache: problem ? "degraded" : "booting" };
   const executor = {
     status: problem ? "degraded" : door && totals ? "ok" : "booting",
     door: door ? `${door.door} · ${door.posture}` : null,
@@ -537,7 +550,7 @@ function App() {
   const responsivePanels = deriveResponsivePanels(shellPanels, viewportWidth, chosenPanels);
   const bottomCollapsed = responsivePanels.bottom && viewportWidth <= 1180 && shellMode !== "compose" && !bottomOpened;
   const bottomHeight = shellLayout.sizes?.bottom ?? WORKBENCH_STATE.DEFAULT_SHELL_LAYOUT.sizes.bottom;
-  const progressionActions = window.buildProgressionActions({
+  const progressionActions = buildProgressionActions({
     graph: selectedGraph,
     focusIri,
     quickQueries: selectedGraph?.quickQueries || [],
@@ -659,4 +672,4 @@ function App() {
   );
 }
 
-ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+export default App;

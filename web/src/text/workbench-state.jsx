@@ -75,7 +75,7 @@ function writeUrlState(next, { replace = false } = {}) {
   window.history[method](next, "", `${window.location.pathname}?${params.toString()}`);
 }
 
-window.WorkbenchState = {
+export const WorkbenchState = {
   STORAGE_KEY,
   DEFAULT_SHELL_LAYOUT,
   MODE_PRESETS,

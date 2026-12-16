@@ -1,3 +1,5 @@
+import React from "react";
+import * as ConsoleLib from "../../lib/lib.js";
 function isInspectableIri(value) {
   return typeof value === "string" && /^(https?:\/\/|urn:)/.test(value);
 }
@@ -125,7 +127,7 @@ const quiet = { color: "var(--ink-3)", fontFamily: "var(--mono)", fontSize: 11 }
 
 // The four lifecycle steps, drawn from the list row alone: no request is needed for it.
 function LifecycleRail({ graph }) {
-  const steps = window.ConsoleLib.lifecycleRail(graph);
+  const steps = ConsoleLib.lifecycleRail(graph);
   const dot = (mark) => ({
     display: "inline-block", width: 8, height: 8, borderRadius: "50%", marginRight: 5,
     border: "1.5px solid " + (mark === "open" ? "var(--ink-3)" : mark === "half" ? "var(--warn)" : "var(--ok)"),
@@ -147,7 +149,7 @@ function LifecycleRail({ graph }) {
 
 // How the graph was built. These facts arrive with the glance, a moment after the selection.
 function BuiltFacts({ graph }) {
-  const LIB = window.ConsoleLib;
+  const LIB = ConsoleLib;
   if (graph.glanceOutcome) return <div style={{ ...quiet, color: "var(--warn)" }}>{LIB.outcomeLine(graph.glanceOutcome)}</div>;
   const row = graph.row;
   if (!row) return <div style={quiet}>reading…</div>;
@@ -181,7 +183,7 @@ function BuiltFacts({ graph }) {
 // Top classes or top predicates. Computed after the selection rests, kept by the server,
 // and for a large graph only when asked.
 function ShapeCard({ title, part, state, onCompute, onInspect }) {
-  const LIB = window.ConsoleLib;
+  const LIB = ConsoleLib;
   const s = state || { status: "idle" };
   return (
     <div style={{ border: "1px solid var(--line)", borderRadius: 4, background: "var(--bg)", minWidth: 0 }}>
@@ -246,7 +248,7 @@ function GraphDetailView({
     );
   }
 
-  const LIB = window.ConsoleLib;
+  const LIB = ConsoleLib;
   const summary = `${LIB.fullCount(graph.triples)} asserted · ${LIB.fullCount(graph.inferred)} inferred · ${graph.state}${graph.locked ? " · locked" : ""}`;
   const primaryQuickQuery = graph.quickQueries?.[0] || null;
   const sample = graph.sample;
@@ -385,5 +387,5 @@ function GraphDetailView({
   );
 }
 
-window.GraphDetailView = GraphDetailView;
-window.ReferenceInspector = ReferenceInspector;
+export { GraphDetailView };
+export { ReferenceInspector };

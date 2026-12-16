@@ -1,3 +1,4 @@
+import React from "react";
 function buildProgressionActions({ graph, focusIri, quickQueries }) {
   if (focusIri) {
     const describeSparql = `DESCRIBE <${focusIri}>`;
@@ -51,5 +52,5 @@ function ProgressionRail({ actions, onAction }) {
   );
 }
 
-window.ProgressionRail = ProgressionRail;
-window.buildProgressionActions = buildProgressionActions;
+export { ProgressionRail };
+export { buildProgressionActions };

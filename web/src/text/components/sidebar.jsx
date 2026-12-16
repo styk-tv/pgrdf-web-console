@@ -1,3 +1,5 @@
+import React from "react";
+import * as ConsoleLib from "../../lib/lib.js";
 const { useDeferredValue: useDeferredValueSide, useState: useStateSide } = React;
 
 function SideSection({ id, title, count, defaultOpen = true, children, open, setOpen }) {
@@ -56,7 +58,7 @@ function Sidebar({
   onRunQuickQuery,
   executor,
 }) {
-  const LIB = window.ConsoleLib;
+  const LIB = ConsoleLib;
   const [open, setOpen] = useStateSide({
     quick: true,
     status: true,
@@ -177,4 +179,4 @@ function Sidebar({
   );
 }
 
-window.Sidebar = Sidebar;
+export { Sidebar };

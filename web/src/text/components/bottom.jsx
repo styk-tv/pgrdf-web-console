@@ -1,3 +1,5 @@
+import React from "react";
+import { CodeBlockCard } from "./code-block-card.jsx";
 // Bottom panel: SPARQL editor / generated SQL / results / parse / status.
 
 const { useState: useStateB, useRef: useRefB, useEffect: useEffectB } = React;
@@ -335,4 +337,4 @@ function BottomPanel({
   );
 }
 
-window.BottomPanel = BottomPanel;
+export { BottomPanel };

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 // @ts-expect-error — the UI is plain JavaScript with no type declarations
-import { abbreviate, compactCount, fullCount, lifecycleRail, matches, shortenMiddle, untilSelectionRests } from '../ui/lib.js';
+import { abbreviate, compactCount, fullCount, lifecycleRail, matches, shortenMiddle, untilSelectionRests } from '../src/lib/lib.js';
 
 test('a count is shown short in the list and in full in the pane', () => {
   assert.deepEqual([0, 30, 999, 1200, 1204880, 11944476].map(compactCount), ['0', '30', '999', '1.2K', '1.2M', '12M']);
@@ -87,7 +87,7 @@ test('resting work can be called off', async () => {
 
 // ── helpers for the workbench ───────────────────────────────────────────────
 // @ts-expect-error — the UI is plain JavaScript with no type declarations
-import { groupGraphs, outcomeLine, queryForm, quickQueries, resultTable, sparqlSafe } from '../ui/lib.js';
+import { groupGraphs, outcomeLine, queryForm, quickQueries, resultTable, sparqlSafe } from '../src/lib/lib.js';
 
 test('the form of a query is read from its first keyword, past prefixes and comments', () => {
   assert.equal(queryForm('SELECT ?s WHERE { ?s ?p ?o }'), 'select');

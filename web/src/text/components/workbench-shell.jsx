@@ -1,3 +1,4 @@
+import React from "react";
 function PanelIcon({ side }) {
   const accent =
     side === "left"
@@ -80,4 +81,4 @@ function WorkbenchShell({
   );
 }
 
-window.WorkbenchShell = WorkbenchShell;
+export { WorkbenchShell };
