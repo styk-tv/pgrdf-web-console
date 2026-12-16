@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
-import { lifecycle } from "./model.js";
+import { lifecycle, localName, namespaceOf } from "./model.js";
 
 // The panels of graph mode. Each is a body only; the frame gives it a header and a fold.
 
@@ -248,9 +248,17 @@ export function ResultsPanel({ result, onPickIri, onDraw }) {
   );
 }
 
+// A term as people read it: a known prefix (rdf:type), else its local name.
+const shortTerm = (iri) => {
+  const known = LIB.abbreviate(iri);
+  if (known !== iri) return known;
+  const ns = namespaceOf(iri);
+  return ns && ns !== iri ? localName(iri, ns) : iri;
+};
+
 // The card for a box below the catalog. What it offers depends on what the box is.
 const ROLE = { graph: "graph", class: "class", pred: "predicate", iri: "term", lit: "literal", hub: "group", more: "more links" };
-export function DrillCard({ n, level, graph, onDrill, quick, running, onRun, openInText, toast }) {
+export function DrillCard({ n, level, graph, links, onDrill, quick, running, onRun, openInText, toast }) {
   const name = n.iri || n.value;
   const closer = level && ((n.role === "class") || (n.role === "iri" && n.id !== "c"));
   return (
@@ -263,11 +271,21 @@ export function DrillCard({ n, level, graph, onDrill, quick, running, onRun, ope
           <dt>state</dt><dd>{lifecycle(graph)}</dd>
         </>}
         {n.n != null && <><dt>{n.role === "class" ? "instances" : "triples"}</dt><dd>{LIB.fullCount(n.n)}</dd></>}
-        {n.count != null && n.role !== "graph" && <><dt>{n.role === "pred" ? "links" : "boxes"}</dt><dd>{n.count}</dd></>}
+        {n.count != null && n.role !== "graph" && <><dt>{n.role === "pred" || n.role === "iri" ? "links" : "boxes"}</dt><dd>{n.count}</dd></>}
         {n.sub && ["class", "pred", "iri"].includes(n.role) && !n.id.startsWith("h:") && <><dt>namespace</dt><dd>{n.sub}</dd></>}
         {n.role === "more" && <><dt>{n.dir === "in" ? "links in" : "links out"}</dt><dd>{n.label.replace(/^\+ /, "")} not drawn</dd></>}
-        <dt>in graph</dt><dd>{level.graph}</dd>
+        <dt>in graph</dt><dd>{level.graph || <span className="dim">several (the rows span graphs)</span>}</dd>
       </dl>
+      {links?.length > 0 && (
+        <div className="links">
+          {links.slice(0, 12).map((l, i) => (
+            <div key={i} title={`${l.p || ""}\n${l.other?.iri || l.other?.value || ""}`}>
+              <span className="dim">{l.out ? "→" : "←"}</span> {l.p ? shortTerm(l.p) : "?"} <span className="dim">{l.out ? "" : "from"}</span> {l.other?.label}
+            </div>
+          ))}
+          {links.length > 12 && <div className="dim">… {links.length - 12} more links</div>}
+        </div>
+      )}
       <div className="acts">
         {closer && <button className="btn primary" onClick={onDrill} title="Enter">{n.role === "class" ? "instances ⟶" : "links ⟶"}</button>}
         {(n.role === "pred" || n.role === "more") && <button className="btn primary" disabled={running} onClick={onDrill} title="all of them, in the results (Enter)">{n.role === "more" ? "all of them ⟶" : "uses ⟶"}</button>}

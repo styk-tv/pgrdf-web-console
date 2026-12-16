@@ -431,7 +431,11 @@ export default function GraphApp({ chrome, theme, openInText }) {
   // ─── the card ───
   const card = selectedNode && cardAt && (() => {
     const n = selectedNode;
-    if (level) return <DrillCard n={n} level={level} graph={graphRow} onDrill={() => drillInto(n)} quick={quick} running={running}
+    // Drawn rows keep each link's predicate: the card lists the box's links with theirs.
+    const links = level?.kind === "rows"
+      ? model.edges.filter((e) => e.from === n.id || e.to === n.id).map((e) => ({ out: e.from === n.id, p: e.p, other: nodeById.get(e.from === n.id ? e.to : e.from) }))
+      : null;
+    if (level) return <DrillCard n={n} level={level} graph={graphRow} links={links} onDrill={() => drillInto(n)} quick={quick} running={running}
       onRun={runQuick} openInText={openInText} toast={say}/>;
     if (n.kind === "graph") {
       const g = n.graph;
