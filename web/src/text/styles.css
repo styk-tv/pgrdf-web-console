@@ -1,4 +1,4 @@
-/* pgRDF Console — sharp & technical, light theme */
+/* pgRDF Console — the text workbench. Light tokens here; the dark ones are in dark.css. */
 
 :root {
   --accent: #2f6fb0;
@@ -128,7 +128,7 @@ button { font-family: inherit; color: inherit; }
 .mode-strip button[aria-pressed="true"] {
   background: var(--ink);
   border-color: var(--ink);
-  color: #fff;
+  color: var(--bg);
 }
 
 .workspace-strip button[aria-pressed="true"] {
@@ -448,17 +448,17 @@ button { font-family: inherit; color: inherit; }
 }
 .head-btn:hover { background: var(--bg-1); border-color: var(--line-strong); }
 .head-btn.primary {
-  color: white;
+  color: var(--bg);
   background: var(--ink);
   border-color: var(--ink);
 }
-.head-btn.primary:hover { background: #000; }
+.head-btn.primary:hover { background: var(--ink-1); }
 .head-btn .k {
   font-size: 9.5px; color: var(--ink-3);
   padding: 1px 4px; border: 1px solid var(--line);
   border-radius: 2px; margin-left: 2px;
 }
-.head-btn.primary .k { color: rgba(255,255,255,0.7); border-color: rgba(255,255,255,0.3); }
+.head-btn.primary .k { color: color-mix(in srgb, var(--bg) 70%, transparent); border-color: color-mix(in srgb, var(--bg) 30%, transparent); }
 
 /* ── Sub header / mode toggle ──────────────────────────────────────── */
 
@@ -708,7 +708,7 @@ button { font-family: inherit; color: inherit; }
 .canvas-toolbar .group { flex-shrink: 0; }
 .canvas-toolbar button:last-child { border-right: 0; }
 .canvas-toolbar button:hover { background: var(--bg-1); }
-.canvas-toolbar button.active { background: var(--ink); color: white; }
+.canvas-toolbar button.active { background: var(--ink); color: var(--bg); }
 .canvas-toolbar button.icon { padding: 0 6px; }
 
 .canvas-legend {
@@ -716,7 +716,7 @@ button { font-family: inherit; color: inherit; }
   top: 10px; right: 10px;
   display: flex; flex-direction: column; gap: 4px;
   padding: 6px 8px;
-  background: rgba(255,255,255,0.92);
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   font-family: var(--mono);
@@ -732,7 +732,7 @@ button { font-family: inherit; color: inherit; }
   position: absolute;
   bottom: 10px; left: 10px;
   width: 140px; height: 84px;
-  background: rgba(255,255,255,0.92);
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   z-index: 3;
@@ -816,7 +816,7 @@ button { font-family: inherit; color: inherit; }
   width: 14px; height: 14px;
   border-radius: 50%;
   background: var(--accent);
-  color: white;
+  color: var(--bg);
   font-family: var(--mono);
   font-size: 9px;
   display: flex; align-items: center; justify-content: center;

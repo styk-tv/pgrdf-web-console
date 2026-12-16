@@ -2,15 +2,15 @@ import React from "react";
 function BrandMark() {
   return (
     <svg viewBox="0 0 20 20" fill="none">
-      <circle cx="5" cy="6"  r="2.4" stroke="#0e0e0e" strokeWidth="1.1" fill="#fff"/>
-      <circle cx="15" cy="6" r="2.4" fill="#0e0e0e"/>
-      <circle cx="10" cy="14" r="2.4" stroke="#0e0e0e" strokeWidth="1.1" fill="#fff"/>
-      <path d="M7 7.5 L13 12.5 M13 7.5 L7 12.5" stroke="#0e0e0e" strokeWidth="0.9"/>
+      <circle cx="5" cy="6"  r="2.4" stroke="currentColor" strokeWidth="1.1" fill="var(--bg)"/>
+      <circle cx="15" cy="6" r="2.4" fill="currentColor"/>
+      <circle cx="10" cy="14" r="2.4" stroke="currentColor" strokeWidth="1.1" fill="var(--bg)"/>
+      <path d="M7 7.5 L13 12.5 M13 7.5 L7 12.5" stroke="currentColor" strokeWidth="0.9"/>
     </svg>
   );
 }
 
-function TopBar({ onRun, running, conn }) {
+function TopBar({ onRun, running, conn, chrome = null }) {
   const c = conn || {};
 
   return (
@@ -49,6 +49,8 @@ function TopBar({ onRun, running, conn }) {
       </div>
 
       <div className="head-grow"/>
+
+      {chrome}
 
       <button className="head-btn primary" onClick={onRun} disabled={running}>
         <svg width="10" height="10" viewBox="0 0 10 10">

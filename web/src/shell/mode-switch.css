@@ -1,0 +1,12 @@
+/* The view switch sits in both modes' top bars and takes their colours. */
+.ms { display: inline-flex; align-items: center; gap: 0; height: 24px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+.ms button { font: inherit; background: none; border: 1px solid currentColor; color: inherit; cursor: pointer; height: 22px; display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; opacity: 0.55; transition: opacity 0.12s; }
+.ms button:hover { opacity: 0.95; }
+.ms .ms-seg { font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; }
+.ms .ms-seg + .ms-seg { border-left: 0; }
+.ms .ms-seg.on { opacity: 1; background: currentColor; }
+.ms .ms-seg.on span, .ms .ms-seg.on .ico-svg { color: var(--ms-on, #000); }
+:root[data-theme="light"] .ms .ms-seg.on span, :root[data-theme="light"] .ms .ms-seg.on .ico-svg { color: var(--ms-on, #fff); }
+.ms .ms-theme { margin-left: 6px; border: 0; padding: 0 4px; }
+.ico-svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.boot { position: fixed; inset: 0; display: grid; place-items: center; font: 11px ui-monospace, Menlo, monospace; letter-spacing: 0.4em; text-transform: uppercase; opacity: 0.5; }

@@ -1,0 +1,102 @@
+// What the stage draws, built from answers the server already has: no query per drawing.
+import { compactCount } from "../lib/lib.js";
+
+/** The namespace a graph's name sits in: up to its last `#`, `/` or `:` (scheme kept). */
+export function namespaceOf(iri) {
+  const cut = Math.max(iri.lastIndexOf("#"), iri.lastIndexOf("/"), iri.lastIndexOf(":"));
+  const ns = cut > 0 ? iri.slice(0, cut + 1) : iri;
+  // `https://` alone, or `urn:` alone, is no namespace worth a box.
+  return /^[a-z][a-z0-9+.-]*:\/{0,2}$/i.test(ns) ? iri : ns;
+}
+
+/** What is left of a name once its namespace is known. */
+export const localName = (iri, ns) => (iri.startsWith(ns) && iri.length > ns.length ? iri.slice(ns.length) : iri);
+
+/** Roughly how wide a monospace label draws, in px. */
+const textWidth = (s, px) => Math.ceil(String(s).length * px * 0.61);
+
+/** A graph's place in its lifecycle, as one word the stage colours by. */
+export function lifecycle(g) {
+  if (g.locked) return "locked";
+  if (g.state === "validated") return "validated";
+  if (g.materialization && g.materialization !== "never") return "materialized";
+  if (g.asserted > 0) return "ingested";
+  return "empty";
+}
+
+/** Every namespace a name sits in, shortest first: `urn:a:b:c` → `urn:a:`, `urn:a:b:`. */
+export function prefixesOf(iri) {
+  const out = [];
+  const scheme = /^[a-z][a-z0-9+.-]*:(\/\/)?/i.exec(iri)?.[0].length ?? 0;
+  for (let i = scheme; i < iri.length - 1; i++) {
+    const c = iri[i];
+    if (c === ":" || c === "/" || c === "#") out.push(iri.slice(0, i + 1));
+  }
+  return out;
+}
+
+/**
+ * The catalog as a tree: the door at the root, a box for every namespace that gathers two or
+ * more graphs (a chain of namespaces holding the same graphs collapses into its deepest one),
+ * and each graph under the deepest namespace it belongs to.
+ */
+export const OPEN_UP_TO = 12;
+
+export function catalogModel(graphs, door, opened = new Set(), closed = new Set(), keepOpen = null) {
+  const nodes = [];
+  const edges = [];
+  const doorId = "door";
+  nodes.push({ id: doorId, kind: "door", label: door?.door || "pgrdf", sub: door?.engine ? `pgRDF ${door.engine.version}` : "", val: "", w: 0, h: 38 });
+
+  const under = new Map();
+  for (const g of graphs) for (const p of prefixesOf(g.iri)) under.set(p, (under.get(p) || 0) + 1);
+  // A namespace is drawn when it gathers two or more graphs and no deeper namespace gathers
+  // exactly the same ones.
+  const hubs = new Set();
+  for (const [p, n] of under) {
+    if (n < 2) continue;
+    const deeper = [...under].some(([q, m]) => q !== p && q.startsWith(p) && m === n);
+    if (!deeper) hubs.add(p);
+  }
+  const parentOf = (name) => {
+    let best = null;
+    for (const h of hubs) if (h !== name && name.startsWith(h) && (!best || h.length > best.length)) best = h;
+    return best;
+  };
+  // A namespace of more than OPEN_UP_TO graphs starts closed: one box with its count until it
+  // is opened. Whatever holds `keepOpen` (the selected graph) stays open.
+  const isOpen = (h) => (opened.has(h) || (keepOpen && keepOpen.startsWith(h))) || (!closed.has(h) && under.get(h) <= OPEN_UP_TO);
+  const shown = (name) => {
+    for (const h of hubs) if (h !== name && name.startsWith(h) && !isOpen(h)) return false;
+    return true;
+  };
+  const sums = new Map();
+  for (const g of graphs) for (const p of prefixesOf(g.iri)) if (hubs.has(p)) sums.set(p, (sums.get(p) || 0) + (g.asserted || 0));
+  for (const h of [...hubs].sort((a, b) => a.length - b.length)) {
+    if (!shown(h)) continue;
+    const parent = parentOf(h);
+    const id = `ns:${h}`;
+    const open = isOpen(h);
+    nodes.push({
+      id, kind: "ns", label: parent ? h.slice(parent.length) : h, sub: `${under.get(h)} graphs${open ? "" : " · closed"}`,
+      val: compactCount(sums.get(h) || 0), w: 0, h: 34, ns: h, count: under.get(h), open, state: open ? "open" : "closed",
+    });
+    edges.push({ id: `${parent ? `ns:${parent}` : doorId}>${id}`, from: parent ? `ns:${parent}` : doorId, to: id });
+  }
+  for (const g of graphs) {
+    if (!shown(g.iri)) continue;
+    const parent = parentOf(g.iri);
+    const id = `g:${g.iri}`;
+    nodes.push({
+      id, kind: "graph", iri: g.iri, label: parent ? localName(g.iri, parent) : g.iri, sub: lifecycle(g),
+      val: compactCount(g.asserted || 0), w: 0, h: 30, state: lifecycle(g), graph: g,
+    });
+    edges.push({ id: `${parent ? `ns:${parent}` : doorId}>${id}`, from: parent ? `ns:${parent}` : doorId, to: id });
+  }
+  for (const n of nodes) {
+    const label = n.label.length > 30 ? `${n.label.slice(0, 12)}…${n.label.slice(-16)}` : n.label;
+    n.short = label;
+    n.w = Math.max(n.kind === "graph" ? 104 : 120, Math.min(250, 26 + textWidth(label, n.kind === "door" ? 12 : 11) + textWidth(n.val, 10) + 12));
+  }
+  return { key: `catalog:${graphs.length}:${nodes.length}:${nodes.map((n) => n.id).join("|").length}`, nodes, edges };
+}

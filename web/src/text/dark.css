@@ -1,0 +1,47 @@
+/* The workbench in the dark: the graph mode's palette (black, warm white, a yellow accent),
+   so switching mode never changes the colours under the eye. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --accent: #f5e663;
+  --accent-soft: rgba(245, 230, 99, 0.12);
+  --accent-line: rgba(245, 230, 99, 0.38);
+
+  --bg: #0a0a0b;
+  --bg-1: #101012;
+  --bg-2: #16161a;
+  --bg-3: #1e1e23;
+
+  --ink: #f4f4f0;
+  --ink-1: #dcdcd5;
+  --ink-2: #a8a89f;
+  --ink-3: #7b7b73;
+  --ink-4: #4d4d48;
+
+  --line: rgba(244, 244, 240, 0.11);
+  --line-strong: rgba(244, 244, 240, 0.22);
+  --line-faint: rgba(244, 244, 240, 0.06);
+
+  --ok: #7fd88f;
+  --warn: #f5c542;
+  --err: #ff6b6b;
+
+  --type-class: #d08bff;
+  --type-class-bg: rgba(208, 139, 255, 0.12);
+  --type-pred: #6fe0c8;
+  --type-pred-bg: rgba(111, 224, 200, 0.11);
+  --type-shape: #ffb070;
+  --type-shape-bg: rgba(255, 176, 112, 0.12);
+  --type-graph: #7fd4ff;
+  --type-graph-bg: rgba(127, 212, 255, 0.11);
+  --type-var: #f4f4f0;
+  --type-lit: #b9b9b0;
+}
+
+:root[data-theme="dark"] ::selection { background: rgba(245, 230, 99, 0.28); }
+:root[data-theme="dark"] .head-btn.primary { background: var(--accent); color: #000; }
+:root[data-theme="dark"] .head-btn.primary:hover { background: #fff3a0; }
+:root[data-theme="dark"] .head-btn.primary .k { color: rgba(0, 0, 0, 0.55); border-color: rgba(0, 0, 0, 0.25); }
+:root[data-theme="dark"] .head .ms { --ms-on: #000; color: var(--ink-1); }
+:root[data-theme="light"] .head .ms { --ms-on: #fff; color: var(--ink-1); }
+:root[data-theme="dark"] input, :root[data-theme="dark"] textarea, :root[data-theme="dark"] select { color-scheme: dark; }
+:root[data-theme="dark"] * { scrollbar-color: var(--ink-4) transparent; }

@@ -1,0 +1,359 @@
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import * as API from "../lib/api.js";
+import * as LIB from "../lib/lib.js";
+import { Icon } from "../shell/icons.jsx";
+import { typing } from "../shell/keys.js";
+import { catalogModel, lifecycle } from "./model.js";
+import { Stage } from "./stage.jsx";
+import { CallsPanel, DoorPanel, GraphsPanel, McpPanel, QueriesPanel, QueryPanel, ResultsPanel } from "./panels.jsx";
+import "./frame.css";
+
+// Graph mode: the stage fills the window; panels sit on its edges and fold to their rail
+// icon (remembered in this browser); the query and its answer sit on the bottom deck.
+
+const PANELS = [
+  { id: "graphs", edge: "left", title: "graphs", icon: "stack" },
+  { id: "queries", edge: "left", title: "quick queries", icon: "query" },
+  { id: "mcp", edge: "right", title: "mcp · agents", icon: "agents" },
+  { id: "door", edge: "right", title: "door", icon: "door" },
+  { id: "calls", edge: "right", title: "calls", icon: "list" },
+  { id: "query", edge: "deck", title: "query", icon: "code" },
+  { id: "results", edge: "deck", title: "results", icon: "table" },
+];
+const DEFAULT_OPEN = { graphs: true, queries: true, mcp: true, door: false, calls: true, query: false, results: false };
+const PANEL_W = 272;
+
+const readOpen = () => { try { return { ...DEFAULT_OPEN, ...JSON.parse(localStorage.getItem("pgrdf.graph.panels") || "{}") }; } catch { return { ...DEFAULT_OPEN }; } };
+
+function Panel({ def, num, numBad, onFold, tabs, children }) {
+  return (
+    <section className="k-panel" data-panel={def.id}>
+      <h3>
+        <span>{def.title}</span>{tabs}
+        {num != null && <span className={"num" + (numBad ? " bad" : "")}>{num}</span>}
+        <button className="hbtn" title="put away" onClick={onFold}><Icon name="fold" size={11}/></button>
+      </h3>
+      <div className="k-body">{children}</div>
+    </section>
+  );
+}
+
+export default function GraphApp({ chrome, theme, openInText }) {
+  const [door, setDoor] = useState(null);
+  const [graphs, setGraphs] = useState([]);
+  const [totals, setTotals] = useState(null);
+  const [live, setLive] = useState(null);
+  const [mcp, setMcp] = useState(null);
+  const [switching, setSwitching] = useState(false);
+  const [calls, setCalls] = useState([]);
+  const [open, setOpen] = useState(readOpen);
+  const [bare, setBare] = useState(false);
+  const [selected, setSelected] = useState(null);
+  const [toast, setToast] = useState(null);
+  const [sparql, setSparql] = useState("SELECT ?g ?s ?p ?o WHERE { GRAPH ?g { ?s ?p ?o } } LIMIT 25");
+  const [queryTab, setQueryTab] = useState("sparql");
+  const [sql, setSql] = useState("");
+  const [result, setResult] = useState(null);
+  const [running, setRunning] = useState(false);
+  const [fitSignal, setFitSignal] = useState(0);
+  const [room, setRoom] = useState(null);
+  const [cardAt, setCardAt] = useState(null);
+  const [opened, setOpened] = useState(() => new Set());
+  const [closed, setClosed] = useState(() => new Set());
+  const deckRef = useRef(null);
+  const filterRef = useRef(null);
+  const toastTimer = useRef(null);
+
+  const say = useCallback((text, kind = "") => {
+    clearTimeout(toastTimer.current);
+    setToast({ text, kind });
+    toastTimer.current = setTimeout(() => setToast(null), kind === "bad" ? 6000 : 2600);
+  }, []);
+
+  // ─── what the server knows ───
+  const loadGraphs = useCallback(async () => {
+    const o = await API.graphs();
+    if (!o) return;
+    if (o.outcome !== "result") { setLive(false); say(LIB.outcomeLine(o), "bad"); return; }
+    setLive(true);
+    setGraphs(o.data.graphs);
+    setTotals(o.data.totals);
+  }, [say]);
+  const loadDoor = useCallback(async () => {
+    const o = await API.door();
+    if (!o) return;
+    setDoor(o.outcome === "result" ? o.data : { error: LIB.outcomeLine(o) });
+  }, []);
+  const loadMcp = useCallback(async () => {
+    const o = await API.mcp();
+    if (!o) return;
+    setMcp(o.outcome === "result" ? o.data : { error: LIB.outcomeLine(o) });
+  }, []);
+  const loadCalls = useCallback(async () => {
+    const o = await API.calls();
+    if (o?.outcome === "result") setCalls(o.data.calls || []);
+  }, []);
+
+  useEffect(() => {
+    void loadDoor(); void loadGraphs(); void loadMcp(); void loadCalls();
+    let mcpTimer = null;
+    const stop = API.subscribe({
+      inventory: () => void loadGraphs(),
+      call: (d) => {
+        const c = d.call;
+        if (!c) return;
+        setCalls((cur) => [c, ...cur.filter((x) => x.id !== c.id)].slice(0, 100));
+      },
+      mcp: () => { clearTimeout(mcpTimer); mcpTimer = setTimeout(() => void loadMcp(), 150); },
+    });
+    // Ages and "active in the last 5 minutes" move with the clock, not only with events.
+    const tick = setInterval(() => void loadMcp(), 15000);
+    return () => { stop(); clearInterval(tick); clearTimeout(mcpTimer); };
+  }, [loadDoor, loadGraphs, loadMcp, loadCalls]);
+
+  const keepOpen = selected?.startsWith("g:") ? selected.slice(2) : null;
+  const model = useMemo(
+    () => catalogModel(graphs, door && !door.error ? door : null, opened, closed, keepOpen),
+    [graphs, door, opened, closed, keepOpen],
+  );
+  const nodeById = useMemo(() => new Map(model.nodes.map((n) => [n.id, n])), [model]);
+  const selectedNode = selected ? nodeById.get(selected) : null;
+  const selectedIri = selectedNode?.kind === "graph" ? selectedNode.iri : null;
+
+  // ─── panels and the room they leave the stage ───
+  const toggle = useCallback((id, force) => {
+    setOpen((cur) => {
+      const next = { ...cur, [id]: force ?? !cur[id] };
+      try { localStorage.setItem("pgrdf.graph.panels", JSON.stringify(next)); } catch { /* private mode */ }
+      return next;
+    });
+  }, []);
+  const leftOpen = PANELS.some((p) => p.edge === "left" && open[p.id]);
+  const rightOpen = PANELS.some((p) => p.edge === "right" && open[p.id]);
+  const deckOpen = PANELS.some((p) => p.edge === "deck" && open[p.id]);
+
+  const measure = useCallback(() => {
+    const l = bare ? 24 : leftOpen ? 36 + PANEL_W + 12 : 40;
+    const r = bare ? 24 : rightOpen ? 36 + PANEL_W + 12 : 40;
+    const deckH = bare || !deckOpen ? 0 : (deckRef.current?.getBoundingClientRect().height || 0);
+    const root = document.querySelector(".k");
+    root?.style.setProperty("--deck-l", `${l}px`);
+    root?.style.setProperty("--deck-r", `${r}px`);
+    root?.style.setProperty("--deck-h", `${deckH ? deckH + 14 : 8}px`);
+    setRoom({ x0: l + 8, x1: innerWidth - r - 8, y0: 52, y1: innerHeight - (deckH ? deckH + 22 : 14) });
+  }, [bare, leftOpen, rightOpen, deckOpen]);
+  useLayoutEffect(() => { measure(); }, [measure, result, queryTab]);
+  useEffect(() => {
+    addEventListener("resize", measure);
+    const ro = deckRef.current ? new ResizeObserver(measure) : null;
+    if (ro && deckRef.current) ro.observe(deckRef.current);
+    return () => { removeEventListener("resize", measure); ro?.disconnect(); };
+  }, [measure]);
+
+  // ─── queries ───
+  const runQuery = useCallback(async (text = sparql, label = null) => {
+    setSparql(text);
+    setRunning(true);
+    toggle("results", true);
+    const form = LIB.queryForm(text);
+    const t0 = performance.now();
+    const [answer, explained] = await Promise.all([
+      API.call("query", { query: text, form, limit_rows: 500 }),
+      API.call("explain", { query: text }),
+    ]);
+    const ms = answer?.call?.elapsed_ms ?? Math.round(performance.now() - t0);
+    const parse = explained?.outcome === "result" ? explained.data.parse : null;
+    setSql(explained?.outcome === "result" && explained.data.sql ? explained.data.sql : `-- no SQL for this query\n-- ${explained ? LIB.outcomeLine(explained) : "the request was dropped"}`);
+    if (!answer || answer.outcome !== "result") {
+      setResult({ cols: [], rows: [], count: 0, ms, label, error: answer ? LIB.outcomeLine(answer) : "the request was dropped" });
+      say(answer ? LIB.outcomeLine(answer) : "the request was dropped", "bad");
+    } else {
+      const table = LIB.resultTable(answer.data.rows || [], form === "select" ? parse?.variables : undefined);
+      setResult({ ...table, count: answer.data.row_count ?? table.rows.length, ms, label, capped: !!answer.data.capped });
+    }
+    setRunning(false);
+  }, [sparql, say, toggle]);
+
+  const quick = selectedIri ? LIB.quickQueries(selectedIri) : [];
+
+  // ─── selection ───
+  // Clicking a namespace opens or closes it as well as selecting it.
+  const select = useCallback((id) => {
+    setSelected(id);
+    if (!id?.startsWith("ns:")) return;
+    const ns = id.slice(3);
+    const node = model.nodes.find((n) => n.id === id);
+    if (!node) return;
+    const flip = (set, add) => { const next = new Set(set); add ? next.add(ns) : next.delete(ns); return next; };
+    if (node.open) { setOpened((s) => flip(s, false)); setClosed((s) => flip(s, true)); }
+    else { setClosed((s) => flip(s, false)); setOpened((s) => flip(s, true)); }
+  }, [model]);
+  const pickIri = useCallback((iri) => {
+    const id = `g:${iri}`;
+    if (graphs.some((g) => g.iri === iri)) { setSelected(id); return; }
+    navigator.clipboard?.writeText(iri).then(() => say(`copied ${LIB.shortenMiddle(iri, 60)}`, "ok"), () => {});
+  }, [graphs, say]);
+
+  // The card sits beside the selected box, inside the room.
+  useEffect(() => {
+    if (!selected) { setCardAt(null); return; }
+    const place = () => {
+      const el = document.querySelector(`.k-stage g.node[data-id="${CSS.escape(selected)}"]`);
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const w = 310;
+      let x = r.right + 12;
+      if (x + w > (room?.x1 ?? innerWidth) ) x = r.left - w - 12;
+      x = Math.max(room?.x0 ?? 8, x);
+      const y = Math.min(Math.max(48, r.top - 6), innerHeight - 260);
+      setCardAt({ x, y });
+    };
+    place();
+    const t = setInterval(place, 400);
+    return () => clearInterval(t);
+  }, [selected, room]);
+
+  // ─── keys ───
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "Escape") { setSelected(null); return; }
+      if (typing(e)) return;
+      if (e.key === "f" || e.key === "F") { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); }
+      else if (e.key === "l" || e.key === "L") setBare((b) => !b);
+      else if (e.key === "0") setFitSignal((n) => n + 1);
+      else if (e.key === "/") { e.preventDefault(); toggle("graphs", true); setTimeout(() => filterRef.current?.focus(), 0); }
+      else if (/^[1-9]$/.test(e.key) && quick[Number(e.key) - 1]) void runQuery(quick[Number(e.key) - 1].sparql, quick[Number(e.key) - 1].label);
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [quick, runQuery, toggle]);
+
+  const switchMcp = useCallback(async (on) => {
+    setSwitching(true);
+    const o = await API.mcpExposure(on);
+    setSwitching(false);
+    if (o?.outcome === "result") { say(`/mcp is ${o.data.exposed ? "on" : "off"}`, "ok"); void loadMcp(); }
+    else if (o) say(LIB.outcomeLine(o), "bad");
+  }, [loadMcp, say]);
+
+  // ─── panels' bodies ───
+  const queryPanel = QueryPanel({ tab: queryTab, setTab: setQueryTab, sparql, setSparql, onRun: (t) => void runQuery(t), running, sql });
+  const bodies = {
+    graphs: { num: graphs.length || null, body: <GraphsPanel graphs={graphs} selectedIri={selectedIri} onPick={pickIri} filterRef={filterRef}/> },
+    queries: { num: quick.length ? quick.length : null, body: <QueriesPanel selectedIri={selectedIri} onRun={(t, l) => void runQuery(t, l)} running={running}/> },
+    mcp: { num: mcp && !mcp.error ? (mcp.exposed ? `${mcp.agents?.length ?? 0} seen` : "off") : null, bad: mcp && !mcp.exposed, body: <McpPanel mcp={mcp} onSwitch={switchMcp} switching={switching} toast={say}/> },
+    door: { num: door?.engine ? `pgRDF ${door.engine.version}` : null, body: <DoorPanel door={door} totals={totals}/> },
+    calls: { num: calls.filter((c) => c.state === "running").length ? `${calls.filter((c) => c.state === "running").length} running` : calls.length || null, body: <CallsPanel calls={calls}/> },
+    query: { num: null, tabs: queryPanel.tabs, body: queryPanel.body },
+    results: {
+      num: result ? (result.error ? "error" : `${result.count} row${result.count === 1 ? "" : "s"} · ${result.ms} ms${result.capped ? " · capped" : ""}`) : null,
+      bad: !!result?.error,
+      body: <ResultsPanel result={result} onPickIri={pickIri}/>,
+    },
+  };
+  const panel = (def) => open[def.id] && (
+    <Panel key={def.id} def={def} num={bodies[def.id].num} numBad={bodies[def.id].bad} tabs={bodies[def.id].tabs} onFold={() => toggle(def.id, false)}>
+      {bodies[def.id].body}
+    </Panel>
+  );
+  const railButton = (def) => (
+    <button key={def.id} className={"ico" + (open[def.id] ? " on" : "")} title={def.title} onClick={() => toggle(def.id)}>
+      <Icon name={def.icon}/>
+      {def.id === "mcp" && mcp?.totals?.active_5m ? <span className="badge">{mcp.totals.active_5m}</span> : null}
+    </button>
+  );
+
+  // ─── the card ───
+  const card = selectedNode && cardAt && (() => {
+    const n = selectedNode;
+    if (n.kind === "graph") {
+      const g = n.graph;
+      return (
+        <>
+          <h4><span>graph</span><span className="num">{lifecycle(g)}</span></h4>
+          <div className="iri">{g.iri}</div>
+          <dl className="kv">
+            <dt>asserted</dt><dd>{LIB.fullCount(g.asserted)}</dd>
+            <dt>inferred</dt><dd>{LIB.fullCount(g.inferred)}</dd>
+            <dt>materialized</dt><dd>{g.materialization}</dd>
+            <dt>locked</dt><dd>{g.locked ? "yes" : "no"}</dd>
+            <dt>counts</dt><dd>{g.verified ? "verified" : <span className="warnc">unverified</span>}</dd>
+          </dl>
+          <div className="acts">
+            {quick.map((q, i) => (
+              <button key={q.key} className="btn" disabled={running} title={`${q.description} (${i + 1})`} onClick={() => void runQuery(q.sparql, q.label)}>{q.label}</button>
+            ))}
+            <button className="btn primary" onClick={() => openInText(g.iri)} title="open this graph in the text workbench">open in text</button>
+          </div>
+        </>
+      );
+    }
+    if (n.kind === "ns") {
+      return (
+        <>
+          <h4><span>namespace</span><span className="num">{n.count} graphs</span></h4>
+          <div className="iri">{n.ns}</div>
+          <dl className="kv"><dt>asserted</dt><dd>{n.val}</dd><dt>shown</dt><dd>{n.open ? "open: its graphs are on the stage" : "closed: click the box to open"}</dd></dl>
+          <div className="acts"><button className="btn" onClick={() => select(n.id)}>{n.open ? "close" : "open"}</button></div>
+        </>
+      );
+    }
+    return (
+      <>
+        <h4><span>door</span><span className="num">{door?.posture}</span></h4>
+        <DoorPanel door={door} totals={totals}/>
+      </>
+    );
+  })();
+
+  return (
+    <div className={"k" + (bare ? " bare" : "")} data-theme-name={theme}>
+      <Stage model={model} selected={selected} onSelect={select} room={room} fitSignal={fitSignal}/>
+      <div className="k-veil"/>
+      {!graphs.length && <div className="k-empty">{live === false ? "the database could not be read" : "reading the catalog…"}</div>}
+
+      <header className="k-top">
+        <span className="k-brand chrome"><span className="name">PG · RDF</span><span>{door?.core?.version ? `v${door.core.version}` : ""}</span></span>
+        <span className={"k-status chrome " + (live ? "live" : live === false ? "lost" : "")}><span className="dot"/><span>{door?.door || "connecting"}</span></span>
+        <span className="k-stats chrome">
+          {totals && <>
+            <span>graphs <b>{totals.graphs_total}</b></span>
+            <span>triples <b>{LIB.compactCount(totals.asserted)}</b></span>
+            <span className="wide">inferred <b>{LIB.compactCount(totals.inferred)}</b></span>
+            <span className="wide">terms <b>{LIB.compactCount(totals.terms)}</b></span>
+          </>}
+          {door?.engine && <span className="wide">engine <b>{door.engine.version}</b></span>}
+          {mcp && !mcp.error && <span className={mcp.exposed ? "acc" : "bad"}>mcp <b>{mcp.exposed ? `${mcp.totals?.active_5m ?? 0} active` : "off"}</b></span>}
+        </span>
+        <span className="k-chips">
+          {quick.map((q, i) => (
+            <button key={q.key} className="chip" disabled={running} title={q.description} onClick={() => void runQuery(q.sparql, q.label)}>
+              <span className="n">{i + 1}</span>{q.label}
+            </button>
+          ))}
+        </span>
+        <span className="k-end">
+          <button className="ico" title="Fit to the window (0)" onClick={() => setFitSignal((n) => n + 1)}><Icon name="fit"/></button>
+          <button className="ico" title="Full screen (F)" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())}><Icon name="full"/></button>
+          <button className={"ico" + (bare ? " on" : "")} title="Hide every control (L)" onClick={() => setBare((b) => !b)}><Icon name="eye"/></button>
+          {chrome}
+        </span>
+      </header>
+
+      <nav className="k-rail left">
+        {PANELS.filter((p) => p.edge === "left").map(railButton)}
+        <div className="gap"/>
+        {PANELS.filter((p) => p.edge === "deck").map(railButton)}
+      </nav>
+      <nav className="k-rail right">{PANELS.filter((p) => p.edge === "right").map(railButton)}</nav>
+
+      <div className="k-dock left">{PANELS.filter((p) => p.edge === "left").map(panel)}</div>
+      <div className="k-dock right">{PANELS.filter((p) => p.edge === "right").map(panel)}</div>
+      <div className="k-deck" ref={deckRef}>{PANELS.filter((p) => p.edge === "deck").map(panel)}</div>
+
+      {card && <div className="k-card" style={{ left: cardAt.x, top: cardAt.y }}>{card}</div>}
+      {toast && <div className={"k-toast " + toast.kind}>{toast.text}</div>}
+    </div>
+  );
+}

@@ -29,11 +29,26 @@ export const shape = (iri, part, { force = false, signal } = {}) =>
 /** Runs one tool. Answers with the envelope: the call, the door, the outcome and its data. */
 export const call = (name, args, signal) => request(`/api/call/${enc(name)}`, { method: 'POST', body: { args }, signal });
 
-/** `onInventory(changed)`: the graphs that changed, by name, or null when anything may have. */
-export function events(onInventory) {
+/** The calls the server holds, from both doors, newest first. */
+export const calls = (signal) => request('/api/calls', { signal });
+/** Who is using /mcp, and whether it is on. */
+export const mcp = (signal) => request('/api/mcp', { signal });
+/** Turns /mcp off or on (allowed for a caller on the server's own machine, or an admin). */
+export const mcpExposure = (on) => request('/api/mcp/exposure', { method: 'POST', body: { on } });
+
+/**
+ * Listens to the server's event stream. `handlers` maps an event name (`inventory`, `call`,
+ * `mcp`) to a function given the event's data. Answers a function that stops listening.
+ */
+export function subscribe(handlers) {
+  const deliver = (event, data) => {
+    const fn = handlers[event];
+    if (!fn || data == null) return;
+    try { fn(JSON.parse(data)); } catch { /* a malformed frame is skipped */ }
+  };
   if (!auth.loginsOn()) {
     const source = new EventSource('/api/events');
-    source.addEventListener('inventory', (e) => onInventory(JSON.parse(e.data).changed));
+    for (const name of Object.keys(handlers)) source.addEventListener(name, (e) => deliver(name, e.data));
     return () => source.close();
   }
   // EventSource cannot send a header, so with logins on the stream is read with fetch.
@@ -52,12 +67,13 @@ export function events(onInventory) {
         while ((at = buf.indexOf('\n\n')) >= 0) {
           const frame = buf.slice(0, at);
           buf = buf.slice(at + 2);
-          const event = /^event: ?(.*)$/m.exec(frame)?.[1];
-          const data = /^data: ?(.*)$/m.exec(frame)?.[1];
-          if (event === 'inventory' && data) onInventory(JSON.parse(data).changed);
+          deliver(/^event: ?(.*)$/m.exec(frame)?.[1], /^data: ?(.*)$/m.exec(frame)?.[1]);
         }
       }
     } catch { /* closed, or the page left */ }
   })();
   return () => ac.abort();
 }
+
+/** `onInventory(changed)`: the graphs that changed, by name, or null when anything may have. */
+export const events = (onInventory) => subscribe({ inventory: (d) => onInventory(d.changed) });

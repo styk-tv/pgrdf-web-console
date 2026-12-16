@@ -1,0 +1,194 @@
+import React, { useMemo, useState } from "react";
+import * as LIB from "../lib/lib.js";
+import { Icon } from "../shell/icons.jsx";
+import { lifecycle } from "./model.js";
+
+// The panels of graph mode. Each is a body only; the frame gives it a header and a fold.
+
+const LED = { ingested: "cool", materialized: "teal", validated: "ok", locked: "warn", empty: "ring" };
+const ago = (iso) => {
+  if (!iso) return "—";
+  const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
+  return s < 90 ? `${s}s` : s < 5400 ? `${Math.round(s / 60)}m` : `${Math.round(s / 3600)}h`;
+};
+const copy = (text, toast) => {
+  navigator.clipboard?.writeText(text).then(() => toast?.("copied", "ok"), () => toast?.("the browser refused the clipboard", "bad"));
+};
+
+export function GraphsPanel({ graphs, selectedIri, onPick, filterRef }) {
+  const [filter, setFilter] = useState("");
+  const shown = useMemo(() => graphs.filter((g) => LIB.matches(g.iri, filter)), [graphs, filter]);
+  return (
+    <>
+      <input ref={filterRef} className="field" placeholder="filter graphs  ( / )" value={filter} onChange={(e) => setFilter(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter" && shown[0]) onPick(shown[0].iri); if (e.key === "Escape") { setFilter(""); e.currentTarget.blur(); } }}/>
+      <div className="subh" style={{ marginTop: 6 }}>{shown.length === graphs.length ? `${graphs.length} graphs` : `${shown.length} of ${graphs.length}`}</div>
+      {shown.slice(0, 400).map((g) => {
+        const state = lifecycle(g);
+        return (
+          <div key={g.iri} className={"row click" + (g.iri === selectedIri ? " sel" : "")} onClick={() => onPick(g.iri)} title={g.iri}>
+            <div className="t">
+              <span className={`led ${LED[state] || ""}`}/>
+              <span className="name">{LIB.shortenMiddle(g.iri, 40)}</span>
+              <span className="acc numf">{LIB.compactCount(g.asserted || 0)}</span>
+            </div>
+          </div>
+        );
+      })}
+      {shown.length > 400 && <div className="dim">… {shown.length - 400} more: narrow the filter</div>}
+    </>
+  );
+}
+
+export function QueriesPanel({ selectedIri, onRun, running }) {
+  const qs = selectedIri ? LIB.quickQueries(selectedIri) : [];
+  if (!selectedIri) return <div className="dim">Select a graph on the stage or in the list: its ready-made queries appear here and in the top bar (keys 1–{4}).</div>;
+  return (
+    <>
+      <div className="subh">for {LIB.shortenMiddle(selectedIri, 34)}</div>
+      {qs.map((q, i) => (
+        <div key={q.key} className="row">
+          <div className="t"><span className="lab numf">{i + 1}</span><span className="name">{q.label}</span>
+            <button className="btn" disabled={running} onClick={() => onRun(q.sparql, q.label)}><Icon name="play" size={9}/>run</button>
+          </div>
+          <small>{q.description}</small>
+        </div>
+      ))}
+    </>
+  );
+}
+
+export function McpPanel({ mcp, onSwitch, switching, toast }) {
+  if (!mcp) return <div className="dim">reading…</div>;
+  if (mcp.error) return <div className="badc">{mcp.error}</div>;
+  const d = mcp;
+  const add = `claude mcp add --transport http pgrdf ${d.url}`;
+  return (
+    <>
+      <div className="row" style={{ border: 0, padding: 0 }}>
+        <div className="t">
+          <span className={"big " + (d.exposed ? "acc" : "dim")}>{d.totals?.active_5m ?? 0}</span>
+          <span className="name lab">agent{d.totals?.active_5m === 1 ? "" : "s"} active · 5 min</span>
+        </div>
+      </div>
+      <div className="row" style={{ border: 0, paddingTop: 0 }}>
+        <div className="acts">
+          <button className={"btn" + (d.exposed ? " primary" : " danger") + (switching ? " busy" : "")} disabled={!d.switch?.allowed || switching}
+            title={d.switch?.allowed ? `turn /mcp ${d.exposed ? "off" : "on"}` : d.switch?.reason || "not allowed from here"}
+            onClick={() => onSwitch(!d.exposed)}>
+            /mcp {d.exposed ? "on" : "off"}
+          </button>
+          <span className="dim">{d.totals?.requests ?? 0} requests · {d.totals?.tool_calls ?? 0} calls{d.totals?.in_flight ? <span className="acc"> · {d.totals.in_flight} running</span> : null}</span>
+        </div>
+      </div>
+      <div className="subh">agents · {d.agents?.length ?? 0}</div>
+      {(d.agents || []).map((a) => (
+        <div key={a.id} className="row" title={`${a.user_agent || ""}\n${a.remote || ""}${a.sub ? `\nsub ${a.sub}` : ""}`}>
+          <div className="t">
+            <span className={`led ${a.in_flight ? "acc" : a.active ? "ok" : "ring"}`}/>
+            <span className="name">{a.name}{a.version ? <span className="dim"> {a.version}</span> : null}</span>
+            <span className="lab numf">{ago(a.last_seen)}</span>
+          </div>
+          <small>
+            {a.protocol_revision || "revision ?"} · {a.tool_calls_total} call{a.tool_calls_total === 1 ? "" : "s"}
+            {a.last_tool ? ` · last ${a.last_tool}` : ""}
+            {a.refusals ? <span className="warnc"> · {a.refusals} refused</span> : null}
+            {a.cancels ? <span className="warnc"> · {a.cancels} cancelled</span> : null}
+            {a.sub ? ` · ${a.sub}` : ""}
+          </small>
+        </div>
+      ))}
+      {!d.agents?.length && <div className="dim">No agent has called /mcp since the console started.</div>}
+      <div className="subh">connect</div>
+      <div className="row" style={{ border: 0 }}>
+        <code className="url">{d.url}</code>
+        <div className="acts">
+          <button className="btn" onClick={() => copy(d.url, toast)}><Icon name="copy" size={9}/>url</button>
+          <button className="btn" onClick={() => copy(add, toast)} title={add}><Icon name="copy" size={9}/>claude mcp add</button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+export function DoorPanel({ door, totals }) {
+  if (!door) return <div className="dim">reading…</div>;
+  if (door.error) return <div className="badc">{door.error}</div>;
+  const e = door.engine || {};
+  return (
+    <dl className="kv">
+      <dt>door</dt><dd>{door.door} <span className="tag">{door.posture}</span></dd>
+      <dt>engine</dt><dd className={e.citable ? "" : "warnc"}>pgRDF {e.version}{e.citable ? "" : " · not citable"}</dd>
+      <dt>postgres</dt><dd>{(door.postgres || "").split(" ")[0]}</dd>
+      <dt>role</dt><dd className={door.role?.verdict === "confirmed" ? "okc" : "badc"}>{door.role?.connected_as}</dd>
+      <dt>floor</dt><dd className={door.floor?.met ? "" : "warnc"}>{door.floor?.required}{door.floor?.met ? " · met" : " · not met"}</dd>
+      <dt>console</dt><dd>{door.core?.version}</dd>
+      {totals && <>
+        <dt>graphs</dt><dd>{LIB.fullCount(totals.graphs_total)}</dd>
+        <dt>asserted</dt><dd>{LIB.fullCount(totals.asserted)}</dd>
+        <dt>inferred</dt><dd>{LIB.fullCount(totals.inferred)}</dd>
+        <dt>terms</dt><dd>{LIB.fullCount(totals.terms)}</dd>
+      </>}
+    </dl>
+  );
+}
+
+export function CallsPanel({ calls }) {
+  if (!calls.length) return <div className="dim">No calls yet.</div>;
+  return calls.slice(0, 40).map((c) => (
+    <div key={c.id} className="row">
+      <div className="t">
+        <span className={`led ${c.state === "running" ? "acc" : c.outcome === "refusal" ? "warn" : c.outcome === "fault" ? "bad" : "ok"}`}/>
+        <span className="name">{c.capability}</span>
+        <span className="tag">{c.via}</span>
+        <span className="lab numf">{c.elapsed_ms != null ? `${c.elapsed_ms} ms` : ""}</span>
+      </div>
+      {c.who && c.who !== "anonymous" ? <small>{c.who}</small> : null}
+    </div>
+  ));
+}
+
+export function QueryPanel({ tab, setTab, sparql, setSparql, onRun, running, sql }) {
+  return {
+    tabs: (
+      <span className="k-tabs">
+        {["sparql", "sql"].map((t) => <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}
+      </span>
+    ),
+    body: tab === "sql"
+      ? <pre className="sql">{sql || "-- run a query: its translated SQL appears here"}</pre>
+      : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 5, height: "100%" }}>
+          <textarea className="field sparql" spellCheck={false} value={sparql} onChange={(e) => setSparql(e.target.value)}
+            onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); onRun(); } }}/>
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <button className={"btn primary" + (running ? " busy" : "")} disabled={running} onClick={() => onRun()}><Icon name="play" size={9}/>run</button>
+            <span className="dim">⌘↵ runs · reads only through this door's posture</span>
+          </div>
+        </div>
+      ),
+  };
+}
+
+export function ResultsPanel({ result, onPickIri }) {
+  if (!result) return <div className="dim">Run a query: its rows land here. Click an IRI to look it up on the stage.</div>;
+  if (result.error) return <div className="badc">{result.error}</div>;
+  if (!result.rows.length) return <div className="dim">No rows. Empty is an answer.</div>;
+  return (
+    <table className="t">
+      <thead><tr><th className="n">#</th>{result.cols.map((c) => <th key={c.v}>?{c.label}</th>)}</tr></thead>
+      <tbody>
+        {result.rows.map((r, i) => (
+          <tr key={i}>
+            <td className="n">{i + 1}</td>
+            {r.map((v, j) => (
+              result.cols[j].type === "iri"
+                ? <td key={j} className="iri" title={v} onClick={() => onPickIri(v)}>{LIB.abbreviate(v)}</td>
+                : <td key={j} className="lit" title={v}>{v}</td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

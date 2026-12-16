@@ -1,0 +1,50 @@
+import React, { Suspense, lazy, useCallback, useEffect, useState } from "react";
+import { ModeSwitch } from "./shell/mode-switch.jsx";
+import { typing } from "./shell/keys.js";
+import "./shell/mode-switch.css";
+
+// Each mode is its own chunk: the page loads only the one it shows.
+const TextApp = lazy(() => import("./text/app.jsx"));
+const GraphApp = lazy(() => import("./graph/graph-app.jsx"));
+
+const read = (key, fallback) => { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } };
+const write = (key, value) => { try { localStorage.setItem(key, value); } catch { /* private mode */ } };
+
+
+export function Root() {
+  const [mode, setMode] = useState(() => (read("pgrdf.mode", "graph") === "text" ? "text" : "graph"));
+  const [theme, setTheme] = useState(() => (read("pgrdf.theme", "dark") === "light" ? "light" : "dark"));
+
+  useEffect(() => { document.documentElement.dataset.theme = theme; write("pgrdf.theme", theme); }, [theme]);
+  useEffect(() => { document.documentElement.dataset.mode = mode; write("pgrdf.mode", mode); }, [mode]);
+
+  const toggleTheme = useCallback(() => setTheme((t) => (t === "dark" ? "light" : "dark")), []);
+
+  // Opens a graph in the text workbench: it reads the selection from the address.
+  const openInText = useCallback((iri) => {
+    const params = new URLSearchParams(location.search);
+    iri ? params.set("graph", iri) : params.delete("graph");
+    history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
+    setMode("text");
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || typing(e)) return;
+      if (e.key === "t" || e.key === "T") toggleTheme();
+      else if (e.key === "g" || e.key === "G") setMode("graph");
+      else if (e.key === "x" || e.key === "X") setMode("text");
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [toggleTheme]);
+
+  const chrome = <ModeSwitch mode={mode} setMode={setMode} theme={theme} toggleTheme={toggleTheme}/>;
+  return (
+    <Suspense fallback={<div className="boot">pgRDF</div>}>
+      {mode === "text"
+        ? <TextApp chrome={chrome}/>
+        : <GraphApp chrome={chrome} theme={theme} openInText={openInText}/>}
+    </Suspense>
+  );
+}

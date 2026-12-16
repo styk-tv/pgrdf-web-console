@@ -1,4 +1,6 @@
 import React from "react";
+import "./styles.css";
+import "./dark.css";
 import * as API from "../lib/api.js";
 import * as LIB from "../lib/lib.js";
 import { WorkbenchState } from "./workbench-state.jsx";
@@ -35,7 +37,7 @@ function partsFromGlance(glance) {
   return parts;
 }
 
-function App() {
+function App({ chrome = null }) {
   const [door, setDoor] = useStateA(null);
   const [doorOutcome, setDoorOutcome] = useStateA(null);
   const [rows, setRows] = useStateA([]);
@@ -571,6 +573,7 @@ function App() {
         onRun={() => void runQuery()}
         running={running}
         conn={conn}
+        chrome={chrome}
       />
       <WorkbenchShell
         shellMode={shellMode}
