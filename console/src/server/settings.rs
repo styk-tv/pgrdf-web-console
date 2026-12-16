@@ -18,6 +18,14 @@ pub struct ServerSettings {
     pub ui_dir: Option<PathBuf>,
     /// None: no login is asked for.
     pub auth: Option<OAuthSettings>,
+    /// Where the console is reached from outside, without a trailing slash.
+    pub public_url: String,
+    /// `/mcp` is served from the start (`CONSOLE_MCP=on|off`, default on). It can be
+    /// switched while the server runs; this is where a restart puts it back.
+    pub mcp_exposed: bool,
+    /// With logins on, the scope a token needs to switch `/mcp` (`CONSOLE_MCP_ADMIN_SCOPE`).
+    /// None: nobody may switch it while logins are on.
+    pub mcp_admin_scope: Option<String>,
 }
 
 pub fn is_loopback(host: &str) -> bool {
@@ -43,6 +51,34 @@ fn csv(env: &Env, name: &str) -> Vec<String> {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .collect()
+}
+
+fn read_mcp(env: &Env) -> Result<(bool, Option<String>), ConfigError> {
+    let exposed = match var(env, "CONSOLE_MCP")
+        .unwrap_or("on")
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "on" => true,
+        "off" => false,
+        other => {
+            return Err(ConfigError(format!(
+                "CONSOLE_MCP must be 'on' or 'off', got '{other}'"
+            )));
+        }
+    };
+    let scope = var(env, "CONSOLE_MCP_ADMIN_SCOPE")
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(s) = scope
+        && s.contains(char::is_whitespace)
+    {
+        return Err(ConfigError(format!(
+            "CONSOLE_MCP_ADMIN_SCOPE names one scope, got '{s}'"
+        )));
+    }
+    Ok((exposed, scope.map(str::to_string)))
 }
 
 /// The login settings, when `CONSOLE_AUTH=oauth`.
@@ -136,6 +172,7 @@ pub fn read_server_settings(env: &Env, posture: Posture) -> Result<ServerSetting
             }
         });
     let auth = read_auth(env, &public_url)?;
+    let (mcp_exposed, mcp_admin_scope) = read_mcp(env)?;
     // Without a sign-in, a listener off loopback would hand the door to anyone who can
     // reach the port: allowed only for a door that cannot write, and only on purpose.
     if !is_loopback(&host)
@@ -164,6 +201,9 @@ pub fn read_server_settings(env: &Env, posture: Posture) -> Result<ServerSetting
         )?,
         ui_dir: var(env, "CONSOLE_UI_DIR").map(PathBuf::from),
         auth,
+        public_url,
+        mcp_exposed,
+        mcp_admin_scope,
     })
 }
 
@@ -343,6 +383,49 @@ mod tests {
             Posture::Full,
         );
         assert!(s.is_ok(), "{s:?}");
+    }
+
+    #[test]
+    fn mcp_is_served_unless_switched_off_and_nothing_else_is_taken_for_a_setting() {
+        let s = read_server_settings(&env(&[]), Posture::Full).unwrap();
+        assert!(s.mcp_exposed);
+        assert_eq!(s.mcp_admin_scope, None);
+        for (v, on) in [("on", true), ("OFF", false), (" off ", false), ("", true)] {
+            let s = read_server_settings(&env(&[("CONSOLE_MCP", v)]), Posture::Full).unwrap();
+            assert_eq!(s.mcp_exposed, on, "{v:?}");
+        }
+        for v in ["yes", "1", "false"] {
+            let e = read_server_settings(&env(&[("CONSOLE_MCP", v)]), Posture::Full).unwrap_err();
+            assert!(e.0.contains("CONSOLE_MCP"), "{e}");
+        }
+    }
+
+    #[test]
+    fn the_admin_scope_is_one_scope_or_none() {
+        let s = read_server_settings(
+            &env(&[("CONSOLE_MCP_ADMIN_SCOPE", " console:admin ")]),
+            Posture::Full,
+        )
+        .unwrap();
+        assert_eq!(s.mcp_admin_scope.as_deref(), Some("console:admin"));
+        let blank = read_server_settings(&env(&[("CONSOLE_MCP_ADMIN_SCOPE", "  ")]), Posture::Full)
+            .unwrap();
+        assert_eq!(blank.mcp_admin_scope, None);
+        let e = read_server_settings(&env(&[("CONSOLE_MCP_ADMIN_SCOPE", "a b")]), Posture::Full)
+            .unwrap_err();
+        assert!(e.0.contains("CONSOLE_MCP_ADMIN_SCOPE"), "{e}");
+    }
+
+    #[test]
+    fn the_public_url_is_kept_without_a_trailing_slash() {
+        let s = read_server_settings(&env(&[("PORT", "3311")]), Posture::Full).unwrap();
+        assert_eq!(s.public_url, "http://127.0.0.1:3311");
+        let s = read_server_settings(
+            &env(&[("CONSOLE_PUBLIC_URL", "https://console.example/")]),
+            Posture::Full,
+        )
+        .unwrap();
+        assert_eq!(s.public_url, "https://console.example");
     }
 
     #[test]

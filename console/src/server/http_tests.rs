@@ -1,10 +1,12 @@
 //! The served surface, end to end through the router, on a fake engine.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
+use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, Request, StatusCode};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -39,6 +41,9 @@ fn options(e: &FakeEngine) -> ServerOptions {
         shape_auto_max_triples: 2_000_000,
         ui_dir: None,
         auth: None,
+        public_url: "http://127.0.0.1:3301".into(),
+        mcp_exposed: true,
+        mcp_admin_scope: None,
     }
 }
 
@@ -791,6 +796,16 @@ async fn mcp(
     body: Value,
     headers: &[(&str, &str)],
 ) -> (StatusCode, Value, HeaderMap) {
+    mcp_from(app, body, headers, None).await
+}
+
+/// An MCP request as it arrives from `peer`, when one is named.
+async fn mcp_from(
+    app: &Router,
+    body: Value,
+    headers: &[(&str, &str)],
+    peer: Option<&str>,
+) -> (StatusCode, Value, HeaderMap) {
     let mut req = Request::builder()
         .method("POST")
         .uri("/mcp")
@@ -803,11 +818,12 @@ async fn mcp(
     for (k, v) in headers {
         req = req.header(*k, *v);
     }
-    let res = app
-        .clone()
-        .oneshot(req.body(Body::from(body.to_string())).unwrap())
-        .await
-        .unwrap();
+    let mut req = req.body(Body::from(body.to_string())).unwrap();
+    if let Some(p) = peer {
+        req.extensions_mut()
+            .insert(ConnectInfo(p.parse::<SocketAddr>().unwrap()));
+    }
+    let res = app.clone().oneshot(req).await.unwrap();
     let status = res.status();
     let headers = res.headers().clone();
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
@@ -1166,5 +1182,400 @@ async fn mcp_a_call_that_asks_for_progress_gets_each_step_before_its_result() {
         messages.last().unwrap()["result"]["isError"],
         json!(false),
         "the result comes last"
+    );
+}
+
+// ── /mcp: who uses it, and the switch ─────────────────────────────────────────
+
+const LOCAL: Option<&str> = Some("127.0.0.1:50001");
+
+/// Any request, as it arrives from `peer` when one is named.
+async fn send_from(
+    app: &Router,
+    method: &str,
+    uri: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+    peer: Option<&str>,
+) -> Reply {
+    let mut req = Request::builder().method(method).uri(uri);
+    if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("host")) {
+        req = req.header("host", "127.0.0.1:3301");
+    }
+    for (k, v) in headers {
+        req = req.header(*k, *v);
+    }
+    let mut req = req.body(Body::from(body.to_string())).unwrap();
+    if let Some(p) = peer {
+        req.extensions_mut()
+            .insert(ConnectInfo(p.parse::<SocketAddr>().unwrap()));
+    }
+    let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let headers = res.headers().clone();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    Reply {
+        status,
+        headers,
+        body: String::from_utf8_lossy(&bytes).into_owned(),
+    }
+}
+
+async fn switch_mcp(app: &Router, on: bool, peer: Option<&str>, extra: &[(&str, &str)]) -> Reply {
+    let mut headers = vec![("content-type", "application/json")];
+    headers.extend_from_slice(extra);
+    send_from(
+        app,
+        "POST",
+        "/api/mcp/exposure",
+        &headers,
+        &json!({"on": on}).to_string(),
+        peer,
+    )
+    .await
+}
+
+fn tools_list() -> Value {
+    json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+}
+
+#[tokio::test]
+async fn the_mcp_route_says_whether_mcp_is_served_where_and_in_which_revisions() {
+    let a = app(options(&bench()));
+    let r = send_from(&a, "GET", "/api/mcp", &[], "", LOCAL).await;
+    assert_eq!(r.status, StatusCode::OK);
+    let j = r.json();
+    assert_eq!(j["outcome"], json!("result"));
+    let d = &j["data"];
+    let keys: Vec<&String> = d.as_object().unwrap().keys().collect();
+    assert_eq!(
+        keys,
+        [
+            "exposed",
+            "url",
+            "protocol_revisions",
+            "switch",
+            "agents",
+            "omitted",
+            "totals"
+        ]
+    );
+    assert_eq!(d["exposed"], json!(true));
+    assert_eq!(d["url"], json!("http://127.0.0.1:3301/mcp"));
+    assert_eq!(
+        d["protocol_revisions"][0],
+        json!("2026-07-28"),
+        "newest first"
+    );
+    assert!(
+        d["protocol_revisions"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("2025-11-25"))
+    );
+    assert_eq!(d["agents"], json!([]));
+    assert_eq!(
+        d["totals"],
+        json!({"agents": 0, "active_5m": 0, "requests": 0, "tool_calls": 0, "in_flight": 0})
+    );
+    assert_eq!(d["switch"]["allowed"], json!(true));
+    let far = send_from(&a, "GET", "/api/mcp", &[], "", Some("192.168.1.9:4000"))
+        .await
+        .json();
+    assert_eq!(far["data"]["switch"]["allowed"], json!(false));
+    assert!(
+        far["data"]["switch"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("192.168.1.9")
+    );
+}
+
+#[tokio::test]
+async fn an_agent_shows_with_its_name_version_revision_address_and_counts() {
+    let (o, _) = options_with_tools(vec![value("\"hi\"")]);
+    let a = app(o);
+    let ua = [("user-agent", "claude-code/2.1.0")];
+    mcp_from(&a, initialize(), &ua, Some("127.0.0.1:50001")).await;
+    let call = json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "pgrdf_echo", "arguments": {"text": "hi"}}});
+    let (_, j, _) = mcp_from(&a, call, &ua, Some("127.0.0.1:50002")).await;
+    assert_eq!(j["result"]["isError"], json!(false), "{j}");
+    let d = get(&a, "/api/mcp").await.json()["data"].clone();
+    assert_eq!(d["agents"].as_array().unwrap().len(), 1, "{d}");
+    let one = &d["agents"][0];
+    assert_eq!(one["id"], json!("a-0001"));
+    assert_eq!(one["name"], json!("t"));
+    assert_eq!(one["named_by"], json!("clientInfo"));
+    assert_eq!(one["version"], json!("0"));
+    assert_eq!(one["protocol_revision"], json!("2025-11-25"));
+    assert_eq!(one["user_agent"], json!("claude-code/2.1.0"));
+    assert_eq!(one["remote"], json!("127.0.0.1"));
+    assert_eq!(one["sub"], json!(null));
+    assert_eq!(one["requests"], json!(2));
+    assert_eq!(one["tool_calls"], json!({"pgrdf_echo": 1}));
+    assert_eq!(one["last_tool"], json!("pgrdf_echo"));
+    assert_eq!(one["in_flight"], json!(0));
+    assert_eq!(one["active"], json!(true));
+    assert!(one["first_seen"].as_str().unwrap().ends_with('Z'));
+    assert_eq!(
+        d["totals"],
+        json!({"agents": 1, "active_5m": 1, "requests": 2, "tool_calls": 1, "in_flight": 0})
+    );
+}
+
+#[tokio::test]
+async fn a_call_in_flight_counts_until_it_ends_and_a_cancelled_one_counts_as_a_cancel() {
+    let (o, _) = options_with_tools(vec![value("1"), Step::UntilCancelled]);
+    let a = app(o);
+    let a2 = a.clone();
+    let call = json!({"jsonrpc": "2.0", "id": 12, "method": "tools/call", "params": {"name": "pgrdf_two", "arguments": {}}});
+    let pending = tokio::spawn(async move { mcp_from(&a2, call, &[], LOCAL).await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let d = get(&a, "/api/mcp").await.json()["data"].clone();
+    assert_eq!(d["totals"]["in_flight"], json!(1));
+    assert_eq!(d["agents"][0]["in_flight"], json!(1));
+    pending.abort();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let d = get(&a, "/api/mcp").await.json()["data"].clone();
+    assert_eq!(d["totals"]["in_flight"], json!(0));
+    assert_eq!(d["agents"][0]["cancels"], json!(1));
+}
+
+#[tokio::test]
+async fn switched_off_mcp_answers_503_with_retry_after_and_switched_on_it_serves_again() {
+    let (o, _) = options_with_tools(vec![]);
+    let a = app(o);
+    let r = switch_mcp(&a, false, LOCAL, &[]).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json()["data"], json!({"exposed": false, "changed": true}));
+
+    let (status, j, headers) = mcp_from(&a, tools_list(), &[], LOCAL).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(headers["retry-after"], "60");
+    assert!(
+        headers["content-type"]
+            .to_str()
+            .unwrap()
+            .starts_with("application/json")
+    );
+    assert_eq!(j["jsonrpc"], json!("2.0"));
+    assert_eq!(j["id"], json!(2), "the error answers the request's id");
+    assert_eq!(j["error"]["code"], json!(super::mcp::SWITCHED_OFF));
+    assert_eq!(j["error"]["data"]["policy"], json!("mcp off"));
+
+    let d = get(&a, "/api/mcp").await.json()["data"].clone();
+    assert_eq!(d["exposed"], json!(false));
+    assert_eq!(
+        d["agents"][0]["refusals"],
+        json!(1),
+        "who knocked is still seen"
+    );
+
+    let again = switch_mcp(&a, false, LOCAL, &[]).await.json();
+    assert_eq!(again["data"]["changed"], json!(false));
+    assert_eq!(
+        switch_mcp(&a, true, LOCAL, &[]).await.status,
+        StatusCode::OK
+    );
+    let (status, j, _) = mcp_from(&a, tools_list(), &[], LOCAL).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(j["result"]["tools"].is_array(), "{j}");
+}
+
+#[tokio::test]
+async fn mcp_set_off_at_start_is_off_until_switched_on() {
+    let (mut o, _) = options_with_tools(vec![]);
+    o.mcp_exposed = false;
+    let a = app(o);
+    let (status, _, _) = mcp(&a, initialize(), &[]).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        get(&a, "/api/mcp").await.json()["data"]["exposed"],
+        json!(false)
+    );
+    switch_mcp(&a, true, LOCAL, &[]).await;
+    assert_eq!(mcp(&a, initialize(), &[]).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn with_logins_off_only_a_caller_on_this_machine_may_switch_mcp() {
+    let a = app(options(&bench()));
+    for (peer, extra) in [
+        (Some("192.168.1.9:4000"), vec![]),
+        (None, vec![]),
+        (LOCAL, vec![("x-forwarded-for", "203.0.113.4")]),
+        (LOCAL, vec![("host", "console.local")]),
+    ] {
+        let r = switch_mcp(&a, false, peer, &extra).await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{peer:?} {extra:?}");
+        let j = r.json();
+        assert_eq!(j["outcome"], json!("refusal"));
+        assert_eq!(j["policy"], json!("admin only"));
+        assert!(j["cure"].as_str().is_some());
+    }
+    assert_eq!(
+        get(&a, "/api/mcp").await.json()["data"]["exposed"],
+        json!(true)
+    );
+}
+
+#[tokio::test]
+async fn the_switch_takes_json_from_this_origin_with_on_as_a_boolean() {
+    let a = app(options(&bench()));
+    let cross = switch_mcp(&a, false, LOCAL, &[("origin", "https://evil.example")]).await;
+    assert_eq!(
+        (cross.status, cross.json()["policy"].clone()),
+        (StatusCode::FORBIDDEN, json!("origin not allowed"))
+    );
+    let plain = send_from(
+        &a,
+        "POST",
+        "/api/mcp/exposure",
+        &[("content-type", "text/plain")],
+        r#"{"on":false}"#,
+        LOCAL,
+    )
+    .await;
+    assert_eq!(plain.status, StatusCode::BAD_REQUEST);
+    for body in [r#"{"on":"no"}"#, "{}", "not json"] {
+        let r = send_from(
+            &a,
+            "POST",
+            "/api/mcp/exposure",
+            &[("content-type", "application/json")],
+            body,
+            LOCAL,
+        )
+        .await;
+        assert_eq!(
+            (r.status, r.json()["policy"].clone()),
+            (StatusCode::BAD_REQUEST, json!("invalid body")),
+            "{body}"
+        );
+    }
+    let r = send_from(&a, "GET", "/api/mcp/exposure", &[], "", LOCAL).await;
+    assert_eq!(r.status, StatusCode::METHOD_NOT_ALLOWED);
+    assert_eq!(r.headers["allow"], "POST");
+    assert_eq!(
+        get(&a, "/api/mcp").await.json()["data"]["exposed"],
+        json!(true)
+    );
+}
+
+#[tokio::test]
+async fn with_logins_on_the_switch_needs_the_admin_scope_and_without_one_set_nobody_may() {
+    let mut o = oauth_options().await;
+    o.mcp_admin_scope = Some("console:admin".into());
+    let a = app(o);
+    let mut c = testkeys::claims();
+    let plain = format!("Bearer {}", testkeys::sign(&c));
+    let r = switch_mcp(&a, false, LOCAL, &[("authorization", &plain)]).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert!(
+        r.json()["message"]
+            .as_str()
+            .unwrap()
+            .contains("console:admin")
+    );
+    c["scope"] = json!("openid mcp:tools console:admin");
+    let admin = format!("Bearer {}", testkeys::sign(&c));
+    let r = switch_mcp(
+        &a,
+        false,
+        Some("10.1.2.3:4000"),
+        &[("authorization", &admin)],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let view = send_from(
+        &a,
+        "GET",
+        "/api/mcp",
+        &[("authorization", &admin)],
+        "",
+        None,
+    )
+    .await
+    .json();
+    assert_eq!(view["data"]["exposed"], json!(false));
+    assert_eq!(view["data"]["switch"]["allowed"], json!(true));
+
+    let nobody = app(oauth_options().await);
+    let r = switch_mcp(&nobody, false, LOCAL, &[("authorization", &admin)]).await;
+    assert_eq!(
+        r.status,
+        StatusCode::FORBIDDEN,
+        "loopback is not enough with logins on"
+    );
+    assert!(
+        r.json()["cure"]
+            .as_str()
+            .unwrap()
+            .contains("CONSOLE_MCP_ADMIN_SCOPE")
+    );
+}
+
+#[tokio::test]
+async fn with_logins_on_an_agent_is_its_subject_and_its_token_is_never_kept() {
+    let a = app(oauth_options().await);
+    let token = format!("Bearer {}", testkeys::sign(&testkeys::claims()));
+    let (status, _, _) = mcp_from(&a, initialize(), &[("authorization", &token)], LOCAL).await;
+    assert_eq!(status, StatusCode::OK);
+    let r = send_from(
+        &a,
+        "GET",
+        "/api/mcp",
+        &[("authorization", &token)],
+        "",
+        None,
+    )
+    .await;
+    let j = r.json();
+    assert_eq!(j["data"]["agents"][0]["sub"], json!("user-1"));
+    assert_eq!(j["data"]["agents"][0]["name"], json!("t"));
+    assert!(
+        !r.body.contains(&token[7..]),
+        "the token is never kept or shown"
+    );
+}
+
+#[tokio::test]
+async fn mcp_a_body_over_the_ceiling_is_still_a_413() {
+    let (o, _) = options_with_tools(vec![]);
+    let big = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {"pad": "x".repeat(4 * 1024 * 1024 + 10)}});
+    let (status, _, _) = mcp(&app(o), big, &[]).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+#[tokio::test]
+async fn the_event_stream_says_when_an_agent_appears_and_when_mcp_is_switched() {
+    let (o, _) = options_with_tools(vec![]);
+    let a = app(o);
+    let req = Request::builder()
+        .uri("/api/events")
+        .header("host", "127.0.0.1")
+        .body(Body::empty())
+        .unwrap();
+    let mut body = a.clone().oneshot(req).await.unwrap().into_body();
+    mcp_from(&a, initialize(), &[], LOCAL).await;
+    switch_mcp(&a, false, LOCAL, &[]).await;
+    let mut seen = String::new();
+    let until = tokio::time::Instant::now() + Duration::from_secs(2);
+    while !(seen.contains(r#""kind":"agent""#) && seen.contains(r#""kind":"exposure""#))
+        && tokio::time::Instant::now() < until
+    {
+        if let Ok(Some(Ok(frame))) =
+            tokio::time::timeout(Duration::from_millis(200), body.frame()).await
+            && let Some(d) = frame.data_ref()
+        {
+            seen.push_str(&String::from_utf8_lossy(d));
+        }
+    }
+    assert!(seen.contains("event: mcp"), "{seen}");
+    assert!(seen.contains(r#""kind":"agent""#), "{seen}");
+    assert!(seen.contains(r#""name":"t""#), "{seen}");
+    assert!(
+        seen.contains(r#""kind":"exposure""#) && seen.contains(r#""exposed":false"#),
+        "{seen}"
     );
 }

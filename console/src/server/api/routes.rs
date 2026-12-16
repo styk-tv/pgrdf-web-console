@@ -10,11 +10,12 @@
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::future::Future;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::body::Body;
-use axum::extract::{Query, Request, State};
+use axum::extract::{ConnectInfo, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -26,6 +27,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
 
+use super::agents::{Agents, McpOptions, SwitchRule};
 use super::calls::Calls;
 use super::feed_follower::{FeedSource, Follower};
 use super::summary_cache::SummaryCache;
@@ -50,6 +52,10 @@ pub struct Api {
     listening: Mutex<(usize, Option<CancellationToken>)>,
     /// Calls from both faces, by id.
     pub calls: Calls,
+    /// Who uses `/mcp`, and whether it is served.
+    pub mcp: Arc<Agents>,
+    mcp_url: String,
+    switch_rule: SwitchRule,
 }
 
 pub fn refusal(door: &str, policy: &str, message: &str, cure: Option<&str>) -> Refusal {
@@ -116,7 +122,12 @@ pub async fn detached<T: Send + 'static>(
 }
 
 impl Api {
-    pub fn new(core: Arc<Core>, feed_interval_ms: u64, shape_auto_max_triples: u64) -> Arc<Self> {
+    pub fn new(
+        core: Arc<Core>,
+        feed_interval_ms: u64,
+        shape_auto_max_triples: u64,
+        mcp: McpOptions,
+    ) -> Arc<Self> {
         let (events, _) = broadcast::channel(256);
         Arc::new(Self {
             door: core.door().to_string(),
@@ -126,6 +137,9 @@ impl Api {
             cache: Mutex::new(SummaryCache::new(SUMMARY_GRAPHS)),
             computing: Mutex::default(),
             calls: Calls::new(events.clone()),
+            mcp: Agents::new(events.clone(), mcp.exposed),
+            mcp_url: mcp.url,
+            switch_rule: mcp.rule,
             events,
             listening: Mutex::default(),
         })
@@ -137,6 +151,32 @@ impl Api {
 
     pub fn core(&self) -> &Arc<Core> {
         &self.core
+    }
+
+    /// `/mcp` as the panel shows it: served or not, where, which revisions, who uses it,
+    /// and whether this caller may switch it.
+    fn mcp_view(
+        &self,
+        peer: Option<IpAddr>,
+        headers: &HeaderMap,
+        caller: Option<&crate::server::auth::Who>,
+    ) -> Value {
+        let snap = self.mcp.snapshot();
+        let switch = match self.switch_rule.check(peer, headers, caller) {
+            Ok(()) => json!({"allowed": true, "rule": self.switch_rule.describe()}),
+            Err(why) => {
+                json!({"allowed": false, "rule": self.switch_rule.describe(), "reason": why})
+            }
+        };
+        json!({
+            "exposed": snap["exposed"],
+            "url": self.mcp_url,
+            "protocol_revisions": super::super::mcp::protocol_revisions(),
+            "switch": switch,
+            "agents": snap["agents"],
+            "omitted": snap["omitted"],
+            "totals": snap["totals"],
+        })
     }
 
     pub fn broadcast(&self, event: &str, data: Value) {
@@ -463,8 +503,8 @@ fn methods(path: &str) -> Option<&'static [&'static str]> {
     }
     Some(match path {
         "/api/health" | "/api/door" | "/api/capabilities" | "/api/calls" | "/api/graphs"
-        | "/api/graphs/glance" | "/api/events" => &["GET"],
-        "/api/graphs/shape" => &["POST"],
+        | "/api/graphs/glance" | "/api/events" | "/api/mcp" => &["GET"],
+        "/api/graphs/shape" | "/api/mcp/exposure" => &["POST"],
         _ => return None,
     })
 }
@@ -497,10 +537,12 @@ pub async fn handle(State(api): State<Arc<Api>>, req: Request) -> Response {
         return res;
     }
     let headers = req.headers().clone();
-    let who = req
+    let caller = req.extensions().get::<crate::server::auth::Who>().cloned();
+    let who = caller.as_ref().map(|w| w.sub.clone());
+    let peer = req
         .extensions()
-        .get::<crate::server::auth::Who>()
-        .map(|w| w.sub.clone());
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0.ip());
     if method != Method::GET && method != Method::HEAD {
         // A request that can change something must be JSON and must come from this origin.
         // A page on another site cannot send JSON here without a preflight, and no preflight
@@ -563,6 +605,59 @@ pub async fn handle(State(api): State<Arc<Api>>, req: Request) -> Response {
             &[],
         ),
         "/api/events" => api.events_route(),
+        "/api/mcp" => api.send(
+            &Outcome::result(&api.door, api.mcp_view(peer, &headers, caller.as_ref())),
+            &[],
+        ),
+        "/api/mcp/exposure" => {
+            if let Err(why) = api.switch_rule.check(peer, &headers, caller.as_ref()) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    &door,
+                    "admin only",
+                    &why,
+                    Some(api.switch_rule.cure().as_str()),
+                );
+            }
+            let bytes = match axum::body::to_bytes(req.into_body(), BODY_CEILING_BYTES).await {
+                Ok(b) => b,
+                Err(_) => {
+                    return refuse(
+                        StatusCode::PAYLOAD_TOO_LARGE,
+                        &door,
+                        "request size",
+                        &format!(
+                            "the request body is larger than {BODY_CEILING_BYTES} bytes, the most this server takes in one request"
+                        ),
+                        None,
+                    );
+                }
+            };
+            let Some(on) = serde_json::from_slice::<Value>(&bytes)
+                .ok()
+                .and_then(|v| v.get("on").and_then(Value::as_bool))
+            else {
+                return refuse(
+                    StatusCode::BAD_REQUEST,
+                    &door,
+                    "invalid body",
+                    "the body must be JSON of the form { \"on\": true } or { \"on\": false }",
+                    None,
+                );
+            };
+            let changed = api.mcp.set_exposed(on);
+            if changed {
+                eprintln!(
+                    "[console] /mcp switched {} by {}",
+                    if on { "on" } else { "off" },
+                    who.as_deref().unwrap_or("a caller on this machine")
+                );
+            }
+            api.send(
+                &Outcome::result(&api.door, json!({"exposed": on, "changed": changed})),
+                &[],
+            )
+        }
         "/api/door" => run(Box::pin(api.clone().door_route(ct.clone()))).await,
         "/api/graphs" => {
             let inm = headers

@@ -17,6 +17,7 @@ use axum::response::Response;
 use axum::routing::any;
 use rust_embed::RustEmbed;
 
+use super::api::agents::{McpOptions, SwitchRule};
 use super::api::routes::{Api, handle, refuse};
 use crate::core::gate::Core;
 use crate::server::auth::{AuthError, OAuth};
@@ -35,6 +36,12 @@ pub struct ServerOptions {
     pub ui_dir: Option<PathBuf>,
     /// None: no login is asked for.
     pub auth: Option<Arc<crate::server::auth::OAuth>>,
+    /// Where the console is reached from outside, without a trailing slash.
+    pub public_url: String,
+    /// `/mcp` is served from the start. It can be switched while the server runs.
+    pub mcp_exposed: bool,
+    /// With logins on, the scope a token needs to switch `/mcp`. None: nobody may.
+    pub mcp_admin_scope: Option<String>,
 }
 
 const LOOPBACK: [&str; 3] = ["localhost", "127.0.0.1", "::1"];
@@ -71,7 +78,7 @@ fn content_type(path: &str) -> &'static str {
 }
 
 /// `host:port`, `[::1]:port` or a bare name → the name, lower case.
-fn host_name(header: &str) -> String {
+pub(crate) fn host_name(header: &str) -> String {
     let h = header.trim().to_ascii_lowercase();
     if let Some(rest) = h.strip_prefix('[') {
         return rest.split(']').next().unwrap_or_default().to_string();
@@ -314,6 +321,14 @@ pub fn app(opts: ServerOptions) -> Router {
         opts.core.clone(),
         opts.feed_interval_ms,
         opts.shape_auto_max_triples,
+        McpOptions {
+            exposed: opts.mcp_exposed,
+            url: format!("{}/mcp", opts.public_url.trim_end_matches('/')),
+            rule: match &opts.auth {
+                None => SwitchRule::Loopback,
+                Some(_) => SwitchRule::Scope(opts.mcp_admin_scope.clone()),
+            },
+        },
     );
     let allowed: HashSet<String> = LOOPBACK
         .iter()

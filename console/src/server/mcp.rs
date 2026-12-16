@@ -8,21 +8,25 @@
 //! The server is stateless, so a `notifications/cancelled` arrives on a request of its own
 //! and rmcp cannot match it to the call. The console keeps its own in-flight registry for
 //! that: a cancel stops the call with that request id when exactly one call in flight has it.
+//!
+//! For the same reason there is no session to say who is connected: every request is put
+//! down to an agent in the API's agent registry, and `/mcp` can be switched off and on there.
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
-use axum::extract::{Request, State};
-use axum::http::StatusCode;
+use axum::extract::{ConnectInfo, Request, State};
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::any;
 use rmcp::ErrorData;
 use rmcp::handler::server::ServerHandler;
 use rmcp::model::{
     Annotations, CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock,
-    Implementation, ListToolsResult, PaginatedRequestParams, ProgressNotificationParam, Role,
-    ServerCapabilities, ServerConfig, TextContent, Tool,
+    Implementation, ListToolsResult, PaginatedRequestParams, ProgressNotificationParam,
+    ProtocolVersion, Role, ServerCapabilities, ServerConfig, TextContent, Tool,
 };
 use rmcp::service::{RequestContext, RoleServer};
 use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
@@ -31,7 +35,8 @@ use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
 
-use super::api::routes::Api;
+use super::api::agents::{AgentKey, Agents, Sighting, UNKNOWN_TOOL};
+use super::api::routes::{Api, json_response};
 use crate::core::gate::{CORE_NAME, CORE_VERSION};
 use crate::core::outcome::Outcome;
 use crate::core::toolkit::call::Progress;
@@ -168,11 +173,11 @@ impl ServerHandler for ConsoleMcp {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let name = request.name.to_string();
-        let who = context
-            .extensions
-            .get::<axum::http::request::Parts>()
+        let parts = context.extensions.get::<axum::http::request::Parts>();
+        let who = parts
             .and_then(|p| p.extensions.get::<crate::server::auth::Who>())
             .map(|w| w.sub.clone());
+        let agent = parts.and_then(|p| p.extensions.get::<AgentKey>()).cloned();
         let args = request.arguments.unwrap_or_default();
         let cap = self
             .api
@@ -186,6 +191,10 @@ impl ServerHandler for ConsoleMcp {
             "mcp",
             who,
         );
+        if let Some(k) = &agent {
+            let tool = cap.as_ref().map_or(UNKNOWN_TOOL, |c| c.tool.as_str());
+            self.api.mcp.tool_started(k, tool);
+        }
 
         // Either way of cancelling reaches the same token: rmcp's (the client went away)
         // and the registry's (a cancel notification for this request id).
@@ -228,6 +237,9 @@ impl ServerHandler for ConsoleMcp {
         let (api, t) = (self.api.clone(), token.clone());
         let task = tokio::spawn(async move {
             let outcome = api.core().call_with(&name, &args, &t, progress).await;
+            if let Some(k) = &agent {
+                api.mcp.tool_finished(k, &outcome);
+            }
             api.calls.finish(n, outcome.clone());
             outcome
         });
@@ -262,17 +274,62 @@ impl ServerHandler for ConsoleMcp {
 struct Front {
     service: StreamableHttpService<ConsoleMcp, NeverSessionManager>,
     in_flight: InFlight,
+    agents: Arc<Agents>,
+    door: String,
+}
+
+/// The revisions this server speaks, newest first.
+pub fn protocol_revisions() -> Vec<String> {
+    ProtocolVersion::KNOWN_VERSIONS
+        .iter()
+        .rev()
+        .map(|v| v.as_str().to_string())
+        .collect()
+}
+
+/// A server error code (the band JSON-RPC leaves to implementations) for one answer only:
+/// `/mcp` is switched off.
+pub const SWITCHED_OFF: i64 = -32003;
+/// How long a client is asked to wait before it tries again.
+const RETRY_AFTER_S: &str = "60";
+
+/// The answer to every request while `/mcp` is off: a 503 an agent can read.
+fn switched_off(door: &str, message: Option<&Value>) -> Response {
+    let id = message
+        .and_then(|m| m.get("id"))
+        .cloned()
+        .unwrap_or(Value::Null);
+    let body = json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": {
+            "code": SWITCHED_OFF,
+            "message": "/mcp is switched off on this console",
+            "data": {
+                "outcome": "refusal",
+                "policy": "mcp off",
+                "door": door,
+                "cure": "try again later, or ask whoever runs the console to switch /mcp on",
+            },
+        },
+    });
+    json_response(
+        StatusCode::SERVICE_UNAVAILABLE,
+        body.to_string(),
+        &[(header::RETRY_AFTER, RETRY_AFTER_S.to_string())],
+    )
 }
 
 /// The most one MCP message may hold.
 const MCP_BODY_CEILING: usize = 4 * 1024 * 1024;
 
-/// In front of rmcp: a `notifications/cancelled` stops the call in flight with that request
-/// id when exactly one has it (two callers with one id: neither is guessed at). rmcp's
-/// stateless mode ignores notifications, so this is the only place one can be honoured.
-/// Every message, this one included, then goes on to rmcp unchanged.
+/// In front of rmcp. Every request is put down to an agent first, and turned away while
+/// `/mcp` is switched off. A `notifications/cancelled` stops the call in flight with that
+/// request id when exactly one has it (two callers with one id: neither is guessed at).
+/// rmcp's stateless mode ignores notifications, so this is the only place one can be
+/// honoured. Every message, this one included, then goes on to rmcp unchanged.
 async fn front(State(f): State<Front>, req: Request) -> Response {
-    let (parts, body) = req.into_parts();
+    let (mut parts, body) = req.into_parts();
     let bytes = match axum::body::to_bytes(body, MCP_BODY_CEILING).await {
         Ok(b) => b,
         Err(_) => {
@@ -283,7 +340,22 @@ async fn front(State(f): State<Front>, req: Request) -> Response {
             return res;
         }
     };
-    if let Ok(msg) = serde_json::from_slice::<Value>(&bytes)
+    let message = serde_json::from_slice::<Value>(&bytes).ok();
+    let peer = parts
+        .extensions
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0.ip());
+    let agent = f.agents.seen(&Sighting::read(
+        &parts.headers,
+        parts.extensions.get::<crate::server::auth::Who>(),
+        peer,
+        message.as_ref(),
+    ));
+    if !f.agents.exposed() {
+        f.agents.refused(&agent);
+        return switched_off(&f.door, message.as_ref());
+    }
+    if let Some(msg) = &message
         && msg.get("id").is_none_or(Value::is_null)
         && msg.get("method").and_then(Value::as_str) == Some("notifications/cancelled")
         && let Some(id) = msg.pointer("/params/requestId").map(|v| match v {
@@ -296,6 +368,8 @@ async fn front(State(f): State<Front>, req: Request) -> Response {
     {
         list[0].1.cancel();
     }
+    // The tools find the agent here, through the request parts rmcp hands them.
+    parts.extensions.insert(agent);
     let req = Request::from_parts(parts, axum::body::Body::from(bytes));
     match f.service.oneshot(req).await {
         Ok(res) => res.into_response(),
@@ -308,6 +382,8 @@ pub fn router<S: Clone + Send + Sync + 'static>(
     api: Arc<Api>,
     allowed_hosts: Vec<String>,
 ) -> Router<S> {
+    let agents = api.mcp.clone();
+    let door = api.door().to_string();
     let mcp = ConsoleMcp::new(api);
     let in_flight = mcp.in_flight.clone();
     let mut hosts: Vec<String> = vec!["localhost".into(), "127.0.0.1".into(), "::1".into()];
@@ -321,7 +397,10 @@ pub fn router<S: Clone + Send + Sync + 'static>(
         Arc::new(NeverSessionManager::default()),
         config,
     );
-    Router::new()
-        .route("/mcp", any(front))
-        .with_state(Front { service, in_flight })
+    Router::new().route("/mcp", any(front)).with_state(Front {
+        service,
+        in_flight,
+        agents,
+        door,
+    })
 }

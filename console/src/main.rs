@@ -1,6 +1,7 @@
 //! The entry point: read the settings, open the core, listen.
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -106,6 +107,9 @@ async fn main() -> ExitCode {
         shape_auto_max_triples: settings.shape_auto_max_triples,
         ui_dir: settings.ui_dir.clone(),
         auth: auth.clone(),
+        public_url: settings.public_url.clone(),
+        mcp_exposed: settings.mcp_exposed,
+        mcp_admin_scope: settings.mcp_admin_scope.clone(),
     });
     let at = if settings.host.contains(':') {
         format!("[{}]", settings.host)
@@ -140,6 +144,20 @@ async fn main() -> ExitCode {
         "{CORE_NAME} {CORE_VERSION} · door {door} · {} · http://{at}:{}/",
         posture.as_str(),
         settings.port
+    ));
+    say(&format!(
+        "mcp: {} at {}/mcp · may be switched by {}",
+        if settings.mcp_exposed {
+            "on"
+        } else {
+            "off (CONSOLE_MCP=off)"
+        },
+        settings.public_url,
+        match (&auth, &settings.mcp_admin_scope) {
+            (None, _) => "a caller on this machine".to_string(),
+            (Some(_), Some(scope)) => format!("a login with the scope '{scope}'"),
+            (Some(_), None) => "nobody (no CONSOLE_MCP_ADMIN_SCOPE)".to_string(),
+        }
     ));
 
     // Say at once what this door faces. The server stays up either way: the page shows the same.
@@ -185,7 +203,10 @@ async fn main() -> ExitCode {
         #[cfg(not(unix))]
         let _ = ctrl_c.await;
     };
-    if let Err(e) = axum::serve(listener, router)
+    // The peer's address is kept with each request: the MCP registry shows it, and only a
+    // caller on this machine may switch /mcp while logins are off.
+    let service = router.into_make_service_with_connect_info::<SocketAddr>();
+    if let Err(e) = axum::serve(listener, service)
         .with_graceful_shutdown(shutdown)
         .await
     {
