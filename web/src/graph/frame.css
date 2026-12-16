@@ -156,8 +156,8 @@
 .kframe .chip:hover { border-color: var(--fg); color: var(--fg); }
 .kframe .chip.on { color: var(--fg); border-color: var(--accent); }
 .kframe .chip:disabled { opacity: 0.35; cursor: not-allowed; }
-.kframe input.field, .kframe textarea.field { width: 100%; background: var(--well); border: 1px solid var(--border); color: var(--fg); font: inherit; font-size: 10.5px; padding: 3px 6px; outline: none; }
-.kframe input.field:focus, .kframe textarea.field:focus { border-color: var(--accent); }
+.kframe input.field, .kframe textarea.field, .kframe select.field { width: 100%; background: var(--well); border: 1px solid var(--border); color: var(--fg); font: inherit; font-size: 10.5px; padding: 3px 6px; outline: none; }
+.kframe input.field:focus, .kframe textarea.field:focus, .kframe select.field:focus { border-color: var(--accent); }
 .kframe code.url { font-size: 9.5px; color: var(--cool); user-select: all; overflow-wrap: anywhere; }
 
 /* ─── the deck: the query and its answer ─── */
@@ -229,3 +229,4 @@
 /* A query that reads a whole large graph is marked, not hidden. */
 .kframe .chip.heavy, .kframe .btn.heavy { border-style: dashed; }
 .kframe .chip.heavy .n { color: var(--warn); }
+.kframe select.field { color-scheme: dark; } :root[data-theme="light"] .kframe select.field { color-scheme: light; }

@@ -1,0 +1,135 @@
+import React, { useEffect, useMemo, useState } from "react";
+import * as API from "../lib/api.js";
+import * as LIB from "../lib/lib.js";
+import { LAYERS, layersFrom, resultsFrom, shapeQueries } from "../lib/shacl.js";
+import { namespaceOf, localName } from "./model.js";
+
+// The SHACL layers of the graph in focus: what its shapes target, how many values they allow,
+// of what type, in what range, by what logic. Each layer lists its constraints, or says there
+// are none. Validation (a write: it records its verdict) judges a data graph against them.
+
+const SHOWN = 40;
+const SEVERITY_LED = { Violation: "bad", Warning: "warn", Info: "cool" };
+const short = (iri) => {
+  if (!iri) return "";
+  const known = LIB.abbreviate(iri);
+  if (known !== iri) return known;
+  const ns = namespaceOf(iri);
+  return ns && ns !== iri ? localName(iri, ns) : iri;
+};
+const isIri = (t) => typeof t === "string" && /^[a-z][a-z0-9+.-]*:\S+$/i.test(t);
+
+export function ShaclPanel({ graphIri, graphs, readOnly, onPickGraph, onPickShape, onFocus, toast }) {
+  const [read, setRead] = useState({ for: null });
+  const [dataGraph, setDataGraph] = useState("");
+  const [armed, setArmed] = useState(false);
+  const [judged, setJudged] = useState(null);
+
+  // The shapes are read when the panel is open and the focus changes.
+  useEffect(() => {
+    setArmed(false);
+    setJudged(null);
+    if (!graphIri) return undefined;
+    const qs = shapeQueries(graphIri);
+    if (!qs.length) { setRead({ for: graphIri, error: "this name cannot be written in a SPARQL query" }); return undefined; }
+    const ac = new AbortController();
+    setRead({ for: graphIri, loading: true });
+    Promise.all(qs.map((q) => API.call("query", { query: q.sparql, limit_rows: q.limit }, ac.signal))).then((answers) => {
+      if (ac.signal.aborted) return;
+      const bad = answers.find((o) => o?.outcome !== "result");
+      if (bad || answers.some((o) => !o)) { setRead({ for: graphIri, error: bad ? LIB.outcomeLine(bad) : "the request was dropped" }); return; }
+      setRead({ for: graphIri, ...layersFrom(...answers) });
+    });
+    return () => ac.abort();
+  }, [graphIri]);
+
+  const shapeGraphs = useMemo(() => graphs.filter((g) => /shape/i.test(g.iri)).slice(0, 12), [graphs]);
+  const suggest = shapeGraphs.length > 0 && (
+    <>
+      <div className="subh">graphs that look like shapes</div>
+      {shapeGraphs.map((g) => (
+        <div key={g.iri} className="row click" onClick={() => onPickGraph(g.iri)} title={g.iri}>
+          <div className="t"><span className="name">{LIB.shortenMiddle(g.iri, 38)}</span><span className="lab numf">{LIB.compactCount(g.asserted || 0)}</span></div>
+        </div>
+      ))}
+    </>
+  );
+
+  if (!graphIri) return <><div className="dim">Select a shapes graph: its constraints appear here, layer by layer.</div>{suggest}</>;
+  if (read.for !== graphIri || read.loading) return <div className="dim">Reading the shapes of {LIB.shortenMiddle(graphIri, 40)}…</div>;
+  if (read.error) return <div className="badc">{read.error}</div>;
+  if (!read.shapes?.length) return <><div className="dim">No SHACL shapes in this graph.</div>{suggest}</>;
+
+  const targeted = read.shapes.filter((s) => s.targets?.length).length;
+  const validate = async () => {
+    if (!armed) { setArmed(true); return; }
+    setArmed(false);
+    setJudged({ running: true });
+    const o = await API.call("validate", { data: dataGraph, shapes: graphIri });
+    if (!o) { setJudged(null); return; }
+    if (o.outcome !== "result") { setJudged({ error: LIB.outcomeLine(o) }); toast?.(LIB.outcomeLine(o), "bad"); return; }
+    const results = resultsFrom(o);
+    setJudged({ verdict: o.data?.verdict, results, data: dataGraph });
+    toast?.(`validated ${short(dataGraph)}: ${o.data?.verdict ?? `${results.length} results`}`, results.length ? "bad" : "ok");
+  };
+
+  return (
+    <>
+      <div className="subh" title={graphIri}>{read.shapes.length} shape{read.shapes.length === 1 ? "" : "s"} · {targeted} with a target</div>
+      {read.capped && <div className="warnc">The reads were capped: some constraints may be missing.</div>}
+      {read.incompleteLists?.length > 0 && <div className="warnc">{read.incompleteLists.length} list{read.incompleteLists.length === 1 ? "" : "s"} could not be read to the end.</div>}
+      {LAYERS.filter((l) => l.key !== "results").map((layer) => {
+        const entries = read.layers?.[layer.key] || [];
+        return (
+          <React.Fragment key={layer.key}>
+            <div className="subh">{layer.label} · {entries.length}</div>
+            {!entries.length && <div className="dim">none in this graph</div>}
+            {entries.slice(0, SHOWN).map((x, i) => (
+              <div key={i} className={"row" + (isIri(x.shape) ? " click" : "")} onClick={() => isIri(x.shape) && onPickShape(x.shape)}
+                title={[x.shape, x.path].filter(Boolean).join("\n")}>
+                <div className="t">
+                  <span className={`led ${SEVERITY_LED[x.severity] || "ring"}`}/>
+                  <span className="name">{isIri(x.shape) ? short(x.shape) : "(anonymous shape)"}{x.path ? <span className="dim"> · {short(x.path)}</span> : null}</span>
+                </div>
+                <small><span className="lab">{x.component}</span> {x.text}</small>
+              </div>
+            ))}
+            {entries.length > SHOWN && <div className="dim">… {entries.length - SHOWN} more</div>}
+          </React.Fragment>
+        );
+      })}
+
+      <div className="subh">validate a data graph against these shapes</div>
+      <select className="field" value={dataGraph} onChange={(e) => { setDataGraph(e.target.value); setArmed(false); }}>
+        <option value="">choose a data graph…</option>
+        {graphs.filter((g) => g.iri !== graphIri).map((g) => <option key={g.iri} value={g.iri}>{g.iri}</option>)}
+      </select>
+      <div className="acts" style={{ marginTop: 4 }}>
+        <button className={"btn" + (armed ? " danger" : " primary")} disabled={readOnly || !dataGraph || judged?.running}
+          title={readOnly ? "the door is read-only: validation records its verdict, so it is a write" : "validation records its verdict in the database"}
+          onClick={() => void validate()}>
+          {judged?.running ? "validating…" : armed ? "click again: it writes its verdict" : "validate"}
+        </button>
+        {readOnly && <span className="dim">read-only door</span>}
+      </div>
+      {judged?.error && <div className="badc">{judged.error}</div>}
+      {judged?.results && (
+        <>
+          <div className="subh">results · {judged.verdict || judged.results.length}</div>
+          {!judged.results.length && <div className="okc">No result: the data conforms{judged.verdict === "VACUOUS" ? " vacuously (no focus node)" : ""}.</div>}
+          {judged.results.slice(0, SHOWN).map((r, i) => (
+            <div key={i} className={"row" + (isIri(r.focus) ? " click" : "")} onClick={() => isIri(r.focus) && onFocus(judged.data, r.focus)} title={r.focus}>
+              <div className="t">
+                <span className={`led ${SEVERITY_LED[r.severity] || "ring"}`}/>
+                <span className="name">{short(r.focus)}{r.path ? <span className="dim"> · {short(r.path)}</span> : null}</span>
+                <span className="lab">{r.component}</span>
+              </div>
+              <small>{r.message}</small>
+            </div>
+          ))}
+          {judged.results.length > SHOWN && <div className="dim">… {judged.results.length - SHOWN} more</div>}
+        </>
+      )}
+    </>
+  );
+}

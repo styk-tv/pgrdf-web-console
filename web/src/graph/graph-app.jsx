@@ -7,6 +7,7 @@ import { catalogModel, lifecycle } from "./model.js";
 import { schemaModel, classModel, iriModel, drillQueries, drillable, crumb, INSTANCES, LINKS, trailFromSearch, trailToSearch } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { Help } from "./help.jsx";
+import { ShaclPanel } from "./shacl-panel.jsx";
 import { forSelection } from "../lib/queries.js";
 import { CallsPanel, DoorPanel, DrillCard, GraphsPanel, LogPanel, McpPanel, QueriesPanel, QueryPanel, ResultsPanel } from "./panels.jsx";
 import "./frame.css";
@@ -17,6 +18,7 @@ import "./frame.css";
 const PANELS = [
   { id: "graphs", edge: "left", title: "graphs", icon: "stack" },
   { id: "queries", edge: "left", title: "quick queries", icon: "query" },
+  { id: "shacl", edge: "left", title: "shacl layers", icon: "shield" },
   { id: "mcp", edge: "right", title: "mcp · agents", icon: "agents" },
   { id: "door", edge: "right", title: "door", icon: "door" },
   { id: "calls", edge: "right", title: "calls", icon: "list" },
@@ -24,7 +26,7 @@ const PANELS = [
   { id: "query", edge: "deck", title: "query", icon: "code" },
   { id: "results", edge: "deck", title: "results", icon: "table" },
 ];
-const DEFAULT_OPEN = { graphs: true, queries: true, mcp: true, door: false, calls: true, log: false, query: false, results: false };
+const DEFAULT_OPEN = { graphs: true, queries: true, shacl: false, mcp: true, door: false, calls: true, log: false, query: false, results: false };
 const PANEL_W = 272;
 
 // A narrow window starts with fewer panels open, so the stage keeps room; after that the
@@ -374,6 +376,13 @@ export default function GraphApp({ chrome, theme, openInText }) {
     queries: { num: quick.length ? quick.length : null, body: <QueriesPanel graphIri={focusGraph} classIri={focusClass} termIri={focusTerm} items={quick} onRun={runQuick} running={running}/> },
     mcp: { num: mcp && !mcp.error ? (mcp.exposed ? `${mcp.agents?.length ?? 0} seen` : "off") : null, bad: mcp && !mcp.exposed, body: <McpPanel mcp={mcp} onSwitch={switchMcp} switching={switching} toast={say}/> },
     door: { num: door?.engine ? `pgRDF ${door.engine.version}` : null, body: <DoorPanel door={door} totals={totals}/> },
+    shacl: {
+      num: focusGraph ? LIB.shortenMiddle(focusGraph.replace(/^.*[/#:]/, ""), 18) : null,
+      body: <ShaclPanel graphIri={focusGraph} graphs={graphs} readOnly={door?.posture === "read-only"} toast={say}
+        onPickGraph={pickIri}
+        onPickShape={(iri) => { if (focusGraph) { setSelected(null); setTrail([{ kind: "schema", graph: focusGraph }, { kind: "iri", graph: focusGraph, iri }]); } }}
+        onFocus={(g, iri) => { setSelected(null); setTrail([{ kind: "schema", graph: g }, { kind: "iri", graph: g, iri }]); }}/>,
+    },
     log: { num: log.length ? (log.some((x) => x.kind === "bad") ? `${log.filter((x) => x.kind === "bad").length} bad` : log.length) : null, bad: log.some((x) => x.kind === "bad"),
       body: <LogPanel log={log} onClear={() => setLog([])}/> },
     calls: { num: calls.filter((c) => c.state === "running").length ? `${calls.filter((c) => c.state === "running").length} running` : calls.length || null, body: <CallsPanel calls={calls}/> },
