@@ -13,7 +13,7 @@
   --ink: #0e0e0e;
   --ink-1: #2a2a2a;
   --ink-2: #5a5a5a;
-  --ink-3: #8a8a8a;
+  --ink-3: #6e6e6e;           /* 5.1:1 on white (AA) */
   --ink-4: #b8b8b8;
 
   --line: #e6e6e4;
@@ -21,7 +21,7 @@
   --line-faint: #efefee;
 
   --ok: #1a7f4e;
-  --warn: #b8741f;
+  --warn: #9a6118;            /* 5.1:1 on white (AA): result literals use it */
   --err: #b13a3a;
 
   --type-class: #5b3aa6;       /* purple */
@@ -1071,7 +1071,7 @@ button { font-family: inherit; color: inherit; }
   background: var(--bg);
 }
 .log-row { display: flex; gap: 10px; }
-.log-row .t { color: var(--ink-4); flex: 0 0 80px; }
+.log-row .t { color: var(--ink-3); flex: 0 0 80px; }
 .log-row .lv { flex: 0 0 50px; font-weight: 600; }
 .log-row .lv.info { color: var(--accent); }
 .log-row .lv.ok { color: var(--ok); }

@@ -14,7 +14,7 @@
   --ink: #f4f4f0;
   --ink-1: #dcdcd5;
   --ink-2: #a8a89f;
-  --ink-3: #7b7b73;
+  --ink-3: #8f8f87;           /* 6.1:1 on the background (AA) */
   --ink-4: #4d4d48;
 
   --line: rgba(244, 244, 240, 0.11);
