@@ -66,7 +66,11 @@ export default function GraphApp({ chrome, theme, openInText }) {
   // The help card opens by itself once, on the first visit.
   const [help, setHelp] = useState(() => { try { return !localStorage.getItem("pgrdf.help.seen"); } catch { return false; } });
   const closeHelp = useCallback(() => { setHelp(false); try { localStorage.setItem("pgrdf.help.seen", "1"); } catch { /* private mode */ } }, []);
-  const [selected, setSelected] = useState(null);
+  // Arriving from the text workbench, the graph it had selected (?graph=) is selected here.
+  const [selected, setSelected] = useState(() => {
+    const g = new URLSearchParams(location.search).get("graph");
+    return g && !trailFromSearch(location.search).length ? `g:${g}` : null;
+  });
   const [toast, setToast] = useState(null);
   const [sparql, setSparql] = useState("SELECT ?g ?s ?p ?o WHERE { GRAPH ?g { ?s ?p ?o } } LIMIT 25");
   const [queryTab, setQueryTab] = useState("sparql");
@@ -213,6 +217,15 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const selectedIri = !level && selectedNode?.kind === "graph" ? selectedNode.iri : null;
   // The graph everything else is about: the one explored, or the one selected.
   const focusGraph = level?.graph ?? selectedIri;
+
+  // ?graph= follows the graph in focus, so switching to the workbench (X) opens the same one.
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if ((params.get("graph") || null) === (focusGraph || null)) return;
+    focusGraph ? params.set("graph", focusGraph) : params.delete("graph");
+    const q = params.toString();
+    history.replaceState(history.state, "", `${location.pathname}${q ? `?${q}` : ""}${location.hash}`);
+  }, [focusGraph]);
 
   const goTo = useCallback((depth) => {
     setTrail((t) => {
