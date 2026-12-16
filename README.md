@@ -1,54 +1,116 @@
-# pgRDF Web Console
+# pgRDF Console
 
-A local web workbench for exploring a [**pgRDF**](https://github.com/styk-tv/pgRDF)
-database — SPARQL editor, the translated-SQL view, a named-graph browser, and a
-graph-scoped materialize action — served from a small Node + TypeScript server
-that talks to Postgres over `postgres.js`.
+A web console for a [pgRDF](https://github.com/styk-tv/pgRDF) database: see every named
+graph at a glance, explore one closer, write SPARQL and read the SQL it becomes, and let
+agents use the same database through `/mcp`.
 
-Pinned to pgRDF **v0.6.14**. This repo is the standalone console, sibling to
-`../pgRDF`; it contains no Azure / SaaS wrapper and no vendored extension
-binaries.
+It is **one Rust binary**. It serves the UI, a small JSON API (`/api`) and a Model Context
+Protocol endpoint (`/mcp`, streamable HTTP). Node is used only to build the UI; the container
+image holds the binary alone.
 
-## What's here
+Needs **pgRDF 0.6.42 or later**. The console reads the engine's public SQL surface only.
 
-- `src/server.ts` → `src/app-server.ts` — the Node HTTP server: serves the UI
-  from `src/ui/` and exposes the local JSON APIs.
-- `src/pgrdf-console.ts` — bootstraps/seeds local graphs, vendors ontology
-  graphs from `fixtures/ontologies.manifest.json`, runs the SPARQL / SQL
-  introspection calls against `pgrdf.*`.
-- `src/pgrdf-workbench.ts` — the workbench model (graph grouping, quick
-  queries, generated-SQL surfacing).
-- `src/local-semantic-workbench.ts` — a Turtle-backed browse fallback for when
-  the live dictionary surface is degraded.
-- `src/ui/` — the JSX UI shell (`workbench-shell`, `canvas`, `browser`,
-  `sidebar`, `progression-rail`, `code-block-card`, `tweaks-panel`).
-- `compose/` — a local-dev Postgres stack with `shared_preload_libraries=pgrdf`.
-- `fixtures/ontologies/` — the vendored ontology bundle the console can load.
+## Two modes
 
-## Run
+- **Graph mode** (key `G`): the database as a map.
+  - Every graph is a box, grouped by namespace. A namespace of more than 12 graphs starts folded.
+  - Select a graph and press `↵` to see its classes and predicates. Go closer to a class's
+    instances, then to one term's links in and out.
+  - Panels sit on the window's edges and fold to an icon. The stage can be dragged, zoomed,
+    pinned and fitted to the window.
+- **Text mode** (key `X`): the workbench. It has the SPARQL editor, the generated SQL, a
+  triples browser and the lifecycle actions (materialize, validate and so on).
 
-The extension binaries are operator-supplied — see [`NOTES.md`](./NOTES.md)
-to drop the v0.6.14 `.so` / `.sql` into `compose/extensions/` first (from the
-attested OCI bundle or a `../pgRDF` build).
+Both modes have a dark and a light theme (key `T`). Press `?` in graph mode for every key and
+for what each light means.
+
+## Agents: `/mcp`
+
+The console exposes pgRDF's tools to agents over MCP: status, graphs, query, explain, shapes,
+validate, materialize, import, export and more.
 
 ```sh
-npm install
-npm run db:up      # stock postgres:17 + pgrdf on host port 55442
-npm run app        # console server on http://127.0.0.1:3301/
+claude mcp add --transport http pgrdf http://127.0.0.1:3301/mcp
 ```
 
-Then open <http://127.0.0.1:3301/>.
+The **MCP panel** in graph mode shows:
 
-- `npm run smoke` — minimal `postgres.js` connectivity + version smoke.
-- `npm test` — the Node unit tests (console helpers, workbench, smoke).
-- `npm run test:ui` — the Playwright UI checks.
+- how many agents are active;
+- for each agent, what the console knows about it: client name and version (and whether the
+  client said so or it was guessed), protocol revision, address, login subject when logins
+  are on, first and last seen, and calls per tool, in flight, refused and cancelled.
 
-The `db:*` scripts use an isolated compose project (`codex002_pgrdf`, host port
-`55442`) so they don't collide with other local pgRDF / pgCK containers.
+`/mcp` can be switched off and on while the console runs. When off, it answers `503`. Who may
+switch it:
 
-## Relationship to pgRDF
+- with logins off, a caller on the same machine;
+- with logins on, a token carrying `CONSOLE_MCP_ADMIN_SCOPE`.
 
-This console is a **client** of pgRDF; it ships no extension code. The contract
-it targets is the v0.6.14 surface — `pgrdf.version()`, `pgrdf.sparql()`,
-`pgrdf.parse_turtle()`, `pgrdf.add_graph()` / `drop_graph()`, `pgrdf.materialize()`.
-See [`vendor/pgRDF.SOURCE`](./vendor/pgRDF.SOURCE).
+## Run it
+
+You need a pgRDF database and a role for the console named `pgrdf_mcp__<instance>`. The console
+checks at start that it is connected as that role.
+
+```sh
+cp console/doors/example.env console/doors/my-bench.env   # fill in the database and password
+console/run.sh my-bench                                   # builds the UI and the server, then serves
+```
+
+Then open the address it prints (by default <http://127.0.0.1:3301/>). Every setting is
+described in [`console/doors/example.env`](console/doors/example.env).
+
+- `console/doors/*.env` files hold a password. Git ignores them, except `example.env`.
+- `CONSOLE_RELEASE=1 console/run.sh my-bench` runs the optimised build, with the UI built in.
+- For live reload while working on the UI, run the console, then `npm run dev` in `web/`
+  (on :5173, proxied to the console).
+
+### In a container
+
+```sh
+docker build -t pgrdf-console --build-arg VERSION=0.5.0 .
+docker run --rm --read-only -p 127.0.0.1:3303:3303 \
+  -e PGRDF_HOST=db.example -e PGRDF_PORT=5432 -e PGRDF_DB=pgrdf \
+  -e PGRDF_INSTANCE=my-bench -e PGRDF_PASSWORD=change-me \
+  -e PGRDF_POSTURE=read-only -e CONSOLE_ALLOW_REMOTE=1 \
+  -e CONSOLE_PUBLIC_URL=http://localhost:3303 \
+  pgrdf-console
+```
+
+The image runs as non-root on a distroless base, and its root filesystem can be read-only.
+`--health` is a built-in health probe.
+
+The console listens on `0.0.0.0` only if one of these holds:
+
+- logins are on (OAuth, with the issuer's JWKS); or
+- the door is read-only and `CONSOLE_ALLOW_REMOTE=1` is set.
+
+The [`Dockerfile`](Dockerfile) header lists the details.
+
+## Safety
+
+- **Logins.** They are off by default. With `CONSOLE_AUTH=oauth`, every `/mcp` call and every
+  `/api` call except health and the login settings needs a bearer token. The token must come
+  from the configured issuer and is checked against its JWKS. The page itself stays public,
+  so a person can sign in.
+- **Write tools.** A read-only door (`PGRDF_POSTURE=read-only`) lists the write tools as
+  unavailable.
+- **Host names.** The server answers only to loopback host names unless others are listed in
+  `CONSOLE_ALLOWED_HOSTS`.
+- **Browser.** The UI loads nothing from other origins: no CDN and no web fonts. The content
+  security policy allows scripts from the console itself only.
+
+## Develop
+
+```sh
+cd console && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+cd web && npm test && npm run build
+```
+
+Layout:
+
+- `console/` holds the server. All SQL lives in `console/src/core`; the HTTP and MCP layers
+  in `console/src/server` reach the database only through the core's tool calls.
+- `web/` holds the UI (Vite and React):
+  - `src/graph/`: graph mode;
+  - `src/text/`: text mode;
+  - `src/lib/`: the API client and shared helpers.

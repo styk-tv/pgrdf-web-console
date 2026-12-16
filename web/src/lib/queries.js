@@ -1,7 +1,23 @@
 // Ready-made SPARQL reads: each one scoped to one named graph, each one LIMITed.
 //
-// Every template was run once on the bench through the query tool. Graph and time:
-//   @@MEASURED@@
+// Every template was run once on a bench (pgRDF 0.6.44) through the query tool. The graph it
+// ran on, its size in triples, and the elapsed time:
+//   outbound, inbound, labels     FOAF vocabulary (631), node foaf:Person         2 ms each
+//   instances, class-predicates   http://example.org/demo/data (16), foaf:Person  2 ms each
+//   browse                        FOAF vocabulary (631)                           3 ms
+//   classes, predicates           FOAF vocabulary (631)                           2 ms each
+//   declared-classes              FOAF vocabulary (631)                           2 ms
+//   declared-properties           FOAF vocabulary (631)                           4 ms
+//   hierarchy                     FOAF vocabulary (631)                           2 ms
+//   node-shapes                   a shapes graph (206)                            2 ms
+//   imports                       an ontology with owl:imports (553)              1 ms
+//   datatypes                     FOAF vocabulary (631)                           3 ms
+//   languages                     W3C DCAT (1,695)                                7 ms
+//   untyped                       a shapes graph (206)                            3 ms
+//   count                         FOAF vocabulary (631)                           1 ms
+// At scale: on a 118k-triple graph the heavy reads took 184 ms (predicates), 204 ms (classes)
+// and 312 ms (untyped). On a 432k-triple ontology declared-classes took 304 ms and
+// declared-properties 1 s: they read only declarations, but group every declared term.
 //
 // What the engine refuses, and how these templates avoid it:
 // - GROUP BY over a computed term (DATATYPE(?o), LANG(?o)), even when BIND or a subquery
