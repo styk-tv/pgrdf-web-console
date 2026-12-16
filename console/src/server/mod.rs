@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod auth;
+pub mod health;
 pub mod http;
 pub mod mcp;
 pub mod settings;

@@ -385,11 +385,17 @@ impl Agents {
 
     /// A tool call has ended, however it ended.
     pub fn tool_finished(self: &Arc<Self>, key: &AgentKey, outcome: &Outcome<Value>) {
-        let _ = self
-            .in_flight
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
-                Some(n.saturating_sub(1))
-            });
+        // Never below zero. A plain compare-and-swap: `fetch_update` is deprecated on newer
+        // stable compilers and not yet on older ones.
+        let mut n = self.in_flight.load(Ordering::SeqCst);
+        while let Err(seen) = self.in_flight.compare_exchange_weak(
+            n,
+            n.saturating_sub(1),
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        ) {
+            n = seen;
+        }
         let mut inner = self.lock();
         if let Some(a) = inner.agents.get_mut(key) {
             a.in_flight = a.in_flight.saturating_sub(1);

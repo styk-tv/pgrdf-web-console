@@ -1,0 +1,36 @@
+# Only what the image is built from enters the build context: console/ and web/.
+*
+!console/
+!web/
+
+# Build output and dependencies (the UI is built inside the image).
+console/target/
+**/node_modules/
+web/dist/
+
+# Bench settings hold database passwords.
+console/doors/
+
+# Private notes and working files.
+**/_WIP/
+**/SPEC*
+**/CLAUDE.md
+**/.claude/
+
+# Tool, editor and test output.
+**/.git/
+**/.vscode/
+**/.DS_Store
+**/.playwright-mcp/
+**/test-results/
+**/playwright-report/
+**/artifacts/
+**/*.tsbuildinfo
+
+# Kept out even if the list above changes.
+.git/
+_WIP/
+SPEC*
+CLAUDE.md
+.vscode/
+compose/

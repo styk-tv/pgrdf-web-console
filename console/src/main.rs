@@ -16,6 +16,7 @@ use pgrdf_console::core::pg::PgBackend;
 use pgrdf_console::core::toolkit::call::ToolEnv;
 use pgrdf_console::core::toolkit::{Toolkit, tools};
 use pgrdf_console::server::auth::OAuth;
+use pgrdf_console::server::health;
 use pgrdf_console::server::http::{ServerOptions, app};
 use pgrdf_console::server::settings::read_server_settings;
 use tokio_util::sync::CancellationToken;
@@ -27,6 +28,10 @@ fn say(line: &str) {
 #[tokio::main]
 async fn main() -> ExitCode {
     let env: HashMap<String, String> = std::env::vars().collect();
+    // `--health`: ask the running server whether it is up, then exit (container health checks).
+    if std::env::args().nth(1).as_deref() == Some("--health") {
+        return ExitCode::from(health::run(&env).await);
+    }
     let config = match read_config(&env) {
         Ok(c) => c,
         Err(e) => {

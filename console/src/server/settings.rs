@@ -159,9 +159,14 @@ fn read_auth(env: &Env, public_url: &str) -> Result<Option<OAuthSettings>, Confi
     }))
 }
 
+/// The port the server listens on (`PORT`, default 3301). The health probe reads it too.
+pub fn listen_port(env: &Env) -> Result<u16, ConfigError> {
+    Ok(whole_number(env, "PORT", 3301, 1, 65535)? as u16)
+}
+
 pub fn read_server_settings(env: &Env, posture: Posture) -> Result<ServerSettings, ConfigError> {
     let host = var(env, "HOST").unwrap_or("127.0.0.1").to_string();
-    let port = whole_number(env, "PORT", 3301, 1, 65535)? as u16;
+    let port = listen_port(env)?;
     let public_url = var(env, "CONSOLE_PUBLIC_URL")
         .map(|u| u.trim_end_matches('/').to_string())
         .unwrap_or_else(|| {
