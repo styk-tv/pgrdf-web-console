@@ -1,10 +1,11 @@
 /* Graph mode: a stage that fills the window, panels on its edges that fold to an icon each,
    a status bar on top and a deck on the bottom. Everything is scoped under .kframe so the text
    workbench's styles and these never meet. */
+/* Text colours meet WCAG AA (4.5:1) on the panels in both themes; check before changing them. */
 .kframe {
   --mono: ui-monospace, "SF Mono", Menlo, "JetBrains Mono", Consolas, monospace;
   --panel-w: 272px;
-  --bg: #000; --fg: #f4f4f0; --dim: #6a6a64; --label: #9d9d95;
+  --bg: #000; --fg: #f4f4f0; --dim: #85857d; --label: #9d9d95;
   --accent: #f5e663; --accent-rgb: 245, 230, 99; --on-accent: #000;
   --cool: #7fd4ff; --hot: #ff5a5a; --ok: #7fd88f; --warn: #f5c542; --ask: #d08bff; --teal: #6fe0c8;
   --panel: rgba(8, 8, 8, 0.82); --border: rgba(244, 244, 240, 0.12); --border-bright: rgba(244, 244, 240, 0.35);
@@ -13,9 +14,9 @@
   font-family: var(--mono); font-size: 11px; -webkit-font-smoothing: antialiased;
 }
 :root[data-theme="light"] .kframe {
-  --bg: #e6e2d6; --fg: #23211b; --dim: #8b8678; --label: #565144;
-  --accent: #b0560a; --accent-rgb: 176, 86, 10; --on-accent: #fff;
-  --cool: #0b68a5; --hot: #b5303a; --ok: #2a7a39; --warn: #9a6200; --ask: #7c3dbd; --teal: #137a6a;
+  --bg: #e6e2d6; --fg: #23211b; --dim: #625e52; --label: #565144;
+  --accent: #9c4b08; --accent-rgb: 156, 75, 8; --on-accent: #fff;
+  --cool: #0b68a5; --hot: #b5303a; --ok: #256b32; --warn: #855400; --ask: #7c3dbd; --teal: #137a6a;
   --panel: rgba(239, 235, 225, 0.93); --border: rgba(35, 33, 27, 0.15); --border-bright: rgba(35, 33, 27, 0.42);
   --well: rgba(70, 52, 20, 0.06); --box: #f0ece2; --ink: 35, 33, 27;
 }
