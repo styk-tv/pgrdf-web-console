@@ -58,7 +58,35 @@ export function QueriesPanel({ selectedIri, onRun, running }) {
   );
 }
 
+// Everything the console knows about one agent. Where the name came from matters: a name
+// from clientInfo is what the client said; from the User-Agent or the address, a guess.
+const NAMED_BY = { clientInfo: "it said so (clientInfo)", "user-agent": "its User-Agent", unknown: "its address only" };
+function AgentCard({ a }) {
+  const tools = Object.entries(a.tool_calls || {}).sort((x, y) => y[1] - x[1]);
+  return (
+    <dl className="kv agent-card" onClick={(e) => e.stopPropagation()}>
+      <dt>name</dt><dd>{a.name}{a.version ? ` ${a.version}` : ""}</dd>
+      <dt>named by</dt><dd className={a.named_by === "clientInfo" ? "" : "warnc"}>{NAMED_BY[a.named_by] || a.named_by || "—"}</dd>
+      <dt>protocol</dt><dd>{a.protocol_revision || "not said"}</dd>
+      <dt>user agent</dt><dd>{a.user_agent || "—"}</dd>
+      <dt>from</dt><dd>{a.remote || "—"}</dd>
+      <dt>login</dt><dd>{a.sub || <span className="dim">logins off: no sub</span>}</dd>
+      <dt>first seen</dt><dd>{a.first_seen ? `${new Date(a.first_seen).toLocaleTimeString()} · ${ago(a.first_seen)} ago` : "—"}</dd>
+      <dt>last seen</dt><dd>{a.last_seen ? `${new Date(a.last_seen).toLocaleTimeString()} · ${ago(a.last_seen)} ago` : "—"}</dd>
+      <dt>requests</dt><dd>{a.requests ?? 0}</dd>
+      <dt>in flight</dt><dd className={a.in_flight ? "acc" : ""}>{a.in_flight ?? 0}</dd>
+      <dt>refused</dt><dd className={a.refusals ? "warnc" : ""}>{a.refusals ?? 0}</dd>
+      <dt>cancelled</dt><dd className={a.cancels ? "warnc" : ""}>{a.cancels ?? 0}</dd>
+      <dt>faults</dt><dd className={a.faults ? "badc" : ""}>{a.faults ?? 0}</dd>
+      <dt>tools</dt>
+      <dd>{tools.length ? tools.map(([t, n]) => <div key={t}>{t.replace(/^pgrdf_/, "")} <span className="dim">× {n}</span></div>) : <span className="dim">no tool calls yet</span>}</dd>
+      <dt>id</dt><dd className="dim">{a.id}</dd>
+    </dl>
+  );
+}
+
 export function McpPanel({ mcp, onSwitch, switching, toast }) {
+  const [openAgent, setOpenAgent] = useState(null);
   if (!mcp) return <div className="dim">reading…</div>;
   if (mcp.error) return <div className="badc">{mcp.error}</div>;
   const d = mcp;
@@ -83,7 +111,8 @@ export function McpPanel({ mcp, onSwitch, switching, toast }) {
       </div>
       <div className="subh">agents · {d.agents?.length ?? 0}</div>
       {(d.agents || []).map((a) => (
-        <div key={a.id} className="row" title={`${a.user_agent || ""}\n${a.remote || ""}${a.sub ? `\nsub ${a.sub}` : ""}`}>
+        <div key={a.id} className={"row click" + (openAgent === a.id ? " sel" : "")} onClick={() => setOpenAgent((cur) => (cur === a.id ? null : a.id))}
+          title="click for everything the console knows about this agent">
           <div className="t">
             <span className={`led ${a.in_flight ? "acc" : a.active ? "ok" : "ring"}`}/>
             <span className="name">{a.name}{a.version ? <span className="dim"> {a.version}</span> : null}</span>
@@ -91,11 +120,12 @@ export function McpPanel({ mcp, onSwitch, switching, toast }) {
           </div>
           <small>
             {a.protocol_revision || "revision ?"} · {a.tool_calls_total} call{a.tool_calls_total === 1 ? "" : "s"}
-            {a.last_tool ? ` · last ${a.last_tool}` : ""}
+            {a.last_tool ? ` · last ${a.last_tool.replace(/^pgrdf_/, "")}` : ""}
             {a.refusals ? <span className="warnc"> · {a.refusals} refused</span> : null}
             {a.cancels ? <span className="warnc"> · {a.cancels} cancelled</span> : null}
             {a.sub ? ` · ${a.sub}` : ""}
           </small>
+          {openAgent === a.id && <AgentCard a={a}/>}
         </div>
       ))}
       {!d.agents?.length && <div className="dim">No agent has called /mcp since the console started.</div>}

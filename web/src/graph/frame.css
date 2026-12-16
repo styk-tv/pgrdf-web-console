@@ -136,6 +136,7 @@
 .kframe .led.acc { background: var(--accent); box-shadow: 0 0 6px var(--accent); animation: k-pulse 1.2s steps(3) infinite; }
 .kframe .led.ring { background: transparent; box-shadow: inset 0 0 0 1px var(--dim); }
 .kframe .tag { font-size: 8.5px; letter-spacing: 0.08em; padding: 0 4px; border: 1px solid var(--border-bright); color: var(--label); text-transform: uppercase; white-space: nowrap; }
+.kframe .agent-card { margin: 5px 0 2px; padding: 6px 6px 4px; background: var(--well); border-left: 2px solid rgba(var(--accent-rgb), 0.6); cursor: default; }
 .kframe .kv { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 1px 8px; margin: 0; }
 .kframe .kv dt { color: var(--label); } .kframe .kv dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .kframe .big { font-size: 26px; line-height: 1.1; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
