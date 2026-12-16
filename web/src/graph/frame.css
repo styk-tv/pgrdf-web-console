@@ -226,3 +226,6 @@
 .k-help kbd { font: inherit; color: var(--accent); }
 .k-help .led { top: 0; }
 .k-end .ico .q { font-size: 12px; line-height: 1; }
+/* A query that reads a whole large graph is marked, not hidden. */
+.kframe .chip.heavy, .kframe .btn.heavy { border-style: dashed; }
+.kframe .chip.heavy .n { color: var(--warn); }

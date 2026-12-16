@@ -7,6 +7,7 @@ import { catalogModel, lifecycle } from "./model.js";
 import { schemaModel, classModel, iriModel, drillQueries, drillable, crumb, INSTANCES, LINKS, trailFromSearch, trailToSearch } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { Help } from "./help.jsx";
+import { forSelection } from "../lib/queries.js";
 import { CallsPanel, DoorPanel, DrillCard, GraphsPanel, LogPanel, McpPanel, QueriesPanel, QueryPanel, ResultsPanel } from "./panels.jsx";
 import "./frame.css";
 
@@ -244,14 +245,14 @@ export default function GraphApp({ chrome, theme, openInText }) {
   }, [measure]);
 
   // ─── queries ───
-  const runQuery = useCallback(async (text = sparql, label = null) => {
+  const runQuery = useCallback(async (text = sparql, label = null, limit = 500) => {
     setSparql(text);
     setRunning(true);
     toggle("results", true);
     const form = LIB.queryForm(text);
     const t0 = performance.now();
     const [answer, explained] = await Promise.all([
-      API.call("query", { query: text, form, limit_rows: 500 }),
+      API.call("query", { query: text, form, limit_rows: limit }),
       API.call("explain", { query: text }),
     ]);
     const ms = answer?.call?.elapsed_ms ?? Math.round(performance.now() - t0);
@@ -268,7 +269,19 @@ export default function GraphApp({ chrome, theme, openInText }) {
     setRunning(false);
   }, [sparql, say, note, toggle]);
 
-  const quick = focusGraph ? LIB.quickQueries(focusGraph) : [];
+  // Ready-made queries for what is in focus: the graph, and below the catalog the class or
+  // term selected (or the level's own). Keys 1–9 run the first nine.
+  const focusRow = focusGraph ? (graphRow?.iri === focusGraph ? graphRow : graphs.find((g) => g.iri === focusGraph)) : null;
+  const focusClass = level ? (selectedNode?.role === "class" ? selectedNode.iri : level.kind === "class" ? level.cls : null) : null;
+  const focusTerm = level ? (selectedNode?.role === "iri" ? selectedNode.iri : level.kind === "iri" ? level.iri : null) : null;
+  const quick = useMemo(
+    () => forSelection({ graphIri: focusGraph, nodeIri: focusTerm, classIri: focusClass, triples: focusRow?.asserted }),
+    [focusGraph, focusTerm, focusClass, focusRow?.asserted],
+  );
+  const runQuick = useCallback((q) => {
+    if (q.warning) say(`${q.label}: ${q.warning}`);
+    void runQuery(q.sparql, q.label, q.limit || 500);
+  }, [runQuery, say]);
 
   // Going one level closer: a graph → its schema; a class → its instances; a term → its links.
   // A predicate has no level of its own: it runs a query for some of its uses.
@@ -340,11 +353,11 @@ export default function GraphApp({ chrome, theme, openInText }) {
       else if (e.key === "l" || e.key === "L") setBare((b) => !b);
       else if (e.key === "0") setFitSignal((n) => n + 1);
       else if (e.key === "/") { e.preventDefault(); toggle("graphs", true); setTimeout(() => filterRef.current?.focus(), 0); }
-      else if (/^[1-9]$/.test(e.key) && quick[Number(e.key) - 1]) void runQuery(quick[Number(e.key) - 1].sparql, quick[Number(e.key) - 1].label);
+      else if (/^[1-9]$/.test(e.key) && quick[Number(e.key) - 1]) runQuick(quick[Number(e.key) - 1]);
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [quick, runQuery, toggle, selectedNode, drillInto, trail.length, goTo, help, closeHelp]);
+  }, [quick, runQuick, toggle, selectedNode, drillInto, trail.length, goTo, help, closeHelp]);
 
   const switchMcp = useCallback(async (on) => {
     setSwitching(true);
@@ -358,7 +371,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const queryPanel = QueryPanel({ tab: queryTab, setTab: setQueryTab, sparql, setSparql, onRun: (t) => void runQuery(t), running, sql });
   const bodies = {
     graphs: { num: graphs.length || null, body: <GraphsPanel graphs={graphs} selectedIri={focusGraph} onPick={pickIri} filterRef={filterRef}/> },
-    queries: { num: quick.length ? quick.length : null, body: <QueriesPanel selectedIri={focusGraph} onRun={(t, l) => void runQuery(t, l)} running={running}/> },
+    queries: { num: quick.length ? quick.length : null, body: <QueriesPanel graphIri={focusGraph} classIri={focusClass} termIri={focusTerm} items={quick} onRun={runQuick} running={running}/> },
     mcp: { num: mcp && !mcp.error ? (mcp.exposed ? `${mcp.agents?.length ?? 0} seen` : "off") : null, bad: mcp && !mcp.exposed, body: <McpPanel mcp={mcp} onSwitch={switchMcp} switching={switching} toast={say}/> },
     door: { num: door?.engine ? `pgRDF ${door.engine.version}` : null, body: <DoorPanel door={door} totals={totals}/> },
     log: { num: log.length ? (log.some((x) => x.kind === "bad") ? `${log.filter((x) => x.kind === "bad").length} bad` : log.length) : null, bad: log.some((x) => x.kind === "bad"),
@@ -387,7 +400,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const card = selectedNode && cardAt && (() => {
     const n = selectedNode;
     if (level) return <DrillCard n={n} level={level} graph={graphRow} onDrill={() => drillInto(n)} quick={quick} running={running}
-      onRun={(q) => void runQuery(q.sparql, q.label)} openInText={openInText} toast={say}/>;
+      onRun={runQuick} openInText={openInText} toast={say}/>;
     if (n.kind === "graph") {
       const g = n.graph;
       return (
@@ -402,8 +415,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
             <dt>counts</dt><dd>{g.verified ? "verified" : <span className="warnc">unverified</span>}</dd>
           </dl>
           <div className="acts">
-            {quick.map((q, i) => (
-              <button key={q.key} className="btn" disabled={running} title={`${q.description} (${i + 1})`} onClick={() => void runQuery(q.sparql, q.label)}>{q.label}</button>
+            {quick.slice(0, 4).map((q, i) => (
+              <button key={q.key} className={"btn" + (q.warning ? " heavy" : "")} disabled={running} title={`${q.description}${q.warning ? `\n⚠ ${q.warning}` : ""} (${i + 1})`} onClick={() => runQuick(q)}>{q.label}</button>
             ))}
             <button className="btn primary" onClick={() => drillInto(n)} title="its classes and predicates on the stage (Enter)">explore ⟶</button>
             <button className="btn" onClick={() => openInText(g.iri)} title="open this graph in the text workbench">open in text</button>
@@ -449,8 +462,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
           {mcp && !mcp.error && <span className={mcp.exposed ? "acc" : "bad"}>mcp <b>{mcp.exposed ? `${mcp.totals?.active_5m ?? 0} active` : "off"}</b></span>}
         </span>
         <span className="k-chips">
-          {quick.map((q, i) => (
-            <button key={q.key} className="chip" disabled={running} title={q.description} onClick={() => void runQuery(q.sparql, q.label)}>
+          {quick.slice(0, 9).map((q, i) => (
+            <button key={q.key} className={"chip" + (q.warning ? " heavy" : "")} disabled={running} title={`${q.description}${q.warning ? `\n⚠ ${q.warning}` : ""}`} onClick={() => runQuick(q)}>
               <span className="n">{i + 1}</span>{q.label}
             </button>
           ))}

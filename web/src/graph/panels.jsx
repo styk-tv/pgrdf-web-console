@@ -42,19 +42,34 @@ export function GraphsPanel({ graphs, selectedIri, onPick, filterRef }) {
   );
 }
 
-export function QueriesPanel({ selectedIri, onRun, running }) {
-  const qs = selectedIri ? LIB.quickQueries(selectedIri) : [];
-  if (!selectedIri) return <div className="dim">Select a graph on the stage or in the list: its ready-made queries appear here and in the top bar (keys 1–{4}).</div>;
+// The ready-made queries for what is in focus, grouped by what they ask about. The first nine
+// are on keys 1–9 and in the top bar. A query that reads a whole large graph says so.
+const SCOPE = { node: "about the term", class: "about the class", graph: "about the graph" };
+export function QueriesPanel({ graphIri, classIri, termIri, items, onRun, running }) {
+  if (!graphIri) return <div className="dim">Select a graph on the stage or in the list: its ready-made queries appear here and in the top bar (keys 1–9).</div>;
+  const groups = ["node", "class", "graph"].map((scope) => [scope, items.filter((q) => q.scope === scope)]).filter(([, qs]) => qs.length);
+  const about = { node: termIri, class: classIri, graph: graphIri };
   return (
     <>
-      <div className="subh">for {LIB.shortenMiddle(selectedIri, 34)}</div>
-      {qs.map((q, i) => (
-        <div key={q.key} className="row">
-          <div className="t"><span className="lab numf">{i + 1}</span><span className="name">{q.label}</span>
-            <button className="btn" disabled={running} onClick={() => onRun(q.sparql, q.label)}><Icon name="play" size={9}/>run</button>
-          </div>
-          <small>{q.description}</small>
-        </div>
+      {groups.map(([scope, qs]) => (
+        <React.Fragment key={scope}>
+          <div className="subh" title={about[scope]}>{SCOPE[scope]} · {LIB.shortenMiddle(about[scope] || "", 26)}</div>
+          {qs.map((q) => {
+            const i = items.indexOf(q);
+            return (
+              <div key={q.key} className="row">
+                <div className="t">
+                  <span className="lab numf">{i < 9 ? i + 1 : "·"}</span>
+                  <span className="name">{q.label}</span>
+                  <button className={"btn" + (q.warning ? " heavy" : "")} disabled={running} onClick={() => onRun(q)} title={q.warning ? `⚠ ${q.warning}` : "run"}>
+                    <Icon name="play" size={9}/>run
+                  </button>
+                </div>
+                <small>{q.description}{q.warning ? <span className="warnc"> · {q.warning}</span> : null}</small>
+              </div>
+            );
+          })}
+        </React.Fragment>
       ))}
     </>
   );
@@ -248,8 +263,8 @@ export function DrillCard({ n, level, graph, onDrill, quick, running, onRun, ope
       <div className="acts">
         {closer && <button className="btn primary" onClick={onDrill} title="Enter">{n.role === "class" ? "instances ⟶" : "links ⟶"}</button>}
         {(n.role === "pred" || n.role === "more") && <button className="btn primary" disabled={running} onClick={onDrill} title="all of them, in the results (Enter)">{n.role === "more" ? "all of them ⟶" : "uses ⟶"}</button>}
-        {n.role === "graph" && quick.map((q, i) => (
-          <button key={q.key} className="btn" disabled={running} title={`${q.description} (${i + 1})`} onClick={() => onRun(q)}>{q.label}</button>
+        {n.role === "graph" && quick.slice(0, 4).map((q, i) => (
+          <button key={q.key} className={"btn" + (q.warning ? " heavy" : "")} disabled={running} title={`${q.description}${q.warning ? `\n⚠ ${q.warning}` : ""} (${i + 1})`} onClick={() => onRun(q)}>{q.label}</button>
         ))}
         {n.role === "graph" && <button className="btn" onClick={() => openInText(level.graph)}>open in text</button>}
         {name && <button className="btn" onClick={() => copy(name, toast)}><Icon name="copy" size={9}/>copy</button>}
