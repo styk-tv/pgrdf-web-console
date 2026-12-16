@@ -42,8 +42,10 @@ export function Stage({ model, selected, onSelect, room, fitSignal, onReady }) {
       x0 = Math.min(x0, n.x - n.w / 2); x1 = Math.max(x1, n.x + n.w / 2);
       y0 = Math.min(y0, n.y - n.h / 2); y1 = Math.max(y1, n.y + n.h / 2);
     }
-    const r = roomRef.current;
-    const k = Math.max(0.12, Math.min((r.x1 - r.x0) / (x1 - x0 + 40), (r.y1 - r.y0) / (y1 - y0 + 40), 1.6));
+    const gap = roomRef.current;
+    const kOf = (r) => Math.max(0.12, Math.min((r.x1 - r.x0) / (x1 - x0 + 40), (r.y1 - r.y0) / (y1 - y0 + 40), 1.25));
+    const r = kOf(gap) < 0.45 && gap.wx0 != null ? { ...gap, x0: gap.wx0, x1: gap.wx1 } : gap;
+    const k = kOf(r);
     const target = { k, x: r.x0 + (r.x1 - r.x0) / 2 - ((x0 + x1) / 2) * k, y: r.y0 + (r.y1 - r.y0) / 2 - ((y0 + y1) / 2) * k };
     if (!animate) { Object.assign(view.current, target); apply(); return; }
     const from = { ...view.current };
@@ -249,12 +251,12 @@ export function Stage({ model, selected, onSelect, room, fitSignal, onReady }) {
               <rect className="box" width={n.w} height={n.h} rx={3}/>
               <circle className="led" cx={11} cy={n.h / 2 - (n.kind === "graph" ? 4 : 5)} r={3}/>
               <text className="label" x={20} y={n.h / 2 - (n.kind === "graph" ? 1 : 2)}>{n.short}</text>
-              <text className="sub" x={20} y={n.h / 2 + 10}>{n.sub}</text>
+              <text className="sub" x={20} y={n.h / 2 + 10}>{n.subShort ?? n.sub}</text>
               <text className="val" x={n.w - 7} y={n.h / 2 - (n.kind === "graph" ? 1 : 2)}>{n.val}</text>
               {n.size != null && (
                 <>
-                  <rect className="meter" x={20} y={n.h - 6} width={n.w - 28} height={2}/>
-                  <rect className="meter-fill" x={20} y={n.h - 6} width={Math.max(1, (n.w - 28) * n.size)} height={2}/>
+                  <rect className="meter" x={1} y={n.h - 3} width={n.w - 2} height={2}/>
+                  <rect className="meter-fill" x={1} y={n.h - 3} width={Math.max(1, (n.w - 2) * n.size)} height={2}/>
                 </>
               )}
             </g>

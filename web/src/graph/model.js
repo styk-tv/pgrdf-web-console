@@ -1,5 +1,5 @@
 // What the stage draws, built from answers the server already has: no query per drawing.
-import { compactCount } from "../lib/lib.js";
+import { compactCount, shortenMiddle } from "../lib/lib.js";
 
 /** The namespace a graph's name sits in: up to its last `#`, `/` or `:` (scheme kept). */
 export function namespaceOf(iri) {
@@ -41,6 +41,18 @@ export function prefixesOf(iri) {
  * and each graph under the deepest namespace it belongs to.
  */
 export const OPEN_UP_TO = 12;
+
+// A box is as wide as its (shortened) label and value, within limits.
+export function sizeNodes(nodes) {
+  for (const n of nodes) {
+    const label = n.label.length > 30 ? `${n.label.slice(0, 12)}…${n.label.slice(-16)}` : n.label;
+    n.short = label;
+    n.w = Math.max(n.kind === "graph" ? 104 : 120, Math.min(250, 26 + textWidth(label, n.kind === "door" ? 12 : 11) + textWidth(n.val, 10) + 12));
+    const room = Math.floor((n.w - 28) / (9 * 0.61));
+    n.subShort = n.sub && n.sub.length > room ? shortenMiddle(n.sub, room) : n.sub;
+  }
+  return nodes;
+}
 
 export function catalogModel(graphs, door, opened = new Set(), closed = new Set(), keepOpen = null) {
   const nodes = [];
@@ -98,10 +110,6 @@ export function catalogModel(graphs, door, opened = new Set(), closed = new Set(
   for (const n of nodes) {
     if (n.kind === "graph") n.size = Math.log10(Math.max(1, n.graph.asserted || 0)) / most;
   }
-  for (const n of nodes) {
-    const label = n.label.length > 30 ? `${n.label.slice(0, 12)}…${n.label.slice(-16)}` : n.label;
-    n.short = label;
-    n.w = Math.max(n.kind === "graph" ? 104 : 120, Math.min(250, 26 + textWidth(label, n.kind === "door" ? 12 : 11) + textWidth(n.val, 10) + 12));
-  }
+  sizeNodes(nodes);
   return { key: `catalog:${graphs.length}:${nodes.length}:${nodes.map((n) => n.id).join("|").length}`, nodes, edges };
 }

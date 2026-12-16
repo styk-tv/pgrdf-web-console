@@ -4,8 +4,9 @@ import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
 import { typing } from "../shell/keys.js";
 import { catalogModel, lifecycle } from "./model.js";
+import { schemaModel, classModel, iriModel, drillQueries, drillable, crumb, INSTANCES, LINKS } from "./drill.js";
 import { Stage } from "./stage.jsx";
-import { CallsPanel, DoorPanel, GraphsPanel, McpPanel, QueriesPanel, QueryPanel, ResultsPanel } from "./panels.jsx";
+import { CallsPanel, DoorPanel, DrillCard, GraphsPanel, McpPanel, QueriesPanel, QueryPanel, ResultsPanel } from "./panels.jsx";
 import "./frame.css";
 
 // Graph mode: the stage fills the window; panels sit on its edges and fold to their rail
@@ -69,6 +70,9 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const [cardAt, setCardAt] = useState(null);
   const [opened, setOpened] = useState(() => new Set());
   const [closed, setClosed] = useState(() => new Set());
+  // The trail below the catalog: [] is the catalog; then a graph, a class, a term, …
+  const [trail, setTrail] = useState([]);
+  const [drill, setDrill] = useState({ for: "" });
   const deckRef = useRef(null);
   const filterRef = useRef(null);
   const toastTimer = useRef(null);
@@ -120,14 +124,74 @@ export default function GraphApp({ chrome, theme, openInText }) {
     return () => { stop(); clearInterval(tick); clearTimeout(mcpTimer); };
   }, [loadDoor, loadGraphs, loadMcp, loadCalls]);
 
+  // ─── the level on the stage: the catalog, or one graph seen closer ───
+  const level = trail.length ? trail[trail.length - 1] : null;
+  const levelKey = level ? JSON.stringify(level) : "";
+  useEffect(() => {
+    if (!level) return undefined;
+    if (!drillable(level)) { setDrill({ for: levelKey, error: "this name cannot be written in a SPARQL query" }); return undefined; }
+    const ac = new AbortController();
+    const why = (o) => (o ? LIB.outcomeLine(o) : "the request was dropped");
+    const rows = (o) => (o?.outcome === "result" ? o.data.rows || [] : null);
+    setDrill({ for: levelKey, loading: true });
+    (async () => {
+      let next;
+      if (level.kind === "schema") {
+        const [c, p] = await Promise.all([
+          API.shape(level.graph, "classes", { signal: ac.signal }),
+          API.shape(level.graph, "predicates", { signal: ac.signal }),
+        ]);
+        const bad = [c, p].find((o) => o?.outcome !== "result");
+        next = { classes: rows(c), predicates: rows(p), error: bad ? why(bad) : null };
+      } else if (level.kind === "class") {
+        const o = await API.call("query", { query: drillQueries.instances(level.graph, level.cls), limit_rows: INSTANCES }, ac.signal);
+        next = { rows: rows(o), error: o?.outcome === "result" ? null : why(o) };
+      } else {
+        const [out, inn] = await Promise.all([
+          API.call("query", { query: drillQueries.out(level.graph, level.iri), limit_rows: LINKS }, ac.signal),
+          API.call("query", { query: drillQueries.in(level.graph, level.iri), limit_rows: LINKS }, ac.signal),
+        ]);
+        const bad = [out, inn].find((o) => o?.outcome !== "result");
+        next = { out: rows(out), in: rows(inn), error: bad ? why(bad) : null };
+      }
+      if (!ac.signal.aborted) setDrill({ for: levelKey, ...next });
+    })();
+    return () => ac.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [levelKey]);
+  useEffect(() => { if (drill.error) say(drill.error, "bad"); }, [drill.error, say]);
+  // A new level is fitted to the window as it settles.
+  useEffect(() => { setFitSignal((n) => n + 1); }, [levelKey]);
+
   const keepOpen = selected?.startsWith("g:") ? selected.slice(2) : null;
-  const model = useMemo(
-    () => catalogModel(graphs, door && !door.error ? door : null, opened, closed, keepOpen),
-    [graphs, door, opened, closed, keepOpen],
-  );
+  const graphRow = level ? graphs.find((g) => g.iri === level.graph) : null;
+  const model = useMemo(() => {
+    if (!level) return catalogModel(graphs, door && !door.error ? door : null, opened, closed, keepOpen);
+    const d = drill.for === levelKey ? drill : { loading: true };
+    const note = d.loading ? "reading…" : d.error ? "could not be read" : "";
+    if (level.kind === "schema") return schemaModel(graphRow || { iri: level.graph }, d.classes, d.predicates, note);
+    if (level.kind === "class") return classModel(level.graph, level.cls, level.count, d.rows, note);
+    return iriModel(level.graph, level.iri, d.out, d.in, note);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [graphs, door, opened, closed, keepOpen, levelKey, drill, graphRow]);
   const nodeById = useMemo(() => new Map(model.nodes.map((n) => [n.id, n])), [model]);
   const selectedNode = selected ? nodeById.get(selected) : null;
-  const selectedIri = selectedNode?.kind === "graph" ? selectedNode.iri : null;
+  const selectedIri = !level && selectedNode?.kind === "graph" ? selectedNode.iri : null;
+  // The graph everything else is about: the one explored, or the one selected.
+  const focusGraph = level?.graph ?? selectedIri;
+
+  const goTo = useCallback((depth) => {
+    setTrail((t) => {
+      if (depth === 0 && t.length) setSelected(`g:${t[0].graph}`);
+      else setSelected(null);
+      return t.slice(0, depth);
+    });
+  }, []);
+  const push = useCallback((next) => {
+    setSelected(null);
+    // The same step twice in a row is one step.
+    setTrail((t) => (t.length && JSON.stringify(t[t.length - 1]) === JSON.stringify(next) ? t : [...t, next].slice(-12)));
+  }, []);
 
   // ─── panels and the room they leave the stage ───
   const toggle = useCallback((id, force) => {
@@ -149,12 +213,13 @@ export default function GraphApp({ chrome, theme, openInText }) {
     root?.style.setProperty("--deck-l", `${l}px`);
     root?.style.setProperty("--deck-r", `${r}px`);
     root?.style.setProperty("--deck-h", `${deckH ? deckH + 14 : 8}px`);
-    // The glass panels can sit over the edge of the graph: the stage never fits into less
-    // than 60% of the window, centred on the gap the panels leave.
-    let x0 = l + 8, x1 = innerWidth - r - 8;
+    // The stage fits into the gap the panels leave. When that would make a big graph too
+    // small to read, it may use `wide` instead: 60% of the window, under the glass panels.
+    const x0 = l + 8, x1 = innerWidth - r - 8;
+    let wx0 = x0, wx1 = x1;
     const least = innerWidth * 0.6;
-    if (x1 - x0 < least) { const c = (x0 + x1) / 2; x0 = Math.max(8, c - least / 2); x1 = Math.min(innerWidth - 8, c + least / 2); }
-    setRoom({ x0, x1, y0: 52, y1: innerHeight - (deckH ? deckH + 22 : 14) });
+    if (x1 - x0 < least) { const c = (x0 + x1) / 2; wx0 = Math.max(8, c - least / 2); wx1 = Math.min(innerWidth - 8, c + least / 2); }
+    setRoom({ x0, x1, wx0, wx1, y0: 52, y1: innerHeight - (deckH ? deckH + 22 : 14) });
   }, [bare, leftOpen, rightOpen, deckOpen]);
   useLayoutEffect(() => { measure(); }, [measure, result, queryTab]);
   useEffect(() => {
@@ -188,7 +253,22 @@ export default function GraphApp({ chrome, theme, openInText }) {
     setRunning(false);
   }, [sparql, say, toggle]);
 
-  const quick = selectedIri ? LIB.quickQueries(selectedIri) : [];
+  const quick = focusGraph ? LIB.quickQueries(focusGraph) : [];
+
+  // Going one level closer: a graph → its schema; a class → its instances; a term → its links.
+  // A predicate has no level of its own: it runs a query for some of its uses.
+  const drillInto = useCallback((n) => {
+    if (!n) return;
+    if (!level) {
+      if (n.kind === "graph" && n.iri) push({ kind: "schema", graph: n.iri });
+      return;
+    }
+    if (n.role === "class") push({ kind: "class", graph: level.graph, cls: n.iri, count: n.n });
+    else if (n.role === "iri" && n.iri && n.id !== "c") push({ kind: "iri", graph: level.graph, iri: n.iri });
+    else if (n.role === "pred" && n.iri && level.kind === "iri") void runQuery(drillQueries.along(level.graph, level.iri, n.iri, n.id.startsWith("h:in:") ? "in" : "out"), n.label);
+    else if (n.role === "pred" && n.iri) void runQuery(drillQueries.uses(level.graph, n.iri), `uses of ${n.label}`);
+    else if (n.role === "more") void runQuery(drillQueries.along(level.graph, level.iri, n.iri, n.dir), `${n.dir === "in" ? "links in" : "links out"}: ${n.iri}`);
+  }, [level, push, runQuery]);
 
   // ─── selection ───
   // Clicking a namespace opens or closes it as well as selecting it.
@@ -202,11 +282,16 @@ export default function GraphApp({ chrome, theme, openInText }) {
     if (node.open) { setOpened((s) => flip(s, false)); setClosed((s) => flip(s, true)); }
     else { setClosed((s) => flip(s, false)); setOpened((s) => flip(s, true)); }
   }, [model]);
+  // A name picked in a list or a result: a graph is selected (or explored, below the
+  // catalog); any other IRI is explored inside the graph on the stage, or copied.
   const pickIri = useCallback((iri) => {
-    const id = `g:${iri}`;
-    if (graphs.some((g) => g.iri === iri)) { setSelected(id); return; }
+    if (graphs.some((g) => g.iri === iri)) {
+      if (level) { setSelected(null); setTrail([{ kind: "schema", graph: iri }]); } else setSelected(`g:${iri}`);
+      return;
+    }
+    if (level && drillable({ graph: level.graph, iri })) { push({ kind: "iri", graph: level.graph, iri }); return; }
     navigator.clipboard?.writeText(iri).then(() => say(`copied ${LIB.shortenMiddle(iri, 60)}`, "ok"), () => {});
-  }, [graphs, say]);
+  }, [graphs, level, push, say]);
 
   // The card sits beside the selected box, inside the room.
   useEffect(() => {
@@ -233,6 +318,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "Escape") { setSelected(null); return; }
       if (typing(e)) return;
+      if (e.key === "Enter" && selectedNode) { e.preventDefault(); drillInto(selectedNode); return; }
+      if (e.key === "Backspace" && trail.length) { e.preventDefault(); goTo(trail.length - 1); return; }
       if (e.key === "f" || e.key === "F") { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); }
       else if (e.key === "l" || e.key === "L") setBare((b) => !b);
       else if (e.key === "0") setFitSignal((n) => n + 1);
@@ -241,7 +328,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [quick, runQuery, toggle]);
+  }, [quick, runQuery, toggle, selectedNode, drillInto, trail.length, goTo]);
 
   const switchMcp = useCallback(async (on) => {
     setSwitching(true);
@@ -254,8 +341,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
   // ─── panels' bodies ───
   const queryPanel = QueryPanel({ tab: queryTab, setTab: setQueryTab, sparql, setSparql, onRun: (t) => void runQuery(t), running, sql });
   const bodies = {
-    graphs: { num: graphs.length || null, body: <GraphsPanel graphs={graphs} selectedIri={selectedIri} onPick={pickIri} filterRef={filterRef}/> },
-    queries: { num: quick.length ? quick.length : null, body: <QueriesPanel selectedIri={selectedIri} onRun={(t, l) => void runQuery(t, l)} running={running}/> },
+    graphs: { num: graphs.length || null, body: <GraphsPanel graphs={graphs} selectedIri={focusGraph} onPick={pickIri} filterRef={filterRef}/> },
+    queries: { num: quick.length ? quick.length : null, body: <QueriesPanel selectedIri={focusGraph} onRun={(t, l) => void runQuery(t, l)} running={running}/> },
     mcp: { num: mcp && !mcp.error ? (mcp.exposed ? `${mcp.agents?.length ?? 0} seen` : "off") : null, bad: mcp && !mcp.exposed, body: <McpPanel mcp={mcp} onSwitch={switchMcp} switching={switching} toast={say}/> },
     door: { num: door?.engine ? `pgRDF ${door.engine.version}` : null, body: <DoorPanel door={door} totals={totals}/> },
     calls: { num: calls.filter((c) => c.state === "running").length ? `${calls.filter((c) => c.state === "running").length} running` : calls.length || null, body: <CallsPanel calls={calls}/> },
@@ -281,6 +368,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
   // ─── the card ───
   const card = selectedNode && cardAt && (() => {
     const n = selectedNode;
+    if (level) return <DrillCard n={n} level={level} graph={graphRow} onDrill={() => drillInto(n)} quick={quick} running={running}
+      onRun={(q) => void runQuery(q.sparql, q.label)} openInText={openInText} toast={say}/>;
     if (n.kind === "graph") {
       const g = n.graph;
       return (
@@ -298,7 +387,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
             {quick.map((q, i) => (
               <button key={q.key} className="btn" disabled={running} title={`${q.description} (${i + 1})`} onClick={() => void runQuery(q.sparql, q.label)}>{q.label}</button>
             ))}
-            <button className="btn primary" onClick={() => openInText(g.iri)} title="open this graph in the text workbench">open in text</button>
+            <button className="btn primary" onClick={() => drillInto(n)} title="its classes and predicates on the stage (Enter)">explore ⟶</button>
+            <button className="btn" onClick={() => openInText(g.iri)} title="open this graph in the text workbench">open in text</button>
           </div>
         </>
       );
@@ -366,6 +456,18 @@ export default function GraphApp({ chrome, theme, openInText }) {
       <div className="k-dock right">{PANELS.filter((p) => p.edge === "right").map(panel)}</div>
       <div className="k-deck" ref={deckRef}>{PANELS.filter((p) => p.edge === "deck").map(panel)}</div>
 
+      {trail.length > 0 && (
+        <nav className="k-trail" aria-label="where you are">
+          <button onClick={() => goTo(0)} title="back to every graph">catalog</button>
+          {trail.map((l, i) => (
+            <React.Fragment key={i}>
+              <span className="sep">›</span>
+              <button className={i === trail.length - 1 ? "on" : ""} onClick={() => goTo(i + 1)} title={l.iri || l.cls || l.graph}>{crumb(l)}</button>
+            </React.Fragment>
+          ))}
+          <span className="hint">{drill.for === levelKey && drill.loading ? "reading…" : "↵ closer · ⌫ back"}</span>
+        </nav>
+      )}
       {card && <div className="k-card" style={{ left: cardAt.x, top: cardAt.y }}>{card}</div>}
       {toast && <div className={"k-toast " + toast.kind}>{toast.text}</div>}
     </div>

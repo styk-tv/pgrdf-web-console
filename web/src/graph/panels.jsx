@@ -222,3 +222,36 @@ export function ResultsPanel({ result, onPickIri }) {
     </table>
   );
 }
+
+// The card for a box below the catalog. What it offers depends on what the box is.
+const ROLE = { graph: "graph", class: "class", pred: "predicate", iri: "term", lit: "literal", hub: "group", more: "more links" };
+export function DrillCard({ n, level, graph, onDrill, quick, running, onRun, openInText, toast }) {
+  const name = n.iri || n.value;
+  const closer = level && ((n.role === "class") || (n.role === "iri" && n.id !== "c"));
+  return (
+    <>
+      <h4><span>{ROLE[n.role] || n.kind}</span><span className="num">{n.val || ""}</span></h4>
+      {name ? <div className="iri">{name}</div> : <div className="iri">{n.label}</div>}
+      <dl className="kv">
+        {n.role === "graph" && graph && <>
+          <dt>asserted</dt><dd>{LIB.fullCount(graph.asserted)}</dd>
+          <dt>state</dt><dd>{lifecycle(graph)}</dd>
+        </>}
+        {n.n != null && <><dt>{n.role === "class" ? "instances" : "triples"}</dt><dd>{LIB.fullCount(n.n)}</dd></>}
+        {n.count != null && n.role !== "graph" && <><dt>{n.role === "pred" ? "links" : "boxes"}</dt><dd>{n.count}</dd></>}
+        {n.sub && ["class", "pred", "iri"].includes(n.role) && !n.id.startsWith("h:") && <><dt>namespace</dt><dd>{n.sub}</dd></>}
+        {n.role === "more" && <><dt>{n.dir === "in" ? "links in" : "links out"}</dt><dd>{n.label.replace(/^\+ /, "")} not drawn</dd></>}
+        <dt>in graph</dt><dd>{level.graph}</dd>
+      </dl>
+      <div className="acts">
+        {closer && <button className="btn primary" onClick={onDrill} title="Enter">{n.role === "class" ? "instances ⟶" : "links ⟶"}</button>}
+        {(n.role === "pred" || n.role === "more") && <button className="btn primary" disabled={running} onClick={onDrill} title="all of them, in the results (Enter)">{n.role === "more" ? "all of them ⟶" : "uses ⟶"}</button>}
+        {n.role === "graph" && quick.map((q, i) => (
+          <button key={q.key} className="btn" disabled={running} title={`${q.description} (${i + 1})`} onClick={() => onRun(q)}>{q.label}</button>
+        ))}
+        {n.role === "graph" && <button className="btn" onClick={() => openInText(level.graph)}>open in text</button>}
+        {name && <button className="btn" onClick={() => copy(name, toast)}><Icon name="copy" size={9}/>copy</button>}
+      </div>
+    </>
+  );
+}

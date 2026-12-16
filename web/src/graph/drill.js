@@ -1,0 +1,176 @@
+// The levels below the catalog. Each level is one graph seen closer:
+//   schema — the graph, its classes and its predicates (from the shape cache);
+//   class  — one class and some of its instances;
+//   iri    — one term and its links, out and in, inside that graph.
+// Every query names its graph: without GRAPH, pgRDF reads the union of all graphs.
+import { abbreviate, compactCount, sparqlSafe } from "../lib/lib.js";
+import { namespaceOf, localName, sizeNodes } from "./model.js";
+
+export const INSTANCES = 40;
+// A predicate shows this many terms; the rest are one "+ N more" box.
+export const PER_HUB = 12;
+export const LINKS = 100;
+
+// The rows do not say IRI or literal. A term is taken as an IRI when it has a scheme, no
+// spaces and nothing SPARQL cannot write between < and >.
+export const isIri = (t) => typeof t === "string" && /^[a-z][a-z0-9+.-]*:\S+$/i.test(t) && sparqlSafe(t);
+
+// A well-known namespace is written as its prefix (rdf:type) and needs no sub-line.
+const nsOf = (iri) => (abbreviate(iri) !== iri ? "" : namespaceOf(iri) || "");
+const short = (iri) => {
+  const known = abbreviate(iri);
+  if (known !== iri) return known;
+  const ns = namespaceOf(iri);
+  return ns && ns !== iri ? localName(iri, ns) : iri;
+};
+
+export const drillQueries = {
+  instances: (graph, cls, limit = INSTANCES) => `SELECT ?s WHERE { GRAPH <${graph}> { ?s a <${cls}> } } LIMIT ${limit}`,
+  out: (graph, iri, limit = LINKS) => `SELECT ?p ?o WHERE { GRAPH <${graph}> { <${iri}> ?p ?o } } LIMIT ${limit}`,
+  in: (graph, iri, limit = LINKS) => `SELECT ?s ?p WHERE { GRAPH <${graph}> { ?s ?p <${iri}> } } LIMIT ${limit}`,
+  uses: (graph, pred, limit = 50) => `SELECT ?s ?o WHERE { GRAPH <${graph}> { ?s <${pred}> ?o } } LIMIT ${limit}`,
+  // Every link of one predicate from (out) or to (in) one term.
+  along: (graph, iri, pred, dir, limit = 500) => (dir === "in"
+    ? `SELECT ?s WHERE { GRAPH <${graph}> { ?s <${pred}> <${iri}> } } LIMIT ${limit}`
+    : `SELECT ?o WHERE { GRAPH <${graph}> { <${iri}> <${pred}> ?o } } LIMIT ${limit}`),
+};
+
+// Whether a level can be asked for at all: every name in it must be writable in SPARQL.
+export function drillable(level) {
+  return [level.graph, level.cls, level.iri].filter(Boolean).every(sparqlSafe);
+}
+
+// A label for each step of the trail.
+export function crumb(level) {
+  if (level.kind === "schema") return short(level.graph);
+  if (level.kind === "class") return short(level.cls);
+  return short(level.iri);
+}
+
+const size = (nodes, rows) => {
+  const most = Math.log10(Math.max(10, ...rows));
+  for (const n of nodes) if (n.n != null) n.size = Math.log10(Math.max(1, n.n)) / most;
+};
+
+// The graph in the middle, two hubs, and a box per class and per predicate.
+export function schemaModel(graph, classes, predicates, note = "") {
+  const g = graph || {};
+  const center = {
+    id: "c", kind: "door", role: "graph", iri: g.iri, label: short(g.iri || "graph"),
+    sub: note || `${compactCount(g.asserted || 0)} asserted`, val: "", w: 0, h: 38, graph: g,
+  };
+  const nodes = [center];
+  const edges = [];
+  const part = (key, label, rows, role) => {
+    if (!rows) return;
+    const hub = { id: `h:${key}`, kind: "ns", role: "hub", label, sub: `${rows.length} ${key}`, val: "", w: 0, h: 34, count: rows.length, open: true, state: "open" };
+    nodes.push(hub);
+    edges.push({ id: `c>${hub.id}`, from: "c", to: hub.id });
+    const leaves = rows.map(([iri, n]) => ({
+      id: `${role}:${iri}`, kind: "graph", role, iri, label: short(iri), sub: nsOf(iri), val: compactCount(n), n,
+      w: 0, h: 30, state: role,
+    }));
+    size(leaves, rows.map((r) => r[1]));
+    for (const leaf of leaves) {
+      nodes.push(leaf);
+      edges.push({ id: `${hub.id}>${leaf.id}`, from: hub.id, to: leaf.id });
+    }
+  };
+  part("classes", "classes", classes, "class");
+  part("predicates", "predicates", predicates, "pred");
+  sizeNodes(nodes);
+  return { key: `schema:${g.iri}:${classes?.length ?? "-"}:${predicates?.length ?? "-"}`, nodes, edges };
+}
+
+// One class and the instances read for it.
+export function classModel(graph, cls, count, rows, note = "") {
+  const shown = rows || [];
+  const center = {
+    id: "c", kind: "door", role: "class", iri: cls, label: short(cls),
+    sub: note,
+    val: count != null ? compactCount(count) : "", w: 0, h: 38,
+  };
+  const nodes = [center];
+  const edges = [];
+  for (const row of shown) {
+    const s = row.s;
+    if (typeof s !== "string") continue;
+    const id = `t:${s}`;
+    if (nodes.some((n) => n.id === id)) continue;
+    nodes.push({ id, kind: "graph", role: isIri(s) ? "iri" : "lit", iri: isIri(s) ? s : undefined, label: short(s), sub: nsOf(s), val: "", w: 0, h: 30, state: "iri" });
+    edges.push({ id: `${id}>c`, from: id, to: "c" });
+  }
+  const drawn = nodes.length - 1;
+  if (!note) center.sub = count != null ? `${drawn} of ${compactCount(count)} shown` : `${drawn} shown`;
+  sizeNodes(nodes);
+  return { key: `class:${graph}:${cls}:${shown.length}`, nodes, edges };
+}
+
+// A term and its links inside the graph: out through one hub per predicate, and in
+// through one hub per predicate. A term met twice is drawn once.
+export function iriModel(graph, iri, outRows, inRows, note = "") {
+  const center = { id: "c", kind: "door", role: "iri", iri, label: short(iri), sub: note || nsOf(iri), val: "", w: 0, h: 38 };
+  const nodes = [center];
+  const edges = [];
+  const seen = new Map([["c", center]]);
+  const edge = (from, to) => {
+    const id = `${from}>${to}`;
+    if (!edges.some((e) => e.id === id)) edges.push({ id, from, to });
+  };
+  const drawn = new Map();
+  const hidden = new Map();
+  const hub = (dir, p, count) => {
+    const id = `h:${dir}:${p}`;
+    if (!seen.has(id)) {
+      const n = { id, kind: "ns", role: "pred", iri: p, label: `${dir === "in" ? "← " : ""}${short(p)}`, sub: dir === "in" ? "links in" : "links out", val: "", w: 0, h: 34, count: 0, open: true, state: "open" };
+      seen.set(id, n);
+      nodes.push(n);
+      dir === "in" ? edge(id, "c") : edge("c", id);
+    }
+    const h = seen.get(id);
+    h.count += count;
+    h.val = String(h.count);
+    return id;
+  };
+  let literals = 0;
+  const leaf = (term) => {
+    if (term === iri) return "c";
+    const asIri = isIri(term);
+    const id = asIri ? `t:${term}` : `l:${literals++}`;
+    if (!seen.has(id)) {
+      const text = String(term);
+      const n = asIri
+        ? { id, kind: "graph", role: "iri", iri: term, label: short(term), sub: nsOf(term), val: "", w: 0, h: 30, state: "iri" }
+        : { id, kind: "graph", role: "lit", value: text, label: JSON.stringify(text.length > 40 ? `${text.slice(0, 38)}…` : text), sub: "literal", val: "", w: 0, h: 30, state: "lit" };
+      seen.set(id, n);
+      nodes.push(n);
+    }
+    return id;
+  };
+  // Past PER_HUB terms a hub only counts: its "+ N more" box stands for the rest.
+  const room = (h, term) => {
+    if (term === iri || seen.has(`t:${term}`)) return true;
+    const n = drawn.get(h) || 0;
+    if (n < PER_HUB) { drawn.set(h, n + 1); return true; }
+    hidden.set(h, (hidden.get(h) || 0) + 1);
+    return false;
+  };
+  for (const r of outRows || []) {
+    if (typeof r.p !== "string" || r.o == null) continue;
+    const h = hub("out", r.p, 1);
+    if (room(h, r.o)) edge(h, leaf(r.o));
+  }
+  for (const r of inRows || []) {
+    if (typeof r.p !== "string" || typeof r.s !== "string") continue;
+    const h = hub("in", r.p, 1);
+    if (room(h, r.s)) edge(leaf(r.s), h);
+  }
+  for (const [h, n] of hidden) {
+    const owner = seen.get(h);
+    const id = `m:${h}`;
+    nodes.push({ id, kind: "graph", role: "more", iri: owner.iri, dir: h.startsWith("h:in:") ? "in" : "out", label: `+ ${n} more`, sub: "click for all of them", val: "", w: 0, h: 30, state: "lit" });
+    h.startsWith("h:in:") ? edge(id, h) : edge(h, id);
+  }
+  sizeNodes(nodes);
+  return { key: `iri:${graph}:${iri}:${outRows?.length ?? "-"}:${inRows?.length ?? "-"}`, nodes, edges };
+}
