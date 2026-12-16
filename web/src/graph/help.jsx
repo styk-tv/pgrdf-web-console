@@ -1,0 +1,58 @@
+import React from "react";
+
+// The help card (?): what each mode is for, every key, and what each light means. It opens
+// by itself once, on the first visit.
+const KEYS = [
+  ["G · X", "graph mode · text mode"],
+  ["T", "dark or light"],
+  ["F", "full screen"],
+  ["L", "hide every control"],
+  ["0", "fit the stage to the window"],
+  ["/", "filter the graphs"],
+  ["1 – 9", "run a quick query for the graph in focus"],
+  ["↵", "go closer: graph → classes → instances → links"],
+  ["⌫", "go back one level"],
+  ["Esc", "clear the selection, close this card"],
+  ["?", "this card"],
+];
+const MOUSE = [
+  ["click", "select a box; on a namespace, open or close it"],
+  ["drag a box", "pin it where you drop it"],
+  ["double-click", "unpin it"],
+  ["drag the stage", "move around"],
+  ["wheel", "zoom at the pointer"],
+];
+const LIGHTS = [
+  ["cool", "ingested: loaded, not yet materialized"],
+  ["teal", "materialized: inferences computed (or a predicate)"],
+  ["ok", "validated: its shapes have judged it"],
+  ["warn", "locked: no more changes"],
+  ["acc", "a closed namespace, or an agent's call in flight"],
+  ["ask", "a class"],
+  ["ring", "empty, idle, or a literal"],
+];
+
+export function Help({ onClose }) {
+  return (
+    <div className="k-help-veil" onClick={onClose}>
+      <div className="k-help" role="dialog" aria-label="help" onClick={(e) => e.stopPropagation()}>
+        <h4><span>pgRDF console</span><button className="ico" title="close (Esc)" onClick={onClose}>×</button></h4>
+        <div className="cols">
+          <section>
+            <div className="subh">two modes</div>
+            <p><b>graph</b> — the database as a map. Every graph is a box, grouped by namespace. Select one and press ↵ to see its classes and predicates; go closer to instances and to one term's links.</p>
+            <p><b>text</b> — the workbench: write SPARQL, read the SQL it becomes, browse a graph's triples, materialize, validate. Both modes see the same database.</p>
+            <div className="subh">mouse</div>
+            <dl className="kv">{MOUSE.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{v}</dd></React.Fragment>)}</dl>
+          </section>
+          <section>
+            <div className="subh">keys</div>
+            <dl className="kv">{KEYS.map(([k, v]) => <React.Fragment key={k}><dt><kbd>{k}</kbd></dt><dd>{v}</dd></React.Fragment>)}</dl>
+            <div className="subh">lights</div>
+            <dl className="kv">{LIGHTS.map(([k, v]) => <React.Fragment key={k}><dt><span className={`led ${k}`}/></dt><dd>{v}</dd></React.Fragment>)}</dl>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

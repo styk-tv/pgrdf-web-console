@@ -6,6 +6,7 @@ import { typing } from "../shell/keys.js";
 import { catalogModel, lifecycle } from "./model.js";
 import { schemaModel, classModel, iriModel, drillQueries, drillable, crumb, INSTANCES, LINKS, trailFromSearch, trailToSearch } from "./drill.js";
 import { Stage } from "./stage.jsx";
+import { Help } from "./help.jsx";
 import { CallsPanel, DoorPanel, DrillCard, GraphsPanel, McpPanel, QueriesPanel, QueryPanel, ResultsPanel } from "./panels.jsx";
 import "./frame.css";
 
@@ -58,6 +59,9 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const [calls, setCalls] = useState([]);
   const [open, setOpen] = useState(readOpen);
   const [bare, setBare] = useState(false);
+  // The help card opens by itself once, on the first visit.
+  const [help, setHelp] = useState(() => { try { return !localStorage.getItem("pgrdf.help.seen"); } catch { return false; } });
+  const closeHelp = useCallback(() => { setHelp(false); try { localStorage.setItem("pgrdf.help.seen", "1"); } catch { /* private mode */ } }, []);
   const [selected, setSelected] = useState(null);
   const [toast, setToast] = useState(null);
   const [sparql, setSparql] = useState("SELECT ?g ?s ?p ?o WHERE { GRAPH ?g { ?s ?p ?o } } LIMIT 25");
@@ -321,8 +325,9 @@ export default function GraphApp({ chrome, theme, openInText }) {
   useEffect(() => {
     const onKey = (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === "Escape") { setSelected(null); return; }
+      if (e.key === "Escape") { if (help) closeHelp(); else setSelected(null); return; }
       if (typing(e)) return;
+      if (e.key === "?" || (e.key === "/" && e.shiftKey)) { help ? closeHelp() : setHelp(true); return; }
       if (e.key === "Enter" && selectedNode) { e.preventDefault(); drillInto(selectedNode); return; }
       if (e.key === "Backspace" && trail.length) { e.preventDefault(); goTo(trail.length - 1); return; }
       if (e.key === "f" || e.key === "F") { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); }
@@ -333,7 +338,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [quick, runQuery, toggle, selectedNode, drillInto, trail.length, goTo]);
+  }, [quick, runQuery, toggle, selectedNode, drillInto, trail.length, goTo, help, closeHelp]);
 
   const switchMcp = useCallback(async (on) => {
     setSwitching(true);
@@ -446,6 +451,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
           <button className="ico" title="Fit to the window (0)" onClick={() => setFitSignal((n) => n + 1)}><Icon name="fit"/></button>
           <button className="ico" title="Full screen (F)" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())}><Icon name="full"/></button>
           <button className={"ico" + (bare ? " on" : "")} title="Hide every control (L)" onClick={() => setBare((b) => !b)}><Icon name="eye"/></button>
+          <button className={"ico" + (help ? " on" : "")} title="Keys, lights and modes (?)" onClick={() => (help ? closeHelp() : setHelp(true))}><span className="q">?</span></button>
           {chrome}
         </span>
       </header>
@@ -475,6 +481,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
       )}
       {card && <div className="k-card" style={{ left: cardAt.x, top: cardAt.y }}>{card}</div>}
       {toast && <div className={"k-toast " + toast.kind}>{toast.text}</div>}
+      {help && <Help onClose={closeHelp}/>}
     </div>
   );
 }

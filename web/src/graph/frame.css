@@ -136,6 +136,7 @@
 .kframe .led.ok { background: var(--ok); } .kframe .led.cool { background: var(--cool); } .kframe .led.teal { background: var(--teal); } .kframe .led.warn { background: var(--warn); } .kframe .led.bad { background: var(--hot); }
 .kframe .led.acc { background: var(--accent); box-shadow: 0 0 6px var(--accent); animation: k-pulse 1.2s steps(3) infinite; }
 .kframe .led.ring { background: transparent; box-shadow: inset 0 0 0 1px var(--dim); }
+.kframe .led.ask { background: var(--ask); }
 .kframe .tag { font-size: 8.5px; letter-spacing: 0.08em; padding: 0 4px; border: 1px solid var(--border-bright); color: var(--label); text-transform: uppercase; white-space: nowrap; }
 .kframe .agent-card { margin: 5px 0 2px; padding: 6px 6px 4px; background: var(--well); border-left: 2px solid rgba(var(--accent-rgb), 0.6); cursor: default; }
 .kframe .kv { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 1px 8px; margin: 0; }
@@ -210,3 +211,18 @@
 .kframe .node.s-iri circle.led { fill: var(--cool); }
 .kframe .node.s-lit circle.led { fill: var(--dim); }
 .kframe .node.s-lit .label { fill: var(--label); font-style: italic; }
+
+/* The help card. */
+.k-help-veil { position: absolute; inset: 0; z-index: 30; background: rgba(0, 0, 0, 0.35); display: grid; place-items: center; }
+:root[data-theme="light"] .k-help-veil { background: rgba(35, 33, 27, 0.18); }
+.k-help { width: min(760px, calc(100vw - 40px)); max-height: calc(100vh - 80px); overflow: auto; background: var(--panel); border: 1px solid var(--border-bright);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); padding: 10px 14px 14px; animation: k-in 0.18s steps(3); }
+.k-help h4 { display: flex; align-items: center; justify-content: space-between; margin: 0 0 6px; font-size: 9px; font-weight: 500; letter-spacing: 0.2em; text-transform: uppercase; color: var(--label); }
+.k-help .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+@media (max-width: 760px) { .k-help .cols { grid-template-columns: 1fr; } }
+.k-help p { margin: 4px 0 8px; line-height: 1.5; color: var(--label); }
+.k-help p b { color: var(--fg); font-weight: 500; }
+.k-help .kv { grid-template-columns: 92px minmax(0, 1fr); }
+.k-help kbd { font: inherit; color: var(--accent); }
+.k-help .led { top: 0; }
+.k-end .ico .q { font-size: 12px; line-height: 1; }
