@@ -156,47 +156,36 @@ function Results({ cols, rows }) {
 }
 
 // ── JSON-LD pretty raw ─────────────────────────────────────────────────
+// The rows as a SPARQL JSON results document. Built from elements, never from an HTML
+// string: every key and value goes through JSON.stringify, so a literal with quotes, a
+// newline or markup in it reads as JSON text. An unbound variable is left out of its row,
+// as the SPARQL JSON format does.
 function JsonLd({ cols, rows }) {
-  // Build a tiny SPARQL JSON results doc.
-  const json = {
-    head: { vars: cols.map(c => c.v) },
-    results: {
-      bindings: rows.map(row => {
-        const o = {};
-        row.forEach((v, i) => {
-          const c = cols[i];
-          o[c.v] = c.type === "iri"
-            ? { type: "uri", value: v }
-            : { type: "literal", value: v };
-        });
-        return o;
-      }),
-    },
-  };
-  // Custom pretty-printer with class spans
-  const indent = (n) => "  ".repeat(n);
-  const out = [];
-  out.push("{\n");
-  out.push(`${indent(1)}<span class="k">"head"</span>: {\n`);
-  out.push(`${indent(2)}<span class="k">"vars"</span>: [`);
-  out.push(json.head.vars.map(v => `<span class="s">"${v}"</span>`).join(", "));
-  out.push("]\n");
-  out.push(`${indent(1)}},\n`);
-  out.push(`${indent(1)}<span class="k">"results"</span>: {\n`);
-  out.push(`${indent(2)}<span class="k">"bindings"</span>: [\n`);
-  json.results.bindings.forEach((b, i) => {
-    out.push(`${indent(3)}{`);
-    const entries = Object.entries(b);
-    entries.forEach(([k, v], j) => {
-      out.push(` <span class="k">"${k}"</span>: { <span class="k">"type"</span>: <span class="s">"${v.type}"</span>, <span class="k">"value"</span>: <span class="s">"${v.value}"</span> }`);
-      if (j < entries.length - 1) out.push(",");
-    });
-    out.push(` }${i < json.results.bindings.length - 1 ? "," : ""}\n`);
-  });
-  out.push(`${indent(2)}]\n`);
-  out.push(`${indent(1)}}\n`);
-  out.push("}\n");
-  return <div className="raw" dangerouslySetInnerHTML={{ __html: out.join("") }}/>;
+  const K = ({ t }) => <span className="k">{JSON.stringify(String(t))}</span>;
+  const S = ({ t }) => <span className="s">{JSON.stringify(String(t))}</span>;
+  return (
+    <div className="raw">
+      {"{\n  "}<K t="head"/>{": {\n    "}<K t="vars"/>{": ["}
+      {cols.map((c, i) => <React.Fragment key={i}>{i ? ", " : ""}<S t={c.v}/></React.Fragment>)}
+      {"]\n  },\n  "}<K t="results"/>{": {\n    "}<K t="bindings"/>{": [\n"}
+      {rows.map((row, i) => {
+        const bound = row.map((v, j) => [cols[j], v]).filter(([c, v]) => c && v != null);
+        return (
+          <React.Fragment key={i}>
+            {"      {"}
+            {bound.map(([c, v], j) => (
+              <React.Fragment key={j}>
+                {" "}<K t={c.v}/>{": { "}<K t="type"/>{": "}<S t={c.type === "iri" ? "uri" : "literal"}/>
+                {", "}<K t="value"/>{": "}<S t={v}/>{" }"}{j < bound.length - 1 ? "," : ""}
+              </React.Fragment>
+            ))}
+            {` }${i < rows.length - 1 ? "," : ""}\n`}
+          </React.Fragment>
+        );
+      })}
+      {"    ]\n  }\n}\n"}
+    </div>
+  );
 }
 
 function EmptyState({ text }) {
