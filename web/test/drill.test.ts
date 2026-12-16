@@ -102,3 +102,25 @@ test('a predicate with many links shows PER_HUB of them and one box for the rest
   assert.equal(m.nodes.find((n: { id: string }) => n.id === 'h:in:urn:x#of').val, '40');
   assert.match(drillQueries.along(G, me, 'urn:x#of', 'in'), new RegExp(`GRAPH <${G}> \\{ \\?s <urn:x#of> <${me}> \\}`));
 });
+
+test('the trail goes into the address and comes back out the same', async () => {
+  // @ts-expect-error — the UI is plain JavaScript with no type declarations
+  const { trailToSearch, trailFromSearch } = await import('../src/graph/drill.js');
+  const trail = [
+    { kind: 'schema', graph: G },
+    { kind: 'class', graph: G, cls: 'urn:ds41f#RouteFamily' },
+    { kind: 'iri', graph: G, iri: 'urn:ds41f/Y.k16.j0' },
+  ];
+  const search = trailToSearch('?graph=keep', trail);
+  assert.match(search, /^\?graph=keep&at=g%3A/);
+  assert.deepEqual(trailFromSearch(search), trail);
+  assert.equal(trailToSearch('?at=g%3Aurn%3Ax', []), '');
+});
+
+test('a trail from the address stops at a name SPARQL cannot write, and needs a graph first', async () => {
+  // @ts-expect-error — the UI is plain JavaScript with no type declarations
+  const { trailFromSearch } = await import('../src/graph/drill.js');
+  assert.deepEqual(trailFromSearch('?at=t%3Aurn%3Ax'), []);
+  const t = trailFromSearch(`?at=${encodeURIComponent(`g:${G}`)}&at=${encodeURIComponent('t:urn:x> } DROP')}&at=${encodeURIComponent('t:urn:y')}`);
+  assert.deepEqual(t, [{ kind: 'schema', graph: G }]);
+});

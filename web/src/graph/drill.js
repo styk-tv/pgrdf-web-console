@@ -174,3 +174,30 @@ export function iriModel(graph, iri, outRows, inRows, note = "") {
   sizeNodes(nodes);
   return { key: `iri:${graph}:${iri}:${outRows?.length ?? "-"}:${inRows?.length ?? "-"}`, nodes, edges };
 }
+
+// The trail lives in the address as repeated `at` entries — g:<graph>, c:<class>, t:<term> —
+// so a reload or a shared link lands on the same level.
+export function trailToSearch(search, trail) {
+  const params = new URLSearchParams(search);
+  params.delete("at");
+  for (const l of trail) params.append("at", l.kind === "schema" ? `g:${l.graph}` : l.kind === "class" ? `c:${l.cls}` : `t:${l.iri}`);
+  const s = params.toString();
+  return s ? `?${s}` : "";
+}
+
+export function trailFromSearch(search) {
+  const out = [];
+  let graph = null;
+  for (const at of new URLSearchParams(search).getAll("at")) {
+    const cut = at.indexOf(":");
+    if (cut < 1) continue;
+    const kind = at.slice(0, cut);
+    const name = at.slice(cut + 1);
+    if (kind === "g") { graph = name; out.push({ kind: "schema", graph }); }
+    else if (graph && kind === "c") out.push({ kind: "class", graph, cls: name });
+    else if (graph && kind === "t") out.push({ kind: "iri", graph, iri: name });
+  }
+  // A name that cannot be written in SPARQL ends the trail there.
+  const ok = out.findIndex((l) => !drillable(l));
+  return ok < 0 ? out.slice(-12) : out.slice(0, ok).slice(-12);
+}

@@ -4,7 +4,7 @@ import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
 import { typing } from "../shell/keys.js";
 import { catalogModel, lifecycle } from "./model.js";
-import { schemaModel, classModel, iriModel, drillQueries, drillable, crumb, INSTANCES, LINKS } from "./drill.js";
+import { schemaModel, classModel, iriModel, drillQueries, drillable, crumb, INSTANCES, LINKS, trailFromSearch, trailToSearch } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { CallsPanel, DoorPanel, DrillCard, GraphsPanel, McpPanel, QueriesPanel, QueryPanel, ResultsPanel } from "./panels.jsx";
 import "./frame.css";
@@ -71,7 +71,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const [opened, setOpened] = useState(() => new Set());
   const [closed, setClosed] = useState(() => new Set());
   // The trail below the catalog: [] is the catalog; then a graph, a class, a term, …
-  const [trail, setTrail] = useState([]);
+  const [trail, setTrail] = useState(() => trailFromSearch(location.search));
   const [drill, setDrill] = useState({ for: "" });
   const deckRef = useRef(null);
   const filterRef = useRef(null);
@@ -160,6 +160,11 @@ export default function GraphApp({ chrome, theme, openInText }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [levelKey]);
   useEffect(() => { if (drill.error) say(drill.error, "bad"); }, [drill.error, say]);
+  // The address follows the trail (replaced, not pushed: Backspace is the way back).
+  useEffect(() => {
+    const search = trailToSearch(location.search, trail);
+    if (search !== location.search) history.replaceState(history.state, "", `${location.pathname}${search}${location.hash}`);
+  }, [trail]);
   // A new level is fitted to the window as it settles.
   useEffect(() => { setFitSignal((n) => n + 1); }, [levelKey]);
 
