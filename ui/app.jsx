@@ -44,6 +44,10 @@ function App() {
   );
   const [viewportWidth, setViewportWidth] = useStateA(window.innerWidth);
   const [bottomTab, setBottomTab] = useStateA("sparql");
+  // A narrow window starts with the side panels hidden and the bottom panel folded; anything
+  // the user opens or closes by hand stays the way they left it.
+  const [chosenPanels, setChosenPanels] = useStateA({});
+  const [bottomOpened, setBottomOpened] = useStateA(false);
   const [focusIri, setFocusIri] = useStateA(null);
   const [references, setReferences] = useStateA(null);
   const [referenceLoading, setReferenceLoading] = useStateA(false);
@@ -233,6 +237,7 @@ function App() {
     setRunning(true);
     setActivityMessage(null);
     setBottomTab(preferredTab);
+    setBottomOpened(true);
 
     const startedAt = performance.now();
     const form = LIB.queryForm(nextQuery);
@@ -276,23 +281,11 @@ function App() {
     }
   };
 
-  const deriveResponsivePanels = (panels, width) => {
-    if (width <= 960) {
-      return {
-        ...panels,
-        left: false,
-        right: false,
-      };
-    }
-
-    if (width <= 1180) {
-      return {
-        ...panels,
-        right: false,
-      };
-    }
-
-    return panels;
+  const deriveResponsivePanels = (panels, width, chosen) => {
+    const hide = width <= 960 ? ["left", "right"] : width <= 1180 ? ["right"] : [];
+    const out = { ...panels };
+    for (const key of hide) if (!chosen[key]) out[key] = false;
+    return out;
   };
 
   const handleShellModeChange = (nextMode) => {
@@ -315,20 +308,31 @@ function App() {
     });
   };
 
+  // Toggles what the user sees, which on a narrow window may differ from what is stored.
   const toggleShellPanel = (panelKey) => {
+    const next = panelKey === "bottom"
+      ? !(responsivePanels.bottom && !bottomCollapsed)
+      : !responsivePanels[panelKey];
+    setChosenPanels((current) => ({ ...current, [panelKey]: true }));
+    if (panelKey === "bottom") setBottomOpened(next);
     setShellLayout((current) => ({
       ...current,
       panels: {
         ...current.panels,
-        [panelKey]: !(current.panels?.[panelKey] ?? true),
+        [panelKey]: next,
       },
     }));
+  };
+
+  const openBottomTab = (nextTab) => {
+    setBottomTab(nextTab);
+    setBottomOpened(true);
   };
 
   const handleUseQuickQuery = (query) => {
     setSparql(query.sparql);
     setSurfaceMode("sparql");
-    setBottomTab("sparql");
+    openBottomTab("sparql");
   };
 
   const handleRunQuickQuery = async (query) => {
@@ -530,8 +534,8 @@ function App() {
   };
 
   const shellPanels = shellLayout.panels || WORKBENCH_STATE.DEFAULT_SHELL_LAYOUT.panels;
-  const responsivePanels = deriveResponsivePanels(shellPanels, viewportWidth);
-  const bottomCollapsed = responsivePanels.bottom && viewportWidth <= 1180 && shellMode !== "compose";
+  const responsivePanels = deriveResponsivePanels(shellPanels, viewportWidth, chosenPanels);
+  const bottomCollapsed = responsivePanels.bottom && viewportWidth <= 1180 && shellMode !== "compose" && !bottomOpened;
   const bottomHeight = shellLayout.sizes?.bottom ?? WORKBENCH_STATE.DEFAULT_SHELL_LAYOUT.sizes.bottom;
   const progressionActions = window.buildProgressionActions({
     graph: selectedGraph,
@@ -557,7 +561,7 @@ function App() {
       />
       <WorkbenchShell
         shellMode={shellMode}
-        panels={shellPanels}
+        panels={{ ...responsivePanels, bottom: responsivePanels.bottom && !bottomCollapsed }}
         surfaceMode={surfaceMode}
         onSelectMode={handleShellModeChange}
         onSetSurfaceMode={handleSurfaceModeChange}
@@ -643,7 +647,7 @@ function App() {
             result={result}
             running={running}
             tab={bottomTab}
-            setTab={setBottomTab}
+            setTab={openBottomTab}
             height={bottomHeight}
             collapsed={bottomCollapsed}
             onCopyText={(value) => void copyToClipboard(value)}
