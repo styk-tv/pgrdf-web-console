@@ -107,11 +107,20 @@ export default function GraphApp({ chrome, theme, openInText }) {
   }, []);
 
   // ─── what the server knows ───
+  // Losing the server or the database raises a banner that retries with backoff; the stage
+  // keeps what it has. Getting it back says so.
+  const [lost, setLost] = useState(null);
   const loadGraphs = useCallback(async () => {
     const o = await API.graphs();
     if (!o) return;
-    if (o.outcome !== "result") { setLive(false); say(LIB.outcomeLine(o), "bad"); return; }
+    if (o.outcome !== "result") {
+      setLive(false);
+      const why = LIB.outcomeLine(o);
+      setLost((l) => (l ? { ...l, why } : { why, tries: 0, since: Date.now() }));
+      return;
+    }
     setLive(true);
+    setLost(null);
     setGraphs(o.data.graphs);
     setTotals(o.data.totals);
   }, [say]);
@@ -134,6 +143,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
     void loadDoor(); void loadGraphs(); void loadMcp(); void loadCalls();
     let mcpTimer = null;
     const stop = API.subscribe({
+      open: () => void loadGraphs(),
+      error: () => void loadGraphs(),
       inventory: () => void loadGraphs(),
       call: (d) => {
         const c = d.call;
@@ -146,6 +157,23 @@ export default function GraphApp({ chrome, theme, openInText }) {
     const tick = setInterval(() => void loadMcp(), 15000);
     return () => { stop(); clearInterval(tick); clearTimeout(mcpTimer); };
   }, [loadDoor, loadGraphs, loadMcp, loadCalls]);
+
+  const wasLost = useRef(false);
+  useEffect(() => {
+    if (lost) { if (!wasLost.current) note(`lost: ${lost.why}`, "bad"); wasLost.current = true; return undefined; }
+    if (wasLost.current) { say("connected again", "ok"); void loadDoor(); void loadMcp(); }
+    wasLost.current = false;
+    return undefined;
+  }, [lost, note, say, loadDoor, loadMcp]);
+  const lostTries = lost?.tries ?? -1;
+  useEffect(() => {
+    if (lostTries < 0) return undefined;
+    const t = setTimeout(() => {
+      setLost((l) => l && { ...l, tries: l.tries + 1 });
+      void loadGraphs();
+    }, Math.min(30000, 2000 * 2 ** lostTries));
+    return () => clearTimeout(t);
+  }, [lostTries, loadGraphs]);
 
   // ─── the level on the stage: the catalog, or one graph seen closer ───
   const level = trail.length ? trail[trail.length - 1] : null;
@@ -517,6 +545,14 @@ export default function GraphApp({ chrome, theme, openInText }) {
     <div className={"kframe" + (bare ? " bare" : "")} data-theme-name={theme}>
       <Stage model={model} selected={selected} onSelect={select} room={room} fitSignal={fitSignal} marks={marks}/>
       <div className="k-veil"/>
+      {lost && (
+        <div className="k-banner" role="alert">
+          <span className="led bad"/>
+          <span><b>lost</b> · {lost.why}</span>
+          <span className="dim">retry {lost.tries + 1} in {Math.round(Math.min(30000, 2000 * 2 ** lost.tries) / 1000)} s · the stage keeps what it has</span>
+          <button className="btn" onClick={() => void loadGraphs()}>retry now</button>
+        </div>
+      )}
       {!graphs.length && <div className="k-empty">{live === false ? "the database could not be read" : "reading the catalog…"}</div>}
 
       <header className="k-top">

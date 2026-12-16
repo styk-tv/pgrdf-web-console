@@ -40,15 +40,22 @@ export const mcpExposure = (on) => request('/api/mcp/exposure', { method: 'POST'
  * Listens to the server's event stream. `handlers` maps an event name (`inventory`, `call`,
  * `mcp`) to a function given the event's data. Answers a function that stops listening.
  */
+/**
+ * Server events to `handlers` by name. Two optional ones are not events: `open()` when the
+ * stream (re)connects and `error()` when it drops, so a page can tell a lost server at once.
+ */
 export function subscribe(handlers) {
+  const { open, error, ...events } = handlers;
   const deliver = (event, data) => {
-    const fn = handlers[event];
+    const fn = events[event];
     if (!fn || data == null) return;
     try { fn(JSON.parse(data)); } catch { /* a malformed frame is skipped */ }
   };
   if (!auth.loginsOn()) {
     const source = new EventSource('/api/events');
-    for (const name of Object.keys(handlers)) source.addEventListener(name, (e) => deliver(name, e.data));
+    for (const name of Object.keys(events)) source.addEventListener(name, (e) => deliver(name, e.data));
+    if (open) source.addEventListener('open', () => open());
+    if (error) source.addEventListener('error', () => error());
     return () => source.close();
   }
   // EventSource cannot send a header, so with logins on the stream is read with fetch.
@@ -56,6 +63,8 @@ export function subscribe(handlers) {
   (async () => {
     try {
       const res = await fetch('/api/events', { signal: ac.signal, headers: { accept: 'text/event-stream', ...auth.header() } });
+      if (!res.ok || !res.body) throw new Error(`events answered ${res.status}`);
+      open?.();
       const reader = res.body.getReader();
       const dec = new TextDecoder();
       let buf = '';
@@ -70,7 +79,8 @@ export function subscribe(handlers) {
           deliver(/^event: ?(.*)$/m.exec(frame)?.[1], /^data: ?(.*)$/m.exec(frame)?.[1]);
         }
       }
-    } catch { /* closed, or the page left */ }
+      if (!ac.signal.aborted) error?.();
+    } catch { if (!ac.signal.aborted) error?.(); }
   })();
   return () => ac.abort();
 }
