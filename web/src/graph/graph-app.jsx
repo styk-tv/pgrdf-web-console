@@ -23,7 +23,16 @@ const PANELS = [
 const DEFAULT_OPEN = { graphs: true, queries: true, mcp: true, door: false, calls: true, query: false, results: false };
 const PANEL_W = 272;
 
-const readOpen = () => { try { return { ...DEFAULT_OPEN, ...JSON.parse(localStorage.getItem("pgrdf.graph.panels") || "{}") }; } catch { return { ...DEFAULT_OPEN }; } };
+// A narrow window starts with fewer panels open, so the stage keeps room; after that the
+// user's own choices are remembered.
+const readOpen = () => {
+  const narrow = innerWidth < 1200 ? { queries: false, calls: false, door: false, mcp: false }
+    : innerWidth < 1280 ? { queries: false, calls: false, door: false } : {};
+  try {
+    const stored = localStorage.getItem("pgrdf.graph.panels");
+    return stored ? { ...DEFAULT_OPEN, ...JSON.parse(stored) } : { ...DEFAULT_OPEN, ...narrow };
+  } catch { return { ...DEFAULT_OPEN, ...narrow }; }
+};
 
 function Panel({ def, num, numBad, onFold, tabs, children }) {
   return (
@@ -136,11 +145,16 @@ export default function GraphApp({ chrome, theme, openInText }) {
     const l = bare ? 24 : leftOpen ? 36 + PANEL_W + 12 : 40;
     const r = bare ? 24 : rightOpen ? 36 + PANEL_W + 12 : 40;
     const deckH = bare || !deckOpen ? 0 : (deckRef.current?.getBoundingClientRect().height || 0);
-    const root = document.querySelector(".k");
+    const root = document.querySelector(".kframe");
     root?.style.setProperty("--deck-l", `${l}px`);
     root?.style.setProperty("--deck-r", `${r}px`);
     root?.style.setProperty("--deck-h", `${deckH ? deckH + 14 : 8}px`);
-    setRoom({ x0: l + 8, x1: innerWidth - r - 8, y0: 52, y1: innerHeight - (deckH ? deckH + 22 : 14) });
+    // The glass panels can sit over the edge of the graph: the stage never fits into less
+    // than 60% of the window, centred on the gap the panels leave.
+    let x0 = l + 8, x1 = innerWidth - r - 8;
+    const least = innerWidth * 0.6;
+    if (x1 - x0 < least) { const c = (x0 + x1) / 2; x0 = Math.max(8, c - least / 2); x1 = Math.min(innerWidth - 8, c + least / 2); }
+    setRoom({ x0, x1, y0: 52, y1: innerHeight - (deckH ? deckH + 22 : 14) });
   }, [bare, leftOpen, rightOpen, deckOpen]);
   useLayoutEffect(() => { measure(); }, [measure, result, queryTab]);
   useEffect(() => {
@@ -308,7 +322,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
   })();
 
   return (
-    <div className={"k" + (bare ? " bare" : "")} data-theme-name={theme}>
+    <div className={"kframe" + (bare ? " bare" : "")} data-theme-name={theme}>
       <Stage model={model} selected={selected} onSelect={select} room={room} fitSignal={fitSignal}/>
       <div className="k-veil"/>
       {!graphs.length && <div className="k-empty">{live === false ? "the database could not be read" : "reading the catalog…"}</div>}

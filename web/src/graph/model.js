@@ -93,6 +93,11 @@ export function catalogModel(graphs, door, opened = new Set(), closed = new Set(
     });
     edges.push({ id: `${parent ? `ns:${parent}` : doorId}>${id}`, from: parent ? `ns:${parent}` : doorId, to: id });
   }
+  // A graph's bar: its size against the largest graph, on a log scale.
+  const most = Math.log10(Math.max(10, ...graphs.map((g) => g.asserted || 0)));
+  for (const n of nodes) {
+    if (n.kind === "graph") n.size = Math.log10(Math.max(1, n.graph.asserted || 0)) / most;
+  }
   for (const n of nodes) {
     const label = n.label.length > 30 ? `${n.label.slice(0, 12)}…${n.label.slice(-16)}` : n.label;
     n.short = label;

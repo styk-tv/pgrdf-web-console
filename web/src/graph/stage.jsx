@@ -18,9 +18,20 @@ export function Stage({ model, selected, onSelect, room, fitSignal, onReady }) {
   const roomRef = useRef(room);
   roomRef.current = room;
 
+  // Detail follows the zoom: far out only names, farther out only namespaces.
+  const lod = useRef("");
   const apply = () => {
     const v = view.current;
-    worldRef.current?.setAttribute("transform", `translate(${v.x.toFixed(1)},${v.y.toFixed(1)}) scale(${v.k.toFixed(4)})`);
+    const w = worldRef.current;
+    if (!w) return;
+    w.setAttribute("transform", `translate(${v.x.toFixed(1)},${v.y.toFixed(1)}) scale(${v.k.toFixed(4)})`);
+    w.style.setProperty("--k", v.k.toFixed(3));
+    const level = v.k < 0.32 ? "lod-far" : v.k < 0.6 ? "lod-mid" : "";
+    if (level !== lod.current) {
+      w.classList.remove("lod-far", "lod-mid");
+      if (level) w.classList.add(level);
+      lod.current = level;
+    }
   };
 
   const fit = (animate = false) => {
@@ -91,13 +102,13 @@ export function Stage({ model, selected, onSelect, room, fitSignal, onReady }) {
     // each other far apart, so every namespace reads as its own cluster.
     const s = forceSimulation(nodes)
       .force("link", forceLink(links).id((d) => d.id)
-        .distance((l) => (l.target.kind === "graph" ? 26 + (l.target.w + l.source.w) / 4 : 70 + l.target.count * 4))
-        .strength((l) => (l.target.kind === "graph" ? 1 : 0.5)))
-      .force("near", forceManyBody().strength((d) => (d.kind === "graph" ? -55 : 0)).distanceMax(220))
-      .force("far", forceManyBody().strength((d) => (d.kind === "graph" ? 0 : -260 - (d.count || 0) * 70)).distanceMax(2400))
-      .force("collide", forceCollide((d) => (d.kind === "graph" ? Math.max(d.w / 2, 26) + 4 : d.w / 2 + 10)).strength(0.9).iterations(2))
-      .force("x", forceX(0).strength(0.045))
-      .force("y", forceY(0).strength(0.07))
+        .distance((l) => (l.target.kind === "graph" ? 12 + (l.target.w + l.source.w) / 4 : 30 + Math.sqrt(l.target.open ? l.target.count : 1) * 22))
+        .strength((l) => (l.target.kind === "graph" ? 1 : 0.6)))
+      .force("near", forceManyBody().strength((d) => (d.kind === "graph" ? -30 : 0)).distanceMax(160))
+      .force("far", forceManyBody().strength((d) => (d.kind === "graph" ? 0 : -120 - Math.sqrt(d.open ? d.count : 1) * 60)).distanceMax(1100))
+      .force("collide", forceCollide((d) => (d.kind === "graph" ? Math.max(d.w * 0.42, 24) + 3 : d.w * 0.45 + 8)).strength(0.85).iterations(2))
+      .force("x", forceX(0).strength(0.06))
+      .force("y", forceY(0).strength(0.09))
       .alphaDecay(0.03)
       .alphaMin(0.004);
     let ticks = 0;
@@ -225,7 +236,8 @@ export function Stage({ model, selected, onSelect, room, fitSignal, onReady }) {
           ))}
         </g>
         <g className="k-nodes">
-          {model.nodes.map((n) => (
+          {/* Graphs first, hubs on top: a hub's name is never under a graph's box. */}
+          {[...model.nodes].sort((a, b) => (a.kind === "graph" ? 0 : 1) - (b.kind === "graph" ? 0 : 1)).map((n) => (
             <g
               key={n.id}
               data-id={n.id}
@@ -239,6 +251,12 @@ export function Stage({ model, selected, onSelect, room, fitSignal, onReady }) {
               <text className="label" x={20} y={n.h / 2 - (n.kind === "graph" ? 1 : 2)}>{n.short}</text>
               <text className="sub" x={20} y={n.h / 2 + 10}>{n.sub}</text>
               <text className="val" x={n.w - 7} y={n.h / 2 - (n.kind === "graph" ? 1 : 2)}>{n.val}</text>
+              {n.size != null && (
+                <>
+                  <rect className="meter" x={20} y={n.h - 6} width={n.w - 28} height={2}/>
+                  <rect className="meter-fill" x={20} y={n.h - 6} width={Math.max(1, (n.w - 28) * n.size)} height={2}/>
+                </>
+              )}
             </g>
           ))}
         </g>

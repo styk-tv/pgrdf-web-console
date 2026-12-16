@@ -1,7 +1,7 @@
 /* Graph mode: a stage that fills the window, panels on its edges that fold to an icon each,
-   a status bar on top and a deck on the bottom. Everything is scoped under .k so the text
+   a status bar on top and a deck on the bottom. Everything is scoped under .kframe so the text
    workbench's styles and these never meet. */
-.k {
+.kframe {
   --mono: ui-monospace, "SF Mono", Menlo, "JetBrains Mono", Consolas, monospace;
   --panel-w: 272px;
   --bg: #000; --fg: #f4f4f0; --dim: #6a6a64; --label: #9d9d95;
@@ -12,7 +12,7 @@
   position: fixed; inset: 0; overflow: hidden; background: var(--bg); color: var(--fg);
   font-family: var(--mono); font-size: 11px; -webkit-font-smoothing: antialiased;
 }
-:root[data-theme="light"] .k {
+:root[data-theme="light"] .kframe {
   --bg: #e6e2d6; --fg: #23211b; --dim: #8b8678; --label: #565144;
   --accent: #b0560a; --accent-rgb: 176, 86, 10; --on-accent: #fff;
   --cool: #0b68a5; --hot: #b5303a; --ok: #2a7a39; --warn: #9a6200; --ask: #7c3dbd; --teal: #137a6a;
@@ -21,41 +21,50 @@
 }
 :root[data-mode="graph"], :root[data-mode="graph"] body { background: #000; overflow: hidden; }
 :root[data-mode="graph"][data-theme="light"], :root[data-mode="graph"][data-theme="light"] body { background: #e6e2d6; }
-.k * { box-sizing: border-box; }
-.k button { font: inherit; }
-.k [hidden] { display: none !important; }
+.kframe * { box-sizing: border-box; }
+.kframe button { font: inherit; }
+.kframe [hidden] { display: none !important; }
 
 /* ─── the stage ─── */
 .k-stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; user-select: none; -webkit-user-select: none; cursor: grab; touch-action: none; }
 .k-stage:active { cursor: grabbing; }
 .k-veil { position: absolute; inset: 0; pointer-events: none; z-index: 5; background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.5) 100%); }
 :root[data-theme="light"] .k-veil { background: radial-gradient(ellipse at center, transparent 60%, rgba(0, 0, 0, 0.06) 100%); }
-.k .node { cursor: pointer; outline: none; }
-.k .node rect.box { fill: var(--box); stroke: rgba(var(--ink), 0.28); stroke-width: 1; transition: stroke 0.25s, opacity 0.25s; }
-.k .node .label { font-size: 11px; fill: var(--fg); }
-.k .node .sub { font-size: 9px; fill: var(--dim); letter-spacing: 0.04em; }
-.k .node .val { font-size: 10px; fill: var(--accent); text-anchor: end; font-variant-numeric: tabular-nums; }
-.k .node circle.led { fill: var(--dim); }
-.k .node.k-door rect.box { stroke: rgba(var(--accent-rgb), 0.8); stroke-width: 1.4; }
-.k .node.k-door .label { font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; }
-.k .node.k-door circle.led { fill: var(--accent); filter: drop-shadow(0 0 4px var(--accent)); animation: k-pulse 1.4s steps(3) infinite; }
-.k .node.k-ns rect.box { stroke: rgba(var(--ink), 0.45); stroke-dasharray: 0; }
-.k .node.k-ns circle.led { fill: var(--cool); }
-.k .node.k-ns .label { fill: var(--label); }
-.k .node.k-ns.s-closed rect.box { stroke: rgba(var(--ink), 0.55); stroke-width: 1.2; stroke-dasharray: 3 2; }
-.k .node.k-ns.s-closed circle.led { fill: var(--accent); }
-.k .node.k-ns.s-closed .label { fill: var(--fg); }
-.k .node.s-ingested circle.led { fill: var(--cool); }
-.k .node.s-materialized circle.led { fill: var(--teal); }
-.k .node.s-validated circle.led { fill: var(--ok); }
-.k .node.s-locked circle.led { fill: var(--warn); }
-.k .node.s-locked rect.box { stroke: rgba(245, 197, 66, 0.55); }
-.k .node.s-empty rect.box { stroke-dasharray: 2 3; opacity: 0.65; }
-.k .node.s-empty .label { fill: var(--label); }
-.k .node.pinned rect.box { stroke-dasharray: 6 2; }
-.k .node:hover rect.box { stroke: rgba(var(--ink), 0.7); }
-.k .node.sel rect.box { stroke: var(--accent); stroke-width: 2; }
-.k .node:focus-visible rect.box { stroke: var(--accent); }
+.kframe .node { cursor: pointer; outline: none; }
+.kframe .node rect.box { fill: var(--box); stroke: rgba(var(--ink), 0.28); stroke-width: 1; transition: stroke 0.25s, opacity 0.25s; }
+.kframe .node .label { font-size: 11px; fill: var(--fg); }
+.kframe .node .sub { font-size: 9px; fill: var(--dim); letter-spacing: 0.04em; }
+.kframe .node .val { font-size: 10px; fill: var(--accent); text-anchor: end; font-variant-numeric: tabular-nums; }
+.kframe .node circle.led { fill: var(--dim); }
+.kframe .node.k-door rect.box { stroke: rgba(var(--accent-rgb), 0.8); stroke-width: 1.4; }
+.kframe .node.k-door .label { font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; }
+.kframe .node.k-door circle.led { fill: var(--accent); filter: drop-shadow(0 0 4px var(--accent)); animation: k-pulse 1.4s steps(3) infinite; }
+.kframe .node.k-ns rect.box { stroke: rgba(var(--ink), 0.45); stroke-dasharray: 0; }
+.kframe .node.k-ns circle.led { fill: var(--cool); }
+.kframe .node.k-ns .label { fill: var(--label); }
+.kframe .node.k-ns.s-closed rect.box { stroke: rgba(var(--ink), 0.55); stroke-width: 1.2; stroke-dasharray: 3 2; }
+.kframe .node.k-ns.s-closed circle.led { fill: var(--accent); }
+.kframe .node.k-ns.s-closed .label { fill: var(--fg); }
+.kframe .node.s-ingested circle.led { fill: var(--cool); }
+.kframe .node.s-materialized circle.led { fill: var(--teal); }
+.kframe .node.s-validated circle.led { fill: var(--ok); }
+.kframe .node.s-locked circle.led { fill: var(--warn); }
+.kframe .node.s-locked rect.box { stroke: rgba(245, 197, 66, 0.55); }
+.kframe .node.s-empty rect.box { stroke-dasharray: 2 3; opacity: 0.65; }
+.kframe .node.s-empty .label { fill: var(--label); }
+.kframe .node.pinned rect.box { stroke-dasharray: 6 2; }
+.kframe .node rect.meter { fill: var(--well); } .kframe .node rect.meter-fill { fill: rgba(var(--accent-rgb), 0.55); }
+.k-world.lod-mid .node .sub, .k-world.lod-mid .node rect.meter, .k-world.lod-mid .node rect.meter-fill { display: none; }
+.k-world.lod-far .node.k-graph text, .k-world.lod-far .node rect.meter, .k-world.lod-far .node rect.meter-fill, .k-world.lod-far .node .sub { display: none; }
+/* Zoomed far out, hub names keep a readable size on screen, over a halo. */
+.k-world.lod-far .node.k-ns .label, .k-world.lod-far .node.k-door .label {
+  font-size: calc(11px / var(--k, 1)); paint-order: stroke; stroke: var(--bg); stroke-width: calc(4px / var(--k, 1)); stroke-linejoin: round;
+}
+.k-world.lod-far .node.k-ns .val { display: none; }
+.k-world.lod-far .node.k-ns, .k-world.lod-far .node.k-door { isolation: isolate; }
+.kframe .node:hover rect.box { stroke: rgba(var(--ink), 0.7); }
+.kframe .node.sel rect.box { stroke: var(--accent); stroke-width: 2; }
+.kframe .node:focus-visible rect.box { stroke: var(--accent); }
 .k-edge { fill: none; stroke-width: 1.2; stroke: rgba(var(--ink), 0.24); transition: stroke 0.25s, opacity 0.25s; }
 .k-edge.hl { stroke: var(--accent); stroke-width: 1.7; stroke-dasharray: 5 7; animation: k-march 1.1s steps(6) infinite; }
 .k-arrow { fill: none; stroke: rgba(var(--ink), 0.5); stroke-width: 1.2; }
@@ -67,12 +76,12 @@
 @keyframes k-in { from { opacity: 0; transform: translate(var(--from-x, 0), var(--from-y, 0)); } }
 
 /* ─── chrome ─── */
-.k .chrome { color: rgba(var(--ink), 0.5); font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; white-space: nowrap; user-select: none; }
-.k button.ico { flex: none; width: 26px; height: 24px; display: grid; place-items: center; position: relative; border: 0; background: none; padding: 0; color: rgba(var(--ink), 0.4); cursor: pointer; transition: color 0.12s; }
-.k button.ico:hover { color: rgba(var(--ink), 0.95); }
-.k button.ico.on { color: rgba(var(--ink), 0.88); }
-.k button.ico .badge { position: absolute; top: 1px; right: 0; min-width: 11px; height: 11px; padding: 0 2px; border-radius: 6px; font-size: 7.5px; line-height: 11px; background: var(--accent); color: var(--on-accent); }
-.k button:focus-visible, .k [tabindex]:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.kframe .chrome { color: rgba(var(--ink), 0.5); font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; white-space: nowrap; user-select: none; }
+.kframe button.ico { flex: none; width: 26px; height: 24px; display: grid; place-items: center; position: relative; border: 0; background: none; padding: 0; color: rgba(var(--ink), 0.4); cursor: pointer; transition: color 0.12s; }
+.kframe button.ico:hover { color: rgba(var(--ink), 0.95); }
+.kframe button.ico.on { color: rgba(var(--ink), 0.88); }
+.kframe button.ico .badge { position: absolute; top: 1px; right: 0; min-width: 11px; height: 11px; padding: 0 2px; border-radius: 6px; font-size: 7.5px; line-height: 11px; background: var(--accent); color: var(--on-accent); }
+.kframe button:focus-visible, .kframe [tabindex]:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 
 .k-top { position: absolute; top: 0; left: 0; right: 0; height: 36px; z-index: 12; display: flex; align-items: center; gap: 16px; padding: 0 10px 0 12px; pointer-events: none; }
 .k-top > * { pointer-events: auto; }
@@ -108,45 +117,45 @@
 .k-panel h3 button.hbtn { flex: none; width: 15px; height: 15px; border: 0; padding: 0; background: none; color: var(--label); cursor: pointer; display: grid; place-items: center; }
 .k-panel h3 button.hbtn:hover { color: var(--accent); }
 .k-body { overflow-y: auto; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--border-bright) transparent; }
-.k .subh { font-size: 8.5px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); margin: 7px 0 2px; }
-.k .subh:first-child { margin-top: 0; }
-.k .dim { color: var(--dim); } .k .lab { color: var(--label); } .k .acc { color: var(--accent); }
-.k .okc { color: var(--ok); } .k .warnc { color: var(--warn); } .k .badc { color: var(--hot); } .k .coolc { color: var(--cool); }
-.k .numf { font-variant-numeric: tabular-nums; }
+.kframe .subh { font-size: 8.5px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); margin: 7px 0 2px; }
+.kframe .subh:first-child { margin-top: 0; }
+.kframe .dim { color: var(--dim); } .kframe .lab { color: var(--label); } .kframe .acc { color: var(--accent); }
+.kframe .okc { color: var(--ok); } .kframe .warnc { color: var(--warn); } .kframe .badc { color: var(--hot); } .kframe .coolc { color: var(--cool); }
+.kframe .numf { font-variant-numeric: tabular-nums; }
 
-.k .row { padding: 3px 2px 4px; border-bottom: 1px solid var(--border); }
-.k .row:last-child { border-bottom: 0; }
-.k .row.click { cursor: pointer; } .k .row.click:hover { background: var(--well); }
-.k .row.sel { background: rgba(var(--accent-rgb), 0.10); }
-.k .row .t { display: flex; gap: 6px; align-items: baseline; }
-.k .row .t .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.k .row small { display: block; color: var(--dim); font-size: 9.5px; overflow-wrap: anywhere; }
-.k .row .acts { display: flex; gap: 4px; margin-top: 3px; flex-wrap: wrap; align-items: center; }
-.k .led { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--dim); position: relative; top: -1px; }
-.k .led.ok { background: var(--ok); } .k .led.cool { background: var(--cool); } .k .led.teal { background: var(--teal); } .k .led.warn { background: var(--warn); } .k .led.bad { background: var(--hot); }
-.k .led.acc { background: var(--accent); box-shadow: 0 0 6px var(--accent); animation: k-pulse 1.2s steps(3) infinite; }
-.k .led.ring { background: transparent; box-shadow: inset 0 0 0 1px var(--dim); }
-.k .tag { font-size: 8.5px; letter-spacing: 0.08em; padding: 0 4px; border: 1px solid var(--border-bright); color: var(--label); text-transform: uppercase; white-space: nowrap; }
-.k .kv { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 1px 8px; margin: 0; }
-.k .kv dt { color: var(--label); } .k .kv dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.k .big { font-size: 26px; line-height: 1.1; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
+.kframe .row { padding: 3px 2px 4px; border-bottom: 1px solid var(--border); }
+.kframe .row:last-child { border-bottom: 0; }
+.kframe .row.click { cursor: pointer; } .kframe .row.click:hover { background: var(--well); }
+.kframe .row.sel { background: rgba(var(--accent-rgb), 0.10); }
+.kframe .row .t { display: flex; gap: 6px; align-items: baseline; }
+.kframe .row .t .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kframe .row small { display: block; color: var(--dim); font-size: 9.5px; overflow-wrap: anywhere; }
+.kframe .row .acts { display: flex; gap: 4px; margin-top: 3px; flex-wrap: wrap; align-items: center; }
+.kframe .led { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--dim); position: relative; top: -1px; }
+.kframe .led.ok { background: var(--ok); } .kframe .led.cool { background: var(--cool); } .kframe .led.teal { background: var(--teal); } .kframe .led.warn { background: var(--warn); } .kframe .led.bad { background: var(--hot); }
+.kframe .led.acc { background: var(--accent); box-shadow: 0 0 6px var(--accent); animation: k-pulse 1.2s steps(3) infinite; }
+.kframe .led.ring { background: transparent; box-shadow: inset 0 0 0 1px var(--dim); }
+.kframe .tag { font-size: 8.5px; letter-spacing: 0.08em; padding: 0 4px; border: 1px solid var(--border-bright); color: var(--label); text-transform: uppercase; white-space: nowrap; }
+.kframe .kv { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 1px 8px; margin: 0; }
+.kframe .kv dt { color: var(--label); } .kframe .kv dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.kframe .big { font-size: 26px; line-height: 1.1; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
 
-.k .btn { font-family: var(--mono); font-size: 8.5px; letter-spacing: 0.12em; text-transform: uppercase; background: transparent; color: var(--fg); border: 1px solid var(--border-bright); height: 19px; padding: 0 7px; cursor: pointer;
+.kframe .btn { font-family: var(--mono); font-size: 8.5px; letter-spacing: 0.12em; text-transform: uppercase; background: transparent; color: var(--fg); border: 1px solid var(--border-bright); height: 19px; padding: 0 7px; cursor: pointer;
           display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; transition: background 0.12s, color 0.12s; }
-.k .btn:hover { background: var(--fg); color: var(--bg); border-color: var(--fg); }
-.k .btn:disabled { opacity: 0.3; cursor: not-allowed; }
-.k .btn:disabled:hover { background: transparent; color: var(--fg); border-color: var(--border-bright); }
-.k .btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
-.k .btn.busy { animation: k-pulse 0.9s steps(3) infinite; }
-.k .btn.danger { color: var(--hot); border-color: rgba(255, 90, 90, 0.55); }
-.k .chip { display: inline-flex; align-items: center; gap: 5px; height: 19px; padding: 0 7px; border: 1px solid var(--border); font-size: 9px; color: var(--label); cursor: pointer; white-space: nowrap; background: rgba(var(--ink), 0.02); letter-spacing: 0.04em; }
-.k .chip .n { color: var(--dim); font-size: 8px; }
-.k .chip:hover { border-color: var(--fg); color: var(--fg); }
-.k .chip.on { color: var(--fg); border-color: var(--accent); }
-.k .chip:disabled { opacity: 0.35; cursor: not-allowed; }
-.k input.field, .k textarea.field { width: 100%; background: var(--well); border: 1px solid var(--border); color: var(--fg); font: inherit; font-size: 10.5px; padding: 3px 6px; outline: none; }
-.k input.field:focus, .k textarea.field:focus { border-color: var(--accent); }
-.k code.url { font-size: 9.5px; color: var(--cool); user-select: all; overflow-wrap: anywhere; }
+.kframe .btn:hover { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.kframe .btn:disabled { opacity: 0.3; cursor: not-allowed; }
+.kframe .btn:disabled:hover { background: transparent; color: var(--fg); border-color: var(--border-bright); }
+.kframe .btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.kframe .btn.busy { animation: k-pulse 0.9s steps(3) infinite; }
+.kframe .btn.danger { color: var(--hot); border-color: rgba(255, 90, 90, 0.55); }
+.kframe .chip { display: inline-flex; align-items: center; gap: 5px; height: 19px; padding: 0 7px; border: 1px solid var(--border); font-size: 9px; color: var(--label); cursor: pointer; white-space: nowrap; background: rgba(var(--ink), 0.02); letter-spacing: 0.04em; }
+.kframe .chip .n { color: var(--dim); font-size: 8px; }
+.kframe .chip:hover { border-color: var(--fg); color: var(--fg); }
+.kframe .chip.on { color: var(--fg); border-color: var(--accent); }
+.kframe .chip:disabled { opacity: 0.35; cursor: not-allowed; }
+.kframe input.field, .kframe textarea.field { width: 100%; background: var(--well); border: 1px solid var(--border); color: var(--fg); font: inherit; font-size: 10.5px; padding: 3px 6px; outline: none; }
+.kframe input.field:focus, .kframe textarea.field:focus { border-color: var(--accent); }
+.kframe code.url { font-size: 9.5px; color: var(--cool); user-select: all; overflow-wrap: anywhere; }
 
 /* ─── the deck: the query and its answer ─── */
 .k-deck { position: absolute; z-index: 11; bottom: 8px; left: var(--deck-l, 320px); right: var(--deck-r, 320px); display: flex; gap: 6px; pointer-events: none; transition: left 0.2s, right 0.2s; }
@@ -155,15 +164,15 @@
 .k-tabs { display: flex; gap: 2px; margin-left: 8px; }
 .k-tabs button { border: 0; background: none; color: var(--dim); cursor: pointer; font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; padding: 0 5px; height: 14px; }
 .k-tabs button.on { color: var(--fg); box-shadow: inset 0 -1px 0 var(--accent); }
-.k textarea.sparql { min-height: 110px; height: 100%; resize: none; line-height: 1.5; font-size: 10.5px; white-space: pre; }
-.k pre.sql { margin: 0; white-space: pre-wrap; font-size: 10px; color: var(--label); }
-.k table.t { border-collapse: collapse; width: 100%; font-size: 10px; font-variant-numeric: tabular-nums; }
-.k table.t th { text-align: left; color: var(--dim); font-weight: 400; padding: 2px 6px 2px 0; border-bottom: 1px solid var(--border); white-space: nowrap; position: sticky; top: 0; background: var(--panel); }
-.k table.t td { padding: 2px 6px 2px 0; white-space: nowrap; max-width: 420px; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px dotted rgba(var(--ink), 0.08); }
-.k table.t td.iri { color: var(--cool); cursor: pointer; }
-.k table.t td.iri:hover { text-decoration: underline; }
-.k table.t td.lit { color: var(--fg); }
-.k table.t td.n { color: var(--dim); text-align: right; width: 1%; }
+.kframe textarea.sparql { min-height: 110px; height: 100%; resize: none; line-height: 1.5; font-size: 10.5px; white-space: pre; }
+.kframe pre.sql { margin: 0; white-space: pre-wrap; font-size: 10px; color: var(--label); }
+.kframe table.t { border-collapse: collapse; width: 100%; font-size: 10px; font-variant-numeric: tabular-nums; }
+.kframe table.t th { text-align: left; color: var(--dim); font-weight: 400; padding: 2px 6px 2px 0; border-bottom: 1px solid var(--border); white-space: nowrap; position: sticky; top: 0; background: var(--panel); }
+.kframe table.t td { padding: 2px 6px 2px 0; white-space: nowrap; max-width: 420px; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px dotted rgba(var(--ink), 0.08); }
+.kframe table.t td.iri { color: var(--cool); cursor: pointer; }
+.kframe table.t td.iri:hover { text-decoration: underline; }
+.kframe table.t td.lit { color: var(--fg); }
+.kframe table.t td.n { color: var(--dim); text-align: right; width: 1%; }
 
 /* ─── the card beside a selection ─── */
 .k-card { position: absolute; z-index: 14; width: 310px; background: var(--panel); border: 1px solid var(--border-bright); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
@@ -179,6 +188,6 @@
 .k-empty { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; color: var(--dim); letter-spacing: 0.3em; text-transform: uppercase; font-size: 10px; }
 
 /* ─── everything hidden but the stage (L) ─── */
-.k.bare .k-stats, .k.bare .k-chips, .k.bare .k-rail, .k.bare .k-dock, .k.bare .k-deck, .k.bare .k-card { display: none; }
+.kframe.bare .k-stats, .kframe.bare .k-chips, .kframe.bare .k-rail, .kframe.bare .k-dock, .kframe.bare .k-deck, .kframe.bare .k-card { display: none; }
 @media (max-width: 1100px) { .k-stats .wide { display: none; } }
-@media (prefers-reduced-motion: reduce) { .k * { animation: none !important; transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .kframe * { animation: none !important; transition: none !important; } }

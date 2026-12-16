@@ -34,11 +34,11 @@ function SideItem({ pill, pillKind = "sq", label, n, active, onClick, title }) {
 
 // A graph's pill says where it stands in the lifecycle.
 function graphColor(kind) {
-  if (kind === "locked") return "#a8541f";
-  if (kind === "validated") return "#2b8a63";
-  if (kind === "materialized") return "#1f6f7a";
-  if (kind === "ingested") return "#2f6fb0";
-  return "#8a8a86";
+  if (kind === "locked") return "var(--type-shape)";
+  if (kind === "validated") return "var(--ok)";
+  if (kind === "materialized") return "var(--type-pred)";
+  if (kind === "ingested") return "var(--type-graph)";
+  return "var(--ink-3)";
 }
 
 function RuntimeLine({ label, value, color }) {
@@ -143,7 +143,7 @@ function Sidebar({
         {(selectedGraph?.quickQueries ?? []).map((query) => (
           <SideItem
             key={query.key}
-            pill="#0e0e0e"
+            pill="var(--ink)"
             label={query.label}
             n="run"
             active={false}

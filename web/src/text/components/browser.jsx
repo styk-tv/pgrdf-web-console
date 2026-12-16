@@ -242,7 +242,7 @@ function GraphDetailView({
 }) {
   if (!graph) {
     return (
-      <div style={{ height: "100%", display: "flex", flexDirection: "column", background: "#fff" }}>
+      <div style={{ height: "100%", display: "flex", flexDirection: "column", background: "var(--bg)" }}>
         <BrowserHead title="Named Graph Explorer" summary={executor?.warning ?? "Booting graph inventory…"}/>
       </div>
     );
@@ -254,7 +254,7 @@ function GraphDetailView({
   const sample = graph.sample;
 
   return (
-    <div style={{ height: "100%", display: "flex", flexDirection: "column", background: "#fff", overflowY: "auto" }}>
+    <div style={{ height: "100%", display: "flex", flexDirection: "column", background: "var(--bg)", overflowY: "auto" }}>
       {/* The head was made for short labels. A long IRI is cut in the middle here; the summary card has it whole. */}
       <BrowserHead title={<span title={graph.iri}>{LIB.shortenMiddle(graph.iri, 48)}</span>} summary={<span style={{ whiteSpace: "nowrap" }}>{summary}</span>}>
         <button className="head-btn" onClick={() => primaryQuickQuery && onUseQuickQuery(primaryQuickQuery)} disabled={!primaryQuickQuery}>
