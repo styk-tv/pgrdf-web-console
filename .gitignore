@@ -37,3 +37,6 @@ _WIP/
 # local tool output and editor settings
 .playwright-mcp/
 .vscode/
+
+# Claude handover notes (private)
+CLAUDE.md
