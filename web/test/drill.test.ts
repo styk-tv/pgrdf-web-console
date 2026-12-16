@@ -154,3 +154,14 @@ test('rows past the cap are counted, not drawn', async () => {
   assert.ok(m.nodes.length <= ROWS_DRAWN);
   assert.ok(m.dropped > 0);
 });
+
+test('where an IRI lives: one row per graph, the graph in focus first, then the busiest', async () => {
+  // @ts-expect-error — the UI is plain JavaScript with no type declarations
+  const { whereFrom, whereQueries } = await import('../src/graph/drill.js');
+  const q = whereQueries('urn:x/a');
+  assert.match(q.out, /GRAPH \?g \{ <urn:x\/a> \?p \?o \} \} GROUP BY \?g LIMIT 20$/);
+  assert.match(q.in, /GRAPH \?g \{ \?s \?p <urn:x\/a> \}/);
+  const list = whereFrom([{ g: 'urn:g1', n: '2' }, { g: 'urn:g2', n: '9' }], [{ g: 'urn:g1', n: '1' }, { g: 'urn:g3', n: '30' }], 'urn:g1');
+  assert.deepEqual(list.map((e: { g: string }) => e.g), ['urn:g1', 'urn:g3', 'urn:g2']);
+  assert.deepEqual(list[0], { g: 'urn:g1', out: 2, in: 1 });
+});

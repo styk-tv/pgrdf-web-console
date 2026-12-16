@@ -9,6 +9,7 @@ const KEYS = [
   ["L", "hide every control"],
   ["0", "fit the stage to the window"],
   ["/", "filter the graphs"],
+  ["i", "go to any IRI: where it lives, then explore it"],
   ["1 – 9", "run a quick query for the graph in focus"],
   ["↵", "go closer: graph → classes → instances → links"],
   ["⌫", "go back one level"],

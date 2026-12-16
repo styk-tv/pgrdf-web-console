@@ -4,7 +4,7 @@ import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
 import { typing } from "../shell/keys.js";
 import { catalogModel, lifecycle } from "./model.js";
-import { schemaModel, classModel, iriModel, rowsModel, drillQueries, drillable, crumb, INSTANCES, LINKS, trailFromSearch, trailToSearch } from "./drill.js";
+import { schemaModel, classModel, iriModel, rowsModel, drillQueries, drillable, crumb, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { Help } from "./help.jsx";
 import { ShaclPanel } from "./shacl-panel.jsx";
@@ -90,6 +90,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
   // The SHACL lens: a shapes graph's targets (and, after a validation, its failing nodes)
   // marked on whatever level is on the stage.
   const [lens, setLens] = useState(null);
+  // "Go to an IRI" (key i): where it lives, then explore it there.
+  const [goto, setGoto] = useState(null);
   const deckRef = useRef(null);
   const filterRef = useRef(null);
   const toastTimer = useRef(null);
@@ -381,6 +383,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "Escape") { if (help) closeHelp(); else setSelected(null); return; }
       if (typing(e)) return;
+      if (e.key === "i" || e.key === "I") { e.preventDefault(); setGoto((g) => g || { text: "" }); return; }
       if (e.key === "?" || (e.key === "/" && e.shiftKey)) { help ? closeHelp() : setHelp(true); return; }
       if (e.key === "Enter" && selectedNode) { e.preventDefault(); drillInto(selectedNode); return; }
       if (e.key === "Backspace" && trail.length) { e.preventDefault(); goTo(trail.length - 1); return; }
@@ -393,6 +396,25 @@ export default function GraphApp({ chrome, theme, openInText }) {
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   }, [quick, runQuick, toggle, selectedNode, drillInto, trail.length, goTo, help, closeHelp]);
+
+  const findIri = useCallback(async (text) => {
+    const iri = text.trim().replace(/^<|>$/g, "");
+    if (!isIri(iri)) { setGoto({ text, error: "that is not an IRI that SPARQL can write" }); return; }
+    setGoto({ text, loading: true });
+    const q = whereQueries(iri);
+    const [out, inn] = await Promise.all([
+      API.call("query", { query: q.out, limit_rows: 20 }),
+      API.call("query", { query: q.in, limit_rows: 20 }),
+    ]);
+    const bad = [out, inn].find((o) => o?.outcome !== "result");
+    if (bad || !out || !inn) { setGoto({ text, error: bad ? LIB.outcomeLine(bad) : "the request was dropped" }); return; }
+    setGoto({ text, iri, where: whereFrom(out.data.rows, inn.data.rows, focusGraph) });
+  }, [focusGraph]);
+  const goExplore = useCallback((g, iri) => {
+    setGoto(null);
+    setSelected(null);
+    setTrail([{ kind: "schema", graph: g }, { kind: "iri", graph: g, iri }]);
+  }, []);
 
   const switchMcp = useCallback(async (on) => {
     setSwitching(true);
@@ -548,6 +570,28 @@ export default function GraphApp({ chrome, theme, openInText }) {
           ))}
           <span className="hint">{drill.for === levelKey && drill.loading ? "reading…" : "↵ closer · ⌫ back"}</span>
         </nav>
+      )}
+      {goto && (
+        <div className="k-goto" role="dialog" aria-label="go to an IRI">
+          <input className="field" autoFocus placeholder="paste an IRI, then ↵   (Esc closes)" value={goto.text}
+            onChange={(e) => setGoto({ text: e.target.value })}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") { e.stopPropagation(); setGoto(null); }
+              else if (e.key === "Enter") { e.preventDefault(); if (goto.where?.length && goto.iri === goto.text.trim().replace(/^<|>$/g, "")) goExplore(goto.where[0].g, goto.iri); else void findIri(goto.text); }
+            }}/>
+          {goto.loading && <div className="dim">looking in every graph…</div>}
+          {goto.error && <div className="badc">{goto.error}</div>}
+          {goto.where && !goto.where.length && <div className="dim">No graph holds this IRI, as subject or as object.</div>}
+          {goto.where?.map((w, i) => (
+            <div key={w.g} className={"row click" + (i === 0 ? " sel" : "")} onClick={() => goExplore(w.g, goto.iri)} title={w.g}>
+              <div className="t">
+                <span className="name">{LIB.shortenMiddle(w.g, 46)}{w.g === focusGraph ? <span className="acc"> · in focus</span> : null}</span>
+                <span className="lab numf">{w.out} out · {w.in} in</span>
+              </div>
+            </div>
+          ))}
+          {goto.where?.length > 0 && <small className="dim">↵ explores it in the first graph; click another to go there.</small>}
+        </div>
       )}
       {lens && (
         <div className="k-lens" title={lens.shapes}>

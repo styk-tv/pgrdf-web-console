@@ -243,3 +243,10 @@
 
 .k-card .links { margin: 4px 0 2px; padding-top: 4px; border-top: 1px solid var(--border); font-size: 10px; line-height: 1.5; max-height: 168px; overflow: auto; }
 .k-card .links > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Go to an IRI (i). */
+.k-goto { position: absolute; z-index: 20; top: 44px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 40px));
+  background: var(--panel); border: 1px solid var(--border-bright); padding: 8px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.k-goto .field { font-size: 12px; padding: 6px 8px; }
+.k-goto .row { margin-top: 2px; }
+.kframe.bare .k-goto { display: none; }

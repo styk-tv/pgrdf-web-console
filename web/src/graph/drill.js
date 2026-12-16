@@ -35,6 +35,27 @@ export const drillQueries = {
     : `SELECT ?o WHERE { GRAPH <${graph}> { <${iri}> <${pred}> ?o } } LIMIT ${limit}`),
 };
 
+// Which graphs hold a term, as subject (out) and as object (in). These two read every graph on
+// purpose (GRAPH ?g), backups included: the answer is where to look.
+export const whereQueries = (iri, limit = 20) => ({
+  out: `SELECT ?g (COUNT(*) AS ?n) WHERE { GRAPH ?g { <${iri}> ?p ?o } } GROUP BY ?g LIMIT ${limit}`,
+  in: `SELECT ?g (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p <${iri}> } } GROUP BY ?g LIMIT ${limit}`,
+});
+
+// The two answers as one list per graph, the graph in focus first, then the most links.
+export function whereFrom(outRows, inRows, focus = null) {
+  const by = new Map();
+  for (const [rows, key] of [[outRows, "out"], [inRows, "in"]]) {
+    for (const r of rows || []) {
+      if (typeof r.g !== "string") continue;
+      const e = by.get(r.g) || { g: r.g, out: 0, in: 0 };
+      e[key] += Number(r.n) || 0;
+      by.set(r.g, e);
+    }
+  }
+  return [...by.values()].sort((a, b) => (b.g === focus) - (a.g === focus) || (b.out + b.in) - (a.out + a.in) || a.g.localeCompare(b.g));
+}
+
 // Whether a level can be asked for at all: every name in it must be writable in SPARQL.
 export function drillable(level) {
   return [level.graph, level.cls, level.iri].filter(Boolean).every(sparqlSafe);
