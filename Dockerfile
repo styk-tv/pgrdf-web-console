@@ -78,7 +78,8 @@ ENV HOME=/home/nonroot \
 # The distroless nonroot user, by number so runAsNonRoot checks can see it.
 USER 65532:65532
 EXPOSE 3303
-# The binary asks its own /api/health (no shell or curl in this image).
+# The binary asks its own /api/health (no shell or curl in this image). This is liveness only:
+# it says the server answers, not that the database does; /api/door reports the database.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD ["/pgrdf-console", "--health"]
 ENTRYPOINT ["/pgrdf-console"]
