@@ -25,3 +25,15 @@ artifacts/
 
 # rust build output
 console/target/
+
+# console bench settings hold database passwords; only the example is tracked
+console/doors/*.env
+!console/doors/example.env
+
+# private specs and working notes never enter git
+SPEC*
+_WIP/
+
+# local tool output and editor settings
+.playwright-mcp/
+.vscode/
