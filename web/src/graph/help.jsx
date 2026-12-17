@@ -42,6 +42,7 @@ const MOUSE = [
   ["two fingers", "trackpad: move around · pinch: zoom (in: brings more)"],
   ["wheel", "mouse: zoom at the pointer (the view panel can change it)"],
   ["a column's name", "results: sort by it (again: the other way, then as answered); the field above narrows the rows"],
+  ["a panel's title", "give it the room in its dock (the others keep their heads)"],
 ];
 const LIGHTS = [
   ["cool", "ingested: loaded, not yet materialized"],
