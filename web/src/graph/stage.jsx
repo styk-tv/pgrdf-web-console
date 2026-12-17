@@ -5,6 +5,7 @@ import { forceBoxes } from "./forces.js";
 import { readPlace, writePlace } from "./places.js";
 import { coastStep, flight, frameFocus, nearestNeighbours, pinchView, releaseVelocity, wheelIntent, zoomAbout } from "./camera.js";
 import { DEFAULTS, MOTION } from "./prefs.js";
+import { MINI, allSeen, boundsOf, boxesPath, centreOn, fromMini, miniFrame, seenRect } from "./minimap.js";
 
 // The stage: boxes laid out by a force simulation that settles and then stops, joined by
 // right-angle edges. React draws the elements once per model; every tick after that only
@@ -21,7 +22,7 @@ const session = () => { try { return globalThis.sessionStorage ?? null; } catch 
 
 const lerp = (a, b, t) => a + (b - a) * t;
 
-export function Stage({ model, place = "catalog", selected, onSelect, onDouble, onSettle, room, focusRoom, fitSignal, onReady, marks, badges, navRef, prefs = DEFAULTS }) {
+export function Stage({ model, place = "catalog", selected, onSelect, onDouble, onSettle, room, focusRoom, fitSignal, onReady, marks, badges, navRef, mini = false, prefs = DEFAULTS }) {
   const lastPlace = useRef(null);
   const svgRef = useRef(null);
   const worldRef = useRef(null);
@@ -67,6 +68,48 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
   const pace = () => MOTION[prefsRef.current?.motion]?.pace ?? 1;
   const spacing = prefs?.spacing ?? 1;
 
+  // The overview in the room's corner: the boxes are redrawn when they move, the view
+  // rectangle when the camera does; both at most once a frame.
+  const miniRef = useRef(null);
+  const miniPaths = useRef({ graphs: null, hubs: null, sel: null, view: null });
+  const miniState = useRef({ frame: null, bounds: null, raf: 0, boxes: false });
+  const drawMini = (boxes = false) => {
+    const m = miniState.current;
+    m.boxes = m.boxes || boxes;
+    if (m.raf || !miniRef.current) return;
+    m.raf = requestAnimationFrame(() => {
+      m.raf = 0;
+      const el = miniRef.current;
+      const p = miniPaths.current;
+      const r = roomRef.current;
+      if (!el || !r) return;
+      if (m.boxes || !m.frame) {
+        m.boxes = false;
+        const pos = byId.current;
+        m.bounds = boundsOf(pos);
+        m.frame = m.bounds && miniFrame(m.bounds);
+        const nodes = [...pos.values()];
+        const sel = selectedRef.current;
+        if (m.frame) {
+          p.graphs?.setAttribute("d", boxesPath(nodes, m.frame, (n) => n.kind === "graph" && n.id !== sel));
+          p.hubs?.setAttribute("d", boxesPath(nodes, m.frame, (n) => n.kind !== "graph" && n.id !== sel));
+          p.sel?.setAttribute("d", boxesPath(nodes, m.frame, (n) => n.id === sel));
+        }
+      }
+      const seen = seenRect(view.current, r);
+      el.classList.toggle("off", !m.frame || allSeen(m.bounds, seen));
+      if (m.frame && p.view) {
+        const f = m.frame;
+        p.view.setAttribute("x", (seen.x0 * f.s + f.ox).toFixed(1));
+        p.view.setAttribute("y", (seen.y0 * f.s + f.oy).toFixed(1));
+        p.view.setAttribute("width", Math.max(2, (seen.x1 - seen.x0) * f.s).toFixed(1));
+        p.view.setAttribute("height", Math.max(2, (seen.y1 - seen.y0) * f.s).toFixed(1));
+      }
+    });
+  };
+  useEffect(() => { drawMini(true); }, [mini, selected, room?.x0, room?.x1, room?.y0, room?.y1]);
+  useEffect(() => () => cancelAnimationFrame(miniState.current.raf), []);
+
   // Detail follows the zoom: far out only names, farther out only namespaces. The dotted
   // ground moves with the world, its spacing stepping by four so it stays a quiet texture.
   const lod = useRef("");
@@ -85,6 +128,7 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
       lod.current = level;
     }
     hubNames(level, v.k);
+    drawMini();
     const grid = gridRef.current;
     if (grid) {
       let s = 32;
@@ -248,6 +292,7 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
     const pos = byId.current;
     far.current.dirty = true;
     if (lod.current === "lod-far") hubNames("lod-far", view.current.k);
+    drawMini(true);
     for (const [id, el] of els.current.nodes) {
       const n = pos.get(id);
       if (n) el.setAttribute("transform", `translate(${(n.x - n.w / 2).toFixed(1)},${(n.y - n.h / 2).toFixed(1)})`);
@@ -375,12 +420,24 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
   useEffect(() => {
     const svg = svgRef.current;
     const toWorld = (cx, cy) => ({ x: (cx - view.current.x) / view.current.k, y: (cy - view.current.y) / view.current.k });
+    // The view that centres the room on the overview point under the pointer.
+    const miniTarget = (e) => {
+      const el = miniRef.current;
+      const f = miniState.current.frame;
+      const r = roomRef.current;
+      if (!el || !f || !r) return null;
+      const b = el.getBoundingClientRect();
+      return centreOn(view.current, r, fromMini(f, e.clientX - b.left, e.clientY - b.top));
+    };
     const memo = {};
     const onWheel = (e) => {
       e.preventDefault();
       const v = view.current;
       const it = wheelIntent(e, memo, performance.now(), prefsRef.current?.wheel);
-      if (it.kind === "zoom") { Object.assign(v, zoomAbout(v, it.factor, e.clientX, e.clientY)); settleSoon(); }
+      // Over the overview, a zoom keeps the middle of the room where it is.
+      const r = e.target.closest?.(".k-mini") && roomRef.current;
+      const at = r ? { x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2 } : { x: e.clientX, y: e.clientY };
+      if (it.kind === "zoom") { Object.assign(v, zoomAbout(v, it.factor, at.x, at.y)); settleSoon(); }
       else { v.x += it.dx; v.y += it.dy; push(it.dx, it.dy); }
       v.user = true;
       glideId.current += 1;
@@ -419,6 +476,12 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
           return;
         }
       }
+      // On the overview: a press flies there, a drag moves the view along.
+      if (e.target.closest?.(".k-mini")) {
+        drag = { kind: "mini", moved: false, sx: e.clientX, sy: e.clientY };
+        svg.setPointerCapture(e.pointerId);
+        return;
+      }
       const g = e.target.closest?.("g.node");
       if (g) {
         const n = byId.current.get(g.dataset.id);
@@ -444,6 +507,11 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
       if (!drag) return;
       if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
       drag.moved = true;
+      if (drag.kind === "mini") {
+        const to = miniTarget(e);
+        if (to) { Object.assign(view.current, to); view.current.user = true; apply(); }
+        return;
+      }
       if (drag.kind === "pan") {
         const nx = e.clientX - drag.x;
         const ny = e.clientY - drag.y;
@@ -475,6 +543,10 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
       const d = drag;
       drag = null;
       sim.current?.alphaTarget(0);
+      if (d.kind === "mini") {
+        if (!d.moved) { const to = miniTarget(e); if (to) { view.current.user = true; glide(to); } }
+        return;
+      }
       if (d.moved) {
         view.current.user = true;
         if (d.kind === "pan" && pace()) {
@@ -616,6 +688,16 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
         </g>
       </g>
       <rect ref={glowRef} className="k-glow" data-skip="" width="100%" height="100%" fill="url(#k-glow-g)"/>
+      {mini && room && (
+        <svg ref={miniRef} className="k-mini off" data-skip="" x={room.x0 + 10} y={room.y1 - MINI.h - 10} width={MINI.w} height={MINI.h}>
+          <title>the whole drawing: click to fly there, drag to move the view (⇧M hides it)</title>
+          <rect className="k-mini-bg" x={0.5} y={0.5} width={MINI.w - 1} height={MINI.h - 1} rx={3}/>
+          <path ref={(el) => { miniPaths.current.hubs = el; }} className="k-mini-hubs"/>
+          <path ref={(el) => { miniPaths.current.graphs = el; }} className="k-mini-graphs"/>
+          <path ref={(el) => { miniPaths.current.sel = el; }} className="k-mini-sel"/>
+          <rect ref={(el) => { miniPaths.current.view = el; }} className="k-mini-view" rx={1.5}/>
+        </svg>
+      )}
     </svg>
   );
 }

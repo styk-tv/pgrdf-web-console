@@ -16,7 +16,7 @@ export const WHEEL = {
 };
 export const SPACING = { min: 0.6, max: 2.2, step: 0.1 };
 
-export const DEFAULTS = { spacing: 1, motion: "calm", wheel: "auto", labels: true, imports: true, verdicts: true, grid: true, zoomOpens: true, schemaView: "map" };
+export const DEFAULTS = { spacing: 1, motion: "calm", wheel: "auto", labels: true, imports: true, verdicts: true, grid: true, zoomOpens: true, minimap: true, schemaView: "map" };
 
 const reducedMotion = () => {
   try { return !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches; } catch { return false; }
@@ -31,7 +31,7 @@ export function clean(raw, reduce = false) {
   if (raw.motion in MOTION) p.motion = raw.motion;
   if (raw.wheel in WHEEL) p.wheel = raw.wheel;
   if (raw && (raw.schemaView === "map" || raw.schemaView === "lists")) p.schemaView = raw.schemaView;
-  for (const k of ["labels", "imports", "verdicts", "grid", "zoomOpens"]) if (typeof raw[k] === "boolean") p[k] = raw[k];
+  for (const k of ["labels", "imports", "verdicts", "grid", "zoomOpens", "minimap"]) if (typeof raw[k] === "boolean") p[k] = raw[k];
   return p;
 }
 

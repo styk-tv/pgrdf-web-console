@@ -136,6 +136,13 @@
 /* The ground: dots that travel with the world; the glow at the edge a push heads for. */
 .kframe .k-dot { fill: rgba(var(--ink), 0.12); }
 .k-glow { pointer-events: none; opacity: 0; }
+.kframe .k-mini { cursor: crosshair; transition: opacity 0.3s; }
+.kframe .k-mini.off { opacity: 0; pointer-events: none; }
+.kframe .k-mini-bg { fill: var(--panel); stroke: var(--border-bright); }
+.kframe .k-mini-graphs { fill: rgba(var(--ink), 0.38); }
+.kframe .k-mini-hubs { fill: rgba(var(--ink), 0.08); stroke: rgba(var(--ink), 0.5); stroke-width: 0.8; }
+.kframe .k-mini-sel { fill: var(--accent); }
+.kframe .k-mini-view { fill: rgba(var(--accent-rgb), 0.07); stroke: var(--accent); stroke-width: 1; }
 .kframe .k-glow-in { stop-color: var(--accent); stop-opacity: 0.2; }
 .kframe .k-glow-out { stop-color: var(--accent); stop-opacity: 0; }
 /* Endless animations are stepped: a smooth one repaints the blurred panels every frame. */

@@ -681,6 +681,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
       if (e.key === "h") { e.preventDefault(); void expandTerms(frontierOf(model, expanded)); return; }
       if (e.key === "B" || (e.key === "b" && e.shiftKey)) { e.preventDefault(); toggle("places"); return; }
       if (e.key === "b") { e.preventDefault(); saveHere(); return; }
+      if (e.key === "M" || (e.key === "m" && e.shiftKey)) { e.preventDefault(); setPrefs((p) => ({ ...p, minimap: !p.minimap })); return; }
       if (e.key === "m" && level?.kind === "schema") { e.preventDefault(); setPrefs((p) => ({ ...p, schemaView: p.schemaView === "map" ? "lists" : "map" })); return; }
       if (e.key === "[" || e.key === "]") {
         const next = Math.round((prefs.spacing + (e.key === "]" ? SPACING.step : -SPACING.step)) * 10) / 10;
@@ -970,7 +971,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
 
   return (
     <div className={"kframe" + (bare ? " bare" : "") + (phone ? " phone" : "") + (phone && solo ? " solo" : "")} data-theme-name={theme}>
-      <Stage model={model} place={levelKey || "catalog"} selected={selected} onSelect={(id) => { anchorRef.current = null; select(id); }} room={room} fitSignal={fitSignal} marks={marks} badges={badges} navRef={navRef}
+      <Stage model={model} place={levelKey || "catalog"} selected={selected} onSelect={(id) => { anchorRef.current = null; select(id); }} room={room} mini={prefs.minimap && !bare && !phone} fitSignal={fitSignal} marks={marks} badges={badges} navRef={navRef}
         prefs={prefs}
         onSettle={onSettle}
         onDouble={(id) => { const n = nodeById.get(id); if (level?.kind === "iri" && n?.role === "iri" && n.iri) void expandTerms([n.iri]); }}
