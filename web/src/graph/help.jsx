@@ -17,7 +17,7 @@ const KEYS = [
     ["[ · ]", "boxes closer together · further apart"],
   ]],
   ["look closer", [
-    ["↵ · ⌫", "go closer (graph → classes → instances → links) · back one level"],
+    ["↵ · ⌫", "go closer (graph → classes → instances → links; on “+ N more”, the next page) · back one level"],
     ["m", "a graph's class map, or its two lists"],
     ["e · ⇧E", "a term's links (or a class's instances, on a map): add them beside it · take them off"],
     ["h · ⇧H", "one more hop from every open term · back to one hop"],
@@ -34,13 +34,14 @@ const KEYS = [
   ]],
 ];
 const MOUSE = [
-  ["click", "select a box; on a namespace, open or close it"],
-  ["drag a box", "pin it where you drop it"],
+  ["click", "select a box; on a namespace, open or close it (its card lists its graphs)"],
+  ["drag a box", "pin it where you drop it (the view panel lets every pin go, or lays the level out afresh)"],
   ["double-click", "a pinned box: unpin it · a term: add its links beside it"],
   ["⇧click", "a second graph on the catalog: what differs between the two"],
   ["drag the stage", "move around; let go moving and it coasts"],
   ["two fingers", "trackpad: move around · pinch: zoom"],
   ["wheel", "mouse: zoom at the pointer (the view panel can change it)"],
+  ["a column's name", "results: sort by it (again: the other way, then as answered); the field above narrows the rows"],
 ];
 const LIGHTS = [
   ["cool", "ingested: loaded, not yet materialized"],
