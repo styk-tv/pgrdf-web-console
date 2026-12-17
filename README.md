@@ -21,13 +21,14 @@ Needs **pgRDF 0.6.42 or later**. The console reads the engine's public SQL surfa
     biggest first. `↵` goes closer: its class map (or its class and predicate lists, key `m`),
     then a class's instances (40 at a time; `↵` on "+ N more", or zooming in on it, reads the
     next page), then one term's links in and out. `⌫` goes back. A line under the trail says
-    what the level holds; its "hidden" count opens the predicates panel.
+    what the level holds; its "hidden" or "folded" count opens the predicates panel. A class
+    map draws every class that has instances, including classes with no link to another class.
     Where you are is in the address, so a reload or a shared link lands in the same place.
   - A selected class or term shows its own words in its card: its label, definition and
     comment.
   - On a term, `e` (or a double-click) draws its links beside it and `h` adds one more hop.
-    The predicates panel hides or shows each predicate. On a class map, `e` draws a few of a
-    class's instances beside it.
+    The predicates panel hides or shows each predicate, on a term and on a class map. On a
+    class map, `e` draws a few of a class's instances beside it.
   - `o` keeps only the selection and what is near it; `⇧O` shows everything again.
   - `⇧click` a second graph to compare the two: what only one of them holds, by predicate.
   - The **SHACL panel** shows a shapes graph's constraints layer by layer, and "where these
