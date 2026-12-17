@@ -15,6 +15,8 @@ const KEYS = [
   ["Tab · ⇧Tab", "walk round the selected box's neighbours"],
   ["↵", "go closer: graph → classes → instances → links"],
   ["⌫", "go back one level"],
+  ["e · ⇧E", "a term's links: add them beside it · take them off"],
+  ["h · ⇧H", "one more hop from every open term · back to one hop"],
   ["b · ⇧B", "save this place · open your places"],
   ["[ · ]", "boxes closer together · further apart"],
   ["Esc", "clear the selection, close this card"],
@@ -23,7 +25,7 @@ const KEYS = [
 const MOUSE = [
   ["click", "select a box; on a namespace, open or close it"],
   ["drag a box", "pin it where you drop it"],
-  ["double-click", "unpin it"],
+  ["double-click", "a pinned box: unpin it · a term: add its links beside it"],
   ["drag the stage", "move around; let go moving and it coasts"],
   ["two fingers", "trackpad: move around · pinch: zoom"],
   ["wheel", "mouse: zoom at the pointer (the view panel can change it)"],

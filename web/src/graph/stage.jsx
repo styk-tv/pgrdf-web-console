@@ -21,7 +21,7 @@ const session = () => { try { return globalThis.sessionStorage ?? null; } catch 
 
 const lerp = (a, b, t) => a + (b - a) * t;
 
-export function Stage({ model, place = "catalog", selected, onSelect, room, focusRoom, fitSignal, onReady, marks, badges, navRef, prefs = DEFAULTS }) {
+export function Stage({ model, place = "catalog", selected, onSelect, onDouble, room, focusRoom, fitSignal, onReady, marks, badges, navRef, prefs = DEFAULTS }) {
   const lastPlace = useRef(null);
   const svgRef = useRef(null);
   const worldRef = useRef(null);
@@ -47,6 +47,8 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, focu
   // The pointer handlers are bound once; they call whatever onSelect is current.
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const onDoubleRef = useRef(onDouble);
+  onDoubleRef.current = onDouble;
   const pace = () => MOTION[prefsRef.current?.motion]?.pace ?? 1;
   const spacing = prefs?.spacing ?? 1;
 
@@ -472,7 +474,9 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, focu
       const g = document.elementFromPoint(e.clientX, e.clientY)?.closest?.("g.node");
       if (!g) return;
       const n = byId.current.get(g.dataset.id);
-      if (!n || n.kind === "door") return;
+      if (!n) return;
+      // A pinned box is unpinned; any other box is the caller's (expand it in place).
+      if (!pinnedBox(n)) { onDoubleRef.current?.(n.id); return; }
       n.fx = undefined;
       n.fy = undefined;
       g.classList.remove("pinned");

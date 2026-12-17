@@ -210,3 +210,52 @@ test('blank nodes are their own kind: subjects that are not IRIs, objects with n
   assert.equal(blanks.length, 2);
   assert.ok(blanks.every((n: { label: string; sub: string }) => n.label.startsWith('_:') && n.sub === 'blank node'));
 });
+
+test('expanding a term joins its links into the drawing; a term met again is the same box', async () => {
+  const { expandModel, splitFrontier, frontierOf, EXPAND_PER_PRED } = await import('../src/graph/drill.js');
+  const me = 'urn:me';
+  const base = iriModel(G, me, [{ p: 'urn:knows', o: 'urn:you', dt: null, lang: '' }, { p: 'urn:knows', o: 'urn:them', dt: null, lang: '' }], []);
+  assert.deepEqual(frontierOf(base, new Set()).sort(), ['urn:them', 'urn:you']);
+  const ex = splitFrontier(
+    [
+      { x: 'urn:you', p: 'urn:knows', o: 'urn:them', dt: null, lang: '' },
+      { x: 'urn:you', p: 'urn:name', o: 'You', dt: null, lang: 'en' },
+      ...Array.from({ length: EXPAND_PER_PRED + 3 }, (_, i) => ({ x: 'urn:you', p: 'urn:likes', o: `urn:l${i}`, dt: null, lang: '' })),
+    ],
+    [{ x: 'urn:you', s: 'urn:me', p: 'urn:knows' }],
+  );
+  const m = expandModel(base, ex);
+  const you = m.nodes.find((n: { id: string }) => n.id === 't:urn:you');
+  assert.ok(you.expanded);
+  assert.match(you.sub, /1 literal/);
+  assert.match(you.sub, /\+3 not drawn/);
+  // you → them joins two boxes already there; no second "them" box.
+  assert.equal(m.nodes.filter((n: { id: string }) => n.id === 't:urn:them').length, 1);
+  assert.ok(m.edges.some((e: { from: string; to: string; label?: string }) => e.from === 't:urn:you' && e.to === 't:urn:them' && e.label === 'urn:knows'));
+  // me → you (the in-row) is the centre box, not a new one.
+  assert.ok(m.edges.some((e: { from: string; to: string }) => e.from === 'c' && e.to === 't:urn:you'));
+  assert.equal(m.nodes.filter((n: { id: string }) => n.id.startsWith('t:urn:l')).length, EXPAND_PER_PRED);
+  assert.notEqual(m.key, base.key);
+  // The base is untouched.
+  assert.ok(!base.nodes.find((n: { id: string }) => n.id === 't:urn:you').expanded);
+  assert.deepEqual(frontierOf(m, new Set(['urn:you'])).includes('urn:you'), false);
+});
+
+test('an expanded term counts the links its flags fold, and keeps its namespace apart', async () => {
+  const { expandModel, splitFrontier } = await import('../src/graph/drill.js');
+  const { flagger, DEFAULT_FLAGS } = await import('../src/graph/flags.js');
+  const flag = flagger(DEFAULT_FLAGS);
+  const me = 'urn:me';
+  const base = iriModel(G, me, [{ p: 'urn:knows', o: 'urn:you', dt: null, lang: '' }], [], '', null, flag);
+  const ex = splitFrontier(
+    [
+      { x: 'urn:you', p: 'http://www.w3.org/2000/01/rdf-schema#seeAlso', o: 'urn:x', dt: null, lang: '' },
+      { x: 'urn:you', p: 'urn:likes', o: 'urn:tea', dt: null, lang: '' },
+    ],
+    [],
+  );
+  const you = expandModel(base, ex, flag).nodes.find((n: { id: string }) => n.id === 't:urn:you');
+  assert.equal(you.folded, 1);
+  assert.match(you.sub, /1 folded/);
+  assert.equal(typeof you.ns, 'string');
+});

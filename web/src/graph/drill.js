@@ -51,6 +51,9 @@ export const drillQueries = {
   // How many links each predicate really has, out of and into one term (the drawn rows are capped).
   degreeOut: (graph, iri, limit = 300) => `SELECT ?p (COUNT(*) AS ?n) WHERE { GRAPH <${graph}> { <${iri}> ?p ?o } } GROUP BY ?p LIMIT ${limit}`,
   degreeIn: (graph, iri, limit = 300) => `SELECT ?p (COUNT(*) AS ?n) WHERE { GRAPH <${graph}> { ?s ?p <${iri}> } } GROUP BY ?p LIMIT ${limit}`,
+  // The links of several terms at once (a frontier), out of and into them.
+  frontierOut: (graph, iris, limit = 600) => `SELECT ?x ?p ?o (DATATYPE(?o) AS ?dt) (LANG(?o) AS ?lang) WHERE { VALUES ?x { ${iris.map((i) => `<${i}>`).join(" ")} } GRAPH <${graph}> { ?x ?p ?o } } LIMIT ${limit}`,
+  frontierIn: (graph, iris, limit = 600) => `SELECT ?x ?s ?p WHERE { VALUES ?x { ${iris.map((i) => `<${i}>`).join(" ")} } GRAPH <${graph}> { ?s ?p ?x } } LIMIT ${limit}`,
   uses: (graph, pred, limit = 50) => `SELECT ?s ?o WHERE { GRAPH <${graph}> { ?s <${pred}> ?o } } LIMIT ${limit}`,
   // Every link of one predicate from (out) or to (in) one term.
   along: (graph, iri, pred, dir, limit = 500) => (dir === "in"
@@ -374,4 +377,98 @@ export function trailFromSearch(search) {
   // A name that cannot be written in SPARQL ends the trail there.
   const ok = out.findIndex((l) => !drillable(l));
   return ok < 0 ? out.slice(-12) : out.slice(0, ok).slice(-12);
+}
+
+
+// ─── expand in place ───
+// A term's links joined into the drawing already on the stage: new boxes start beside the
+// term that brought them, each new line carries its predicate, and a term met again is the
+// same box (so a second hop shows how the first hop's terms connect). Literals stay a count on
+// their term's box; per term at most EXPAND_PER_PRED terms per predicate; MAX_BOXES in all.
+export const EXPAND_SEEDS = 40;
+export const EXPAND_PER_PRED = 8;
+export const MAX_BOXES = 200;
+
+// Rows of a frontier query, split by the term (?x) they belong to.
+export function splitFrontier(outRows, inRows) {
+  const by = new Map();
+  const at = (x) => { if (!by.has(x)) by.set(x, { out: [], in: [] }); return by.get(x); };
+  for (const r of outRows || []) if (typeof r.x === "string") at(r.x).out.push(r);
+  for (const r of inRows || []) if (typeof r.x === "string") at(r.x).in.push(r);
+  return by;
+}
+
+// The IRI boxes not yet expanded: where the next hop starts.
+export function frontierOf(model, expanded) {
+  return model.nodes.filter((n) => n.role === "iri" && n.id !== "c" && n.iri && isIri(n.iri) && !expanded.has(n.iri)).map((n) => n.iri).slice(0, EXPAND_SEEDS);
+}
+
+export function expandModel(base, expansions, flag = null) {
+  if (!expansions?.size) return base;
+  const nodes = base.nodes.map((n) => ({ ...n }));
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const edges = [...base.edges];
+  const edgeIds = new Set(edges.map((e) => e.id));
+  const centerIri = byId.get("c")?.iri;
+  const idOf = (term, kind) => (term === centerIri && kind === "iri" ? "c" : kind === "iri" ? `t:${term}` : `b:${term}`);
+  let capped = 0;
+  const box = (term, kind) => {
+    const id = idOf(term, kind);
+    if (byId.has(id)) return id;
+    if (byId.size >= MAX_BOXES) { capped += 1; return null; }
+    const n = kind === "iri"
+      ? { id, kind: "graph", role: "iri", iri: term, label: short(term), sub: nsOf(term), val: "", w: 0, h: 30, state: "iri" }
+      : { id, kind: "graph", role: "blank", value: term, label: `_:${term.slice(0, 8)}${term.length > 8 ? "…" : ""}`, sub: "blank node", val: "", w: 0, h: 30, state: "blank" };
+    nodes.push(n);
+    byId.set(id, n);
+    return id;
+  };
+  const link = (from, to, p) => {
+    const id = `x:${from}>${to}:${p}`;
+    if (edgeIds.has(id) || from === to) return;
+    edgeIds.add(id);
+    edges.push({ id, from, to, kind: "rel", p, label: short(p) });
+  };
+  const stateOf = (p, dir) => (flag ? flag(p, dir) : "show");
+  for (const [x, rows] of expansions) {
+    const xId = x === centerIri ? "c" : `t:${x}`;
+    const me = byId.get(xId);
+    if (!me) continue;
+    me.expanded = true;
+    const per = new Map();
+    let lits = 0;
+    let more = 0;
+    let folded = 0;
+    const room = (key) => { const n = per.get(key) || 0; if (n >= EXPAND_PER_PRED) { more += 1; return false; } per.set(key, n + 1); return true; };
+    for (const r of rows.out || []) {
+      if (typeof r.p !== "string" || r.o == null) continue;
+      const st = stateOf(r.p, "out");
+      if (st === "fold") folded += 1;
+      if (st === "hide" || st === "fold") continue;
+      if (flag?.dropThing && r.o === OWL_THING) continue;
+      if (st === "tag") { me.tags = [...new Set([...(me.tags || []), r.o])]; continue; }
+      if (isLiteralRow(r)) { lits += 1; continue; }
+      if (!room(`out:${r.p}`)) continue;
+      const to = box(r.o, isIri(r.o) ? "iri" : "blank");
+      if (to) link(xId, to, r.p);
+    }
+    for (const r of rows.in || []) {
+      if (typeof r.p !== "string" || typeof r.s !== "string") continue;
+      const st = stateOf(r.p, "in");
+      if (st === "fold") folded += 1;
+      if (st === "hide" || st === "fold") continue;
+      if (!room(`in:${r.p}`)) continue;
+      const from = box(r.s, isIri(r.s) ? "iri" : "blank");
+      if (from) link(from, xId, r.p);
+    }
+    const bits = [me.tags?.length ? `a ${me.tags.slice(0, 1).map(short).join("")}${me.tags.length > 1 ? ` +${me.tags.length - 1}` : ""}` : nsOf(x), lits ? `${lits} literal${lits === 1 ? "" : "s"}` : "", folded ? `${folded} folded` : "", more ? `+${more} not drawn` : ""].filter(Boolean);
+    me.folded = folded;
+    me.notDrawn = more;
+    if (xId !== "c") { me.ns = me.ns ?? nsOf(x); me.sub = bits.join(" · "); }
+    me.state = xId === "c" ? me.state : "expanded";
+  }
+  sizeNodes(nodes);
+  let h = 5381;
+  for (const ch of [...expansions.keys()].join("|")) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0;
+  return { ...base, key: `${base.key}:x${expansions.size}.${h.toString(36)}`, nodes, edges, capped };
 }

@@ -3,6 +3,7 @@ import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
 import { lifecycle, localName, namespaceOf } from "./model.js";
 import { save, toCsv } from "./export.js";
+import { EXPAND_PER_PRED } from "./drill.js";
 
 // The panels of graph mode. Each is a body only; the frame gives it a header and a fold.
 
@@ -261,7 +262,7 @@ const shortTerm = (iri) => {
 
 // The card for a box below the catalog. What it offers depends on what the box is.
 const ROLE = { graph: "graph", class: "class", pred: "predicate", iri: "term", lit: "literal", blank: "blank node", hub: "group", more: "more links" };
-export function DrillCard({ n, level, graph, links, onDrill, quick, running, onRun, openInText, toast, hidden, onFlags }) {
+export function DrillCard({ n, level, graph, links, onDrill, quick, running, onRun, openInText, toast, hidden, onFlags, onExpand, isExpanded }) {
   const name = n.iri || n.value;
   const closer = level && ((n.role === "class") || (n.role === "iri" && n.id !== "c"));
   return (
@@ -280,6 +281,8 @@ export function DrillCard({ n, level, graph, links, onDrill, quick, running, onR
         {(n.ns ?? n.sub) && ["class", "pred", "iri"].includes(n.role) && !n.id.startsWith("h:") && <><dt>namespace</dt><dd>{n.ns ?? n.sub}</dd></>}
         {n.role === "more" && <><dt>{n.dir === "in" ? "links in" : "links out"}</dt><dd>{n.label.replace(/^\+ /, "")} not drawn</dd></>}
         {n.tags?.length > 0 && <><dt>a</dt><dd>{n.tags.map((t) => shortTerm(t)).join(", ")}</dd></>}
+        {isExpanded && n.folded > 0 && <><dt>folded</dt><dd>{n.folded} link{n.folded === 1 ? "" : "s"} by the predicate flags <button className="lnk" title="choose which links are drawn" onClick={onFlags}>change</button></dd></>}
+        {isExpanded && n.notDrawn > 0 && <><dt>more</dt><dd>{n.notDrawn} not drawn ({EXPAND_PER_PRED} per predicate)</dd></>}
         {hidden?.preds > 0 && <><dt>hidden</dt><dd>{hidden.preds} predicate{hidden.preds === 1 ? "" : "s"} · {LIB.fullCount(hidden.links)} links <button className="lnk" title="choose which links are drawn" onClick={onFlags}>change</button></dd></>}
         <dt>in graph</dt><dd>{level.graph || <span className="dim">several (the rows span graphs)</span>}</dd>
       </dl>
@@ -295,6 +298,7 @@ export function DrillCard({ n, level, graph, links, onDrill, quick, running, onR
       )}
       <div className="acts">
         {closer && <button className="btn primary" onClick={onDrill} title="Enter">{n.role === "class" ? "instances ⟶" : "links ⟶"}</button>}
+        {onExpand && <button className="btn" onClick={onExpand} title={isExpanded ? "take its links off the drawing (⇧E)" : "add its links to this drawing, beside it (E or double-click)"}>{isExpanded ? "collapse" : "expand here"}</button>}
         {(n.role === "pred" || n.role === "more") && <button className="btn primary" disabled={running} onClick={onDrill} title="all of them, in the results (Enter)">{n.role === "more" ? "all of them ⟶" : "uses ⟶"}</button>}
         {n.role === "graph" && quick.slice(0, 4).map((q, i) => (
           <button key={q.key} className={"btn" + (q.warning ? " heavy" : "")} disabled={running} title={`${q.description}${q.warning ? `\n⚠ ${q.warning}` : ""} (${i + 1})`} onClick={() => onRun(q)}>{q.label}</button>

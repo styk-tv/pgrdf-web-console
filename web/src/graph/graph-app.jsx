@@ -4,7 +4,7 @@ import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
 import { typing } from "../shell/keys.js";
 import { catalogModel, lifecycle, localName, namespaceOf } from "./model.js";
-import { schemaModel, classModel, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
+import { schemaModel, classModel, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, splitFrontier, frontierOf, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { IMPORTS_LIMIT, importsFrom, importsQueries } from "./imports.js";
 import { cycle, isArrow, nearest, neighbours } from "./nav.js";
@@ -53,6 +53,8 @@ const readOpen = () => {
     return stored ? { ...DEFAULT_OPEN, ...JSON.parse(stored) } : { ...DEFAULT_OPEN, ...narrow };
   } catch { return { ...DEFAULT_OPEN, ...narrow }; }
 };
+
+const NO_EXPANSION = new Map();
 
 // The predicates of the term on the stage, out then in, most links first: from the true counts
 // when they were read, else from the rows.
@@ -253,6 +255,9 @@ export default function GraphApp({ chrome, theme, openInText }) {
   useEffect(() => { setFlagsState(level?.graph ? readFlags(level.graph) : DEFAULT_FLAGS); }, [level?.graph]);
   const setFlags = useCallback((f) => { setFlagsState(f); if (level?.graph) writeFlags(level.graph, f); }, [level?.graph]);
   const flag = useMemo(() => flagger(flags), [flags]);
+  // Terms expanded in place at this level (E, double-click, or a hop with h).
+  const [expansion, setExpansion] = useState({ for: "", items: new Map() });
+  const expanded = expansion.for === levelKey ? expansion.items : NO_EXPANSION;
   useEffect(() => {
     if (!level) return undefined;
     if (level.kind === "rows") { setDrill({ for: levelKey }); return undefined; }
@@ -311,9 +316,9 @@ export default function GraphApp({ chrome, theme, openInText }) {
     if (level.kind === "schema") return schemaModel(graphRow || { iri: level.graph }, d.classes, d.predicates, note);
     if (level.kind === "class") return classModel(level.graph, level.cls, level.count, d.rows, note);
     if (level.kind === "rows") return pinned ? rowsModel(pinned.cols, pinned.rows, level.label) : { key: "rows:none", nodes: [], edges: [] };
-    return iriModel(level.graph, level.iri, d.out, d.in, note, d.degrees, flag);
+    return expandModel(iriModel(level.graph, level.iri, d.out, d.in, note, d.degrees, flag), expanded, flag);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [graphs, door, opened, closed, keepOpen, levelKey, drill, graphRow, pinned, imports, prefs.imports, flag]);
+  }, [graphs, door, opened, closed, keepOpen, levelKey, drill, graphRow, pinned, imports, prefs.imports, flag, expanded]);
   const nodeById = useMemo(() => new Map(model.nodes.map((n) => [n.id, n])), [model]);
   const marks = useMemo(() => {
     if (!lens) return null;
@@ -345,6 +350,37 @@ export default function GraphApp({ chrome, theme, openInText }) {
     setPlaces(addBookmark(places, { name: name || placeName, trail, selected }));
     say(`saved place: ${name || placeName}`, "ok");
   }, [cantSave, places, placeName, trail, selected, setPlaces, say]);
+  // ─── expand in place ───
+  const expandTerms = useCallback(async (iris) => {
+    if (level?.kind !== "iri") { say("expanding works on a term's links: explore a term first (↵)"); return; }
+    const todo = iris.filter((i) => isIri(i) && !expanded.has(i)).slice(0, EXPAND_SEEDS);
+    if (!todo.length) { say("nothing left to expand here"); return; }
+    const at = levelKey;
+    const [o, i] = await Promise.all([
+      API.call("query", { query: drillQueries.frontierOut(level.graph, todo), limit_rows: 600, timeout_s: 30 }),
+      API.call("query", { query: drillQueries.frontierIn(level.graph, todo), limit_rows: 600, timeout_s: 30 }),
+    ]);
+    if (o?.outcome !== "result" || i?.outcome !== "result") { say(`could not expand: ${LIB.outcomeLine(o?.outcome !== "result" ? o : i)}`, "bad"); return; }
+    const split = splitFrontier(o.data.rows, i.data.rows);
+    // A term with no links still counts as expanded (so the next hop moves on).
+    for (const t of todo) if (!split.has(t)) split.set(t, { out: [], in: [] });
+    setExpansion((prev) => {
+      const items = new Map(prev.for === at ? prev.items : []);
+      for (const [k, v] of split) items.set(k, v);
+      return { for: at, items };
+    });
+    const capped = (o.data.rows.length >= 600 || i.data.rows.length >= 600) ? " (capped)" : "";
+    note(`expanded ${todo.length} term${todo.length === 1 ? "" : "s"}: ${o.data.rows.length + i.data.rows.length} links read${capped}`);
+  }, [level, levelKey, expanded, say, note]);
+  const collapseTerm = useCallback((iri) => {
+    setExpansion((prev) => {
+      if (prev.for !== levelKey || !prev.items.has(iri)) return prev;
+      const items = new Map(prev.items);
+      items.delete(iri);
+      return { for: levelKey, items };
+    });
+  }, [levelKey]);
+
   const goPlace = useCallback((b) => {
     setTrail(b.trail);
     setSelected(b.selected);
@@ -523,6 +559,15 @@ export default function GraphApp({ chrome, theme, openInText }) {
       if (e.key === "Escape") { if (help) closeHelp(); else setSelected(null); return; }
       if (typing(e)) return;
       if (e.key === "i" || e.key === "I") { e.preventDefault(); setGoto((g) => g || { text: "" }); return; }
+      if (e.key === "E" || (e.key === "e" && e.shiftKey)) {
+        e.preventDefault();
+        const iri = selectedNode?.iri && expanded.has(selectedNode.iri) ? selectedNode.iri : [...expanded.keys()].pop();
+        if (iri) collapseTerm(iri);
+        return;
+      }
+      if (e.key === "e") { e.preventDefault(); if (selectedNode?.role === "iri" && selectedNode.iri) void expandTerms([selectedNode.iri]); else say("select a term to expand it here (E)"); return; }
+      if (e.key === "H" || (e.key === "h" && e.shiftKey)) { e.preventDefault(); setExpansion({ for: "", items: new Map() }); note("back to one hop"); return; }
+      if (e.key === "h") { e.preventDefault(); void expandTerms(frontierOf(model, expanded)); return; }
       if (e.key === "B" || (e.key === "b" && e.shiftKey)) { e.preventDefault(); toggle("places"); return; }
       if (e.key === "b") { e.preventDefault(); saveHere(); return; }
       if (e.key === "[" || e.key === "]") {
@@ -566,7 +611,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [quick, runQuick, toggle, selectedNode, drillInto, trail.length, goTo, help, closeHelp, selected, model, prefs, setPrefs, say, saveHere]);
+  }, [quick, runQuick, toggle, selectedNode, drillInto, trail.length, goTo, help, closeHelp, selected, model, prefs, setPrefs, say, saveHere, expanded, expandTerms, collapseTerm, note]);
 
   const findIri = useCallback(async (text) => {
     const iri = text.trim().replace(/^<|>$/g, "");
@@ -665,6 +710,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
       : null;
     if (level) return <DrillCard n={n} level={level} graph={graphRow} links={links} onDrill={() => drillInto(n)} quick={quick} running={running}
       hidden={n.id === "c" ? model.hidden : null} onFlags={() => toggle("preds", true)}
+      onExpand={level.kind === "iri" && n.role === "iri" && n.iri ? (expanded.has(n.iri) ? () => collapseTerm(n.iri) : () => void expandTerms([n.iri])) : null}
+      isExpanded={!!n.iri && expanded.has(n.iri)}
       onRun={runQuick} openInText={openInText} toast={say}/>;
     if (n.kind === "graph") {
       const g = n.graph;
@@ -724,6 +771,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     <div className={"kframe" + (bare ? " bare" : "") + (phone ? " phone" : "") + (phone && solo ? " solo" : "")} data-theme-name={theme}>
       <Stage model={model} place={levelKey || "catalog"} selected={selected} onSelect={(id) => { anchorRef.current = null; select(id); }} room={room} fitSignal={fitSignal} marks={marks} badges={badges} navRef={navRef}
         prefs={prefs}
+        onDouble={(id) => { const n = nodeById.get(id); if (level?.kind === "iri" && n?.role === "iri" && n.iri) void expandTerms([n.iri]); }}
         focusRoom={room && selectedNode && !bare ? (narrowRoom ? { ...room, y1: room.y1 - sheetH - 12 } : { ...room, x1: room.x1 - CARD_W - 20 }) : room}/>
       <div className="k-veil"/>
       {lost && (
