@@ -8,6 +8,7 @@ import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQu
 import { Stage } from "./stage.jsx";
 import { SECTION_HOPS, isolate, widen } from "./section.js";
 import { cardBelow, sheetHeight } from "./room.js";
+import { isAt, readVisited, remember, writeVisited } from "./visited.js";
 import { IMPORTS_LIMIT, importsFrom, importsQueries } from "./imports.js";
 import { relationsIndex, relationPairs, verdictOf, verdictWords, ago, busyMarks } from "./relations.js";
 import { History } from "./history.jsx";
@@ -364,6 +365,12 @@ export default function GraphApp({ chrome, theme, openInText }) {
     if (!nav || !on) return;
     const right = on.offsetLeft + on.offsetWidth + 8 - nav.clientWidth;
     nav.scrollLeft = right > nav.scrollLeft ? right : Math.min(nav.scrollLeft, Math.max(0, on.offsetLeft - 8));
+  }, [trail]);
+  // Every level gone to, for the places panel's "visited" list.
+  const [visited, setVisited] = useState(readVisited);
+  useEffect(() => {
+    if (!trail.length) return;
+    setVisited((v) => { const next = remember(v, trail); writeVisited(next); return next; });
   }, [trail]);
   // The address follows the trail (replaced, not pushed: Backspace is the way back).
   useEffect(() => {
@@ -953,6 +960,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
       num: places.length || null,
       body: <PlacesPanel list={places} isHere={(b) => isHere(b, trail, selected)} suggested={placeName} canSave={!cantSave} whyNot={cantSave}
         pathOf={(b) => ["catalog", ...b.trail.map(crumb)].join(" › ")}
+        visited={visited.filter((v) => !isAt(v, trail))} nameOf={(v) => crumb(v.trail[v.trail.length - 1])}
+        onVisit={(t) => { setSelected(null); setTrail(t); }}
         onSave={saveHere} onGo={goPlace}
         onRename={(id, n) => setPlaces(renameBookmark(places, id, n))}
         onRemove={(id) => setPlaces(removeBookmark(places, id))}

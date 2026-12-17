@@ -10,7 +10,7 @@ const ago = (at) => {
   return `${Math.round(s / 86400)} d`;
 };
 
-export function PlacesPanel({ list, isHere, pathOf, suggested, canSave, whyNot, onSave, onGo, onRename, onRemove, onExport, onImport }) {
+export function PlacesPanel({ list, isHere, pathOf, suggested, canSave, whyNot, onSave, onGo, onRename, onRemove, onExport, onImport, visited = [], nameOf, onVisit }) {
   const [name, setName] = useState("");
   const file = useRef(null);
   const [editing, setEditing] = useState(null);
@@ -46,6 +46,17 @@ export function PlacesPanel({ list, isHere, pathOf, suggested, canSave, whyNot, 
           </div>
         </div>
       ))}
+      {/* Every level gone to in this tab, newest first: one click back, whatever the trail. */}
+      {visited.length > 0 && (
+        <div className="k-visited">
+          <div className="subh">visited in this tab</div>
+          {visited.map((v) => (
+            <button key={JSON.stringify(v.trail)} className="row-lnk" title={`${pathOf(v)}\ngo back there`} onClick={() => onVisit(v.trail)}>
+              <span className="name">{nameOf(v)}</span> <span className="dim">{ago(v.at)}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {/* Places as a file: to keep, or to carry to another browser. */}
       <div className="k-file">
         <button className="lnk" disabled={!list.length} title={list.length ? "save your places as a JSON file" : "no places to save yet"} onClick={onExport}>export</button>

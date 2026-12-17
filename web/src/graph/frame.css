@@ -357,6 +357,10 @@
 .k-card .links > div, .k-card .links > .row-lnk { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .k-card .links > .row-lnk { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 0 2px; font: inherit; color: inherit; cursor: pointer; border-radius: 2px; }
 .k-card .links > .row-lnk:hover:not(:disabled), .k-card .links > .row-lnk:focus-visible { background: rgba(var(--accent-rgb), 0.08); color: var(--fg); }
+.kframe .k-visited { margin-top: 8px; font-size: 10px; }
+.kframe .k-visited .row-lnk { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 1px 2px; font: inherit; color: var(--label); cursor: pointer; border-radius: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kframe .k-visited .row-lnk .name { color: var(--cool); }
+.kframe .k-visited .row-lnk:hover, .kframe .k-visited .row-lnk:focus-visible { background: rgba(var(--accent-rgb), 0.08); color: var(--fg); }
 .k-card .links > .row-lnk:disabled { cursor: default; }
 
 /* Go to an IRI (i). */
