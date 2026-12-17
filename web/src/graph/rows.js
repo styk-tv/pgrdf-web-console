@@ -46,3 +46,22 @@ export function viewRows(rows, { col = -1, dir = 1, text = "" } = {}) {
   }
   return out;
 }
+
+/**
+ * The keyboard in the results: from the IRI cell at row i, column j, the next one that way.
+ * `iri(i, j)` says whether that cell holds an IRI. ← → stay in the row, ↑ ↓ in the column,
+ * Home/End go to the row's first/last. Null when there is none that way.
+ */
+export function nextCell(rows, cols, iri, i, j, key) {
+  const scan = (fromI, fromJ, di, dj) => {
+    for (let a = fromI + di, b = fromJ + dj; a >= 0 && a < rows && b >= 0 && b < cols; a += di, b += dj) if (iri(a, b)) return { i: a, j: b };
+    return null;
+  };
+  if (key === "ArrowRight") return scan(i, j, 0, 1);
+  if (key === "ArrowLeft") return scan(i, j, 0, -1);
+  if (key === "ArrowDown") return scan(i, j, 1, 0);
+  if (key === "ArrowUp") return scan(i, j, -1, 0);
+  if (key === "Home") return iri(i, 0) ? { i, j: 0 } : scan(i, 0, 0, 1);
+  if (key === "End") return iri(i, cols - 1) ? { i, j: cols - 1 } : scan(i, cols - 1, 0, -1);
+  return null;
+}

@@ -5,7 +5,7 @@ import { Icon } from "../shell/icons.jsx";
 import { lifecycle, localName, namespaceOf } from "./model.js";
 import { save, toCsv } from "./export.js";
 import { EXPAND_PER_PRED } from "./drill.js";
-import { viewRows } from "./rows.js";
+import { nextCell, viewRows } from "./rows.js";
 
 // The panels of graph mode. Each is a body only; the frame gives it a header and a fold.
 
@@ -256,6 +256,8 @@ export function QueryPanel({ tab, setTab, sparql, setSparql, onRun, running, sql
 export function ResultsPanel({ result, onPickIri, onDraw, onStage = null }) {
   // Sorting and narrowing look again at the rows held; a new answer starts in its own order.
   const [order, setOrder] = useState({ for: null, col: -1, dir: 1, text: "" });
+  const [cell, setCell] = useState({ for: null, i: -1, j: -1 });
+  const table = useRef(null);
   const o = order.for === result ? order : { for: result, col: -1, dir: 1, text: "" };
   const set = (patch) => setOrder({ ...o, ...patch });
   const rows = result?.rows;
@@ -265,6 +267,23 @@ export function ResultsPanel({ result, onPickIri, onDraw, onStage = null }) {
   if (!result.rows.length) return <div className="dim">No rows. Empty is an answer.</div>;
   const drawable = shown.some(({ r }) => r.some((v) => /^[a-z][a-z0-9+.-]*:\S+$/i.test(v)));
   const narrowed = shown.length !== result.rows.length;
+  // One Tab stop for the table's IRI cells; arrows move between them, ↵ or space picks.
+  const isIriCell = (i, j) => result.cols[j]?.type === "iri" && !!shown[i]?.r[j];
+  const first = (() => { for (let i = 0; i < shown.length; i += 1) for (let j = 0; j < result.cols.length; j += 1) if (isIriCell(i, j)) return { i, j }; return { i: -1, j: -1 }; })();
+  const tab = cell.for === result && isIriCell(cell.i, cell.j) ? cell : first;
+  const onCellKey = (e) => {
+    const at = e.target?.dataset?.cell;
+    if (!at) return;
+    const [i, j] = at.split(":").map(Number);
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); onPickIri(shown[i].r[j]); return; }
+    const to = nextCell(shown.length, result.cols.length, isIriCell, i, j, e.key);
+    if (!to && !["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!to) return;
+    setCell({ for: result, ...to });
+    table.current?.querySelector(`[data-cell="${to.i}:${to.j}"]`)?.focus();
+  };
   // How many different terms of the rows shown are on the stage now.
   const here = onStage?.size ? new Set(shown.flatMap(({ r }) => r.filter((v) => onStage.has(v)))).size : 0;
   const sortBy = (j) => set(o.col !== j ? { col: j, dir: 1 } : o.dir === 1 ? { dir: -1 } : { col: -1, dir: 1 });
@@ -281,7 +300,7 @@ export function ResultsPanel({ result, onPickIri, onDraw, onStage = null }) {
         <Icon name="save" size={9}/>csv
       </button>
     </div>
-    <table className="t">
+    <table className="t" ref={table} onKeyDown={onCellKey}>
       <thead><tr><th className="n">#</th>{result.cols.map((c, j) => (
         <th key={c.v} aria-sort={o.col === j ? (o.dir === 1 ? "ascending" : "descending") : "none"}>
           <button className="k-sort" onClick={() => sortBy(j)} title={o.col !== j ? `sort by ?${c.label}` : o.dir === 1 ? "sort the other way" : "back to the answer's own order"}>
@@ -290,12 +309,14 @@ export function ResultsPanel({ result, onPickIri, onDraw, onStage = null }) {
         </th>
       ))}</tr></thead>
       <tbody>
-        {shown.map(({ r, at }) => (
+        {shown.map(({ r, at }, i) => (
           <tr key={at}>
             <td className="n">{at + 1}</td>
             {r.map((v, j) => (
               result.cols[j].type === "iri"
-                ? <td key={j} className={"iri" + (onStage?.has(v) ? " here" : "")} title={`${v}\n${onStage?.has(v) ? "on the stage: click to select it" : "click to look it up"}`} onClick={() => onPickIri(v)}>{LIB.abbreviate(v)}</td>
+                ? <td key={j} className={"iri" + (onStage?.has(v) ? " here" : "")} title={`${v}\n${onStage?.has(v) ? "on the stage: click (or ↵) to select it" : "click (or ↵) to look it up"}`}
+                  data-cell={`${i}:${j}`} tabIndex={v && i === tab.i && j === tab.j ? 0 : -1} onClick={() => onPickIri(v)}
+                  onFocus={() => setCell({ for: result, i, j })}>{LIB.abbreviate(v)}</td>
                 : <td key={j} className="lit" title={v}>{v}</td>
             ))}
           </tr>

@@ -24,3 +24,21 @@ test('a text column sorts by its text; narrowing matches any case and an IRI by 
   assert.deepEqual(viewRows(rows, { text: '  ' }).length, 4, 'blank text narrows nothing');
   assert.deepEqual(viewRows(rows, { text: 'nothing like it' }), []);
 });
+
+test('the keyboard walks the IRI cells of the results: across a row, down a column, skipping the rest', async () => {
+  const { nextCell } = await import('../src/graph/rows.js');
+  // rows × cols, true where an IRI sits
+  const g = [
+    [true, false, true],
+    [false, false, true],
+    [true, true, false],
+  ];
+  const iri = (i: number, j: number) => !!g[i]?.[j];
+  assert.deepEqual(nextCell(3, 3, iri, 0, 0, 'ArrowRight'), { i: 0, j: 2 }, 'skips the literal');
+  assert.equal(nextCell(3, 3, iri, 0, 2, 'ArrowRight'), null, 'nothing further');
+  assert.deepEqual(nextCell(3, 3, iri, 0, 0, 'ArrowDown'), { i: 2, j: 0 }, 'down the column, over an empty cell');
+  assert.deepEqual(nextCell(3, 3, iri, 2, 1, 'ArrowUp'), null);
+  assert.deepEqual(nextCell(3, 3, iri, 1, 2, 'Home'), { i: 1, j: 2 }, 'the row’s first IRI');
+  assert.deepEqual(nextCell(3, 3, iri, 2, 0, 'End'), { i: 2, j: 1 }, 'the row’s last IRI');
+  assert.equal(nextCell(3, 3, iri, 0, 0, 'x'), null);
+});
