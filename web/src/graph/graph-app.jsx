@@ -7,6 +7,7 @@ import { catalogModel, lifecycle, localName, namespaceOf, zoomPick } from "./mod
 import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQueries, nameHits, NAME_SCAN_MAX, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, settleFrontier, frontierOf, withInstances, INSTANCES_BESIDE, termWords, READING, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { SECTION_HOPS, isolate, widen } from "./section.js";
+import { cardBelow, sheetHeight } from "./room.js";
 import { IMPORTS_LIMIT, importsFrom, importsQueries } from "./imports.js";
 import { relationsIndex, relationPairs, verdictOf, verdictWords, ago, busyMarks } from "./relations.js";
 import { History } from "./history.jsx";
@@ -551,6 +552,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const deckOpen = PANELS.some((p) => p.edge === "deck" && open[p.id]);
 
   const measure = useCallback(() => {
+    // Inside a graph the trail runs along the top: the stage starts below it.
+    const top = (inside || !!section) && !bare ? 78 : 52;
     const small = innerWidth < 760;
     setPhone(small);
     setMiddling(!small && innerWidth < 1280);
@@ -561,7 +564,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
       root?.style.setProperty("--deck-r", "40px");
       root?.style.setProperty("--deck-h", "8px");
       const x0 = bare ? 8 : 40, x1 = innerWidth - (bare ? 8 : 40);
-      setRoom({ x0, x1, wx0: x0, wx1: x1, y0: 52, y1: innerHeight - 12 });
+      setRoom({ x0, x1, wx0: x0, wx1: x1, y0: top, y1: innerHeight - 12 });
       return;
     }
     const l = bare ? 24 : leftOpen ? 36 + PANEL_W + 12 : 40;
@@ -577,8 +580,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
     let wx0 = x0, wx1 = x1;
     const least = innerWidth * 0.6;
     if (x1 - x0 < least) { const c = (x0 + x1) / 2; wx0 = Math.max(8, c - least / 2); wx1 = Math.min(innerWidth - 8, c + least / 2); }
-    setRoom({ x0, x1, wx0, wx1, y0: 52, y1: innerHeight - (deckH ? deckH + 22 : 14) });
-  }, [bare, leftOpen, rightOpen, deckOpen]);
+    setRoom({ x0, x1, wx0, wx1, y0: top, y1: innerHeight - (deckH ? deckH + 22 : 14) });
+  }, [bare, leftOpen, rightOpen, deckOpen, inside, !!section]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => { measure(); }, [measure, result, queryTab]);
   useEffect(() => {
     addEventListener("resize", measure);
@@ -730,13 +733,13 @@ export default function GraphApp({ chrome, theme, openInText }) {
     navigator.clipboard?.writeText(iri).then(() => say(`copied ${LIB.shortenMiddle(iri, 60)}`, "ok"), () => {});
   }, [graphs, level, push, say, model]);
 
-  // The card docks in a corner of the free gap (top right; on a narrow window, along the
-  // bottom) and the camera frames the selection in what is left: it never covers the focus.
-  const narrowRoom = !!room && room.x1 - room.x0 < 700;
+  // The card docks in a corner of the free gap (top right, or along the bottom when that leaves
+  // the selection a squarer room: room.js) and the camera frames the selection in what is left.
+  const narrowRoom = !!room && (phone || cardBelow(room, CARD_W));
   // On a very wide screen with the right dock open, the card is the dock's first panel: the
   // stage keeps all of its room.
   const dockCard = !!room && !narrowRoom && !phone && !middling && rightOpen && !bare && innerWidth >= 1800;
-  const sheetH = room ? Math.round(Math.min(300, (room.y1 - room.y0) * 0.42)) : 0;
+  const sheetH = room ? sheetHeight(room.y1 - room.y0) : 0;
   const cardStyle = !room ? null : narrowRoom
     ? { left: room.x0 + 6, width: room.x1 - room.x0 - 12, bottom: innerHeight - room.y1 + 6, maxHeight: sheetH }
     : { left: room.x1 - CARD_W - 10, top: room.y0 + 8, maxHeight: room.y1 - room.y0 - 16 };

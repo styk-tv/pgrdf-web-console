@@ -97,8 +97,12 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
         }
       }
       const seen = seenRect(view.current, r);
-      // A drawing that overshoots the room by a few pixels is all in view, for this purpose.
-      el.classList.toggle("off", !m.frame || allSeen(m.bounds, seen, 16 / view.current.k));
+      // A drawing that overshoots the room by a few pixels is all in view, for this purpose; and
+      // a free room too small to hold the map beside the drawing (a card or deck took the rest)
+      // is better left to the drawing.
+      const fr = focusRoomRef.current || r;
+      const cramped = fr.x1 - fr.x0 < MINI.w * 3 || fr.y1 - fr.y0 < MINI.h * 2.2 + 40;
+      el.classList.toggle("off", !m.frame || cramped || allSeen(m.bounds, seen, 16 / view.current.k));
       if (m.frame && p.view) {
         const f = m.frame;
         p.view.setAttribute("x", (seen.x0 * f.s + f.ox).toFixed(1));
@@ -108,7 +112,7 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
       }
     });
   };
-  useEffect(() => { drawMini(true); }, [mini, selected, room?.x0, room?.x1, room?.y0, room?.y1]);
+  useEffect(() => { drawMini(true); }, [mini, selected, room?.x0, room?.x1, room?.y0, room?.y1, focusRoom?.x1, focusRoom?.y1]);
   useEffect(() => () => cancelAnimationFrame(miniState.current.raf), []);
 
   // Detail follows the zoom: far out only names, farther out only namespaces. The dotted
