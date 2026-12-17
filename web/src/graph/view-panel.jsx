@@ -1,14 +1,17 @@
 import React from "react";
 import { DEFAULTS, MOTION, SPACING, WHEEL } from "./prefs.js";
+import { radioGroup } from "./press.js";
 
 // The view knobs: how far apart the boxes sit, how the camera moves, what the wheel does, and
 // which lines are drawn. Every change applies at once and is kept in this browser.
 
 function Seg({ value, options, onPick, label }) {
+  // One Tab stop; the arrows move between the choices.
+  const rg = radioGroup(Object.keys(options), value, onPick);
   return (
-    <div className="k-seg" role="radiogroup" aria-label={label}>
+    <div className="k-seg" role="radiogroup" aria-label={label} onKeyDown={rg.onKeyDown}>
       {Object.entries(options).map(([key, o]) => (
-        <button key={key} role="radio" aria-checked={value === key} className={value === key ? "on" : ""} title={o.title} onClick={() => onPick(key)}>{o.label}</button>
+        <button key={key} role="radio" aria-checked={value === key} tabIndex={rg.tab(key)} className={value === key ? "on" : ""} title={o.title} onClick={() => onPick(key)}>{o.label}</button>
       ))}
     </div>
   );

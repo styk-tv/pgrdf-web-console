@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import * as LIB from "../lib/lib.js";
 import { PRESETS, STATES, narrowPreds, presetState, stateOf, vocabOf } from "./flags.js";
+import { radioGroup } from "./press.js";
 
 // Which links of the term on the stage are drawn: a preset, then each predicate shown, folded
 // to a count or hidden. Clicking a predicate's name selects its box on the stage.
@@ -36,13 +37,15 @@ export function PredsPanel({ preds, flags, onFlags, onPick, hidden, of = "term" 
     onFlags({ ...flags, overrides });
   };
   const overridden = Object.keys(flags.overrides || {}).length;
+  // Each group of choices is one Tab stop; the arrows move within it.
+  const presets = radioGroup(Object.keys(PRESETS), flags.preset, (k) => onFlags({ ...flags, preset: k }));
   return (
     <>
       <div className="k-knob">
         <span className="lab">preset</span>
-        <div className="k-seg" role="radiogroup" aria-label="preset">
+        <div className="k-seg" role="radiogroup" aria-label="preset" onKeyDown={presets.onKeyDown}>
           {Object.entries(PRESETS).map(([k, o]) => (
-            <button key={k} role="radio" aria-checked={flags.preset === k} className={flags.preset === k ? "on" : ""} title={o.title} onClick={() => onFlags({ ...flags, preset: k })}>{o.label}</button>
+            <button key={k} role="radio" aria-checked={flags.preset === k} tabIndex={presets.tab(k)} className={flags.preset === k ? "on" : ""} title={o.title} onClick={() => onFlags({ ...flags, preset: k })}>{o.label}</button>
           ))}
         </div>
       </div>
@@ -63,6 +66,7 @@ export function PredsPanel({ preds, flags, onFlags, onPick, hidden, of = "term" 
       )}
       {shown.map((p) => {
         const st = stateOf(p.p, p.dir, flags);
+        const rg = radioGroup(st === "tag" ? ["tag", ...STATES] : STATES, st, (k) => { if (k !== "tag") set(p, k); });
         return (
           <div key={`${p.dir}:${p.p}`} className={"row k-pred" + (st === "hide" ? " off" : "")}>
             <div className="t">
@@ -72,10 +76,10 @@ export function PredsPanel({ preds, flags, onFlags, onPick, hidden, of = "term" 
               {vocabOf(p.p) && <span className="dim">{vocabOf(p.p)}</span>}
               <span className="lab numf">{LIB.compactCount(p.n)}</span>
             </div>
-            <div className="k-seg sm" role="radiogroup" aria-label={`${p.p} links`}>
-              {st === "tag" && <button className="on" role="radio" aria-checked title="written on the term's own box (a class), not drawn as links">tag</button>}
+            <div className="k-seg sm" role="radiogroup" aria-label={`${p.p} links`} onKeyDown={rg.onKeyDown}>
+              {st === "tag" && <button className="on" role="radio" aria-checked tabIndex={rg.tab("tag")} title="written on the term's own box (a class), not drawn as links">tag</button>}
               {STATES.map((k) => (
-                <button key={k} role="radio" aria-checked={st === k} className={st === k ? "on" : ""} title={TITLE[k]} onClick={() => set(p, k)}>{LABEL[k]}</button>
+                <button key={k} role="radio" aria-checked={st === k} tabIndex={rg.tab(k)} className={st === k ? "on" : ""} title={TITLE[k]} onClick={() => set(p, k)}>{LABEL[k]}</button>
               ))}
             </div>
           </div>
