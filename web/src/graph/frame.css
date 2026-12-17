@@ -265,3 +265,6 @@
 .k-banner .dim { white-space: nowrap; } .k-banner > span:nth-child(2) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; }
 .kframe button.lnk { background: none; border: 0; padding: 0; font: inherit; color: var(--cool); cursor: pointer; }
 .kframe button.lnk:hover { text-decoration: underline; }
+.kframe .k-badge rect { fill: var(--box); stroke: var(--ask); stroke-width: 1; }
+.kframe .k-badge text { font-size: 8px; fill: var(--ask); text-anchor: middle; letter-spacing: 0.04em; }
+.k-world.lod-far .k-badge { display: none; }

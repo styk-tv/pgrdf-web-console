@@ -16,7 +16,7 @@ const pinnedBox = (n) => !!n && n.kind !== "door" && n.fx != null;
 // The tab's sessionStorage, or nothing where the browser refuses it.
 const session = () => { try { return globalThis.sessionStorage ?? null; } catch { return null; } };
 
-export function Stage({ model, place = "catalog", selected, onSelect, room, fitSignal, onReady, marks, navRef }) {
+export function Stage({ model, place = "catalog", selected, onSelect, room, fitSignal, onReady, marks, badges, navRef }) {
   const lastPlace = useRef(null);
   const svgRef = useRef(null);
   const worldRef = useRef(null);
@@ -349,12 +349,22 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
               className={`node k-${n.kind} s-${n.state || "none"}${n.id === selected ? " sel" : ""}${lit.has(n.id) ? " hl" : ""}${pinnedBox(byId.current.get(n.id)) ? " pinned" : ""}${marks?.get(n.id) ? ` ${marks.get(n.id)}` : ""}`}
               tabIndex={0}
             >
-              <title>{n.iri || n.label}</title>
+              <title>{[n.iri || n.label, badges?.get(n.id)?.title].filter(Boolean).join("\n")}</title>
               <rect className="box" width={n.w} height={n.h} rx={3}/>
               <circle className="led" cx={11} cy={n.h / 2 - (n.kind === "graph" ? 4 : 5)} r={3}/>
               <text className="label" x={20} y={n.h / 2 - (n.kind === "graph" ? 1 : 2)}>{n.short}</text>
               <text className="sub" x={20} y={n.h / 2 + 10}>{n.subShort ?? n.sub}</text>
               <text className="val" x={n.w - 7} y={n.h / 2 - (n.kind === "graph" ? 1 : 2)}>{n.val}</text>
+              {badges?.get(n.id) && (() => {
+                const b = badges.get(n.id);
+                const w = b.text.length * 5.5 + 8;
+                return (
+                  <g className="k-badge" transform={`translate(${(n.w - w - 4).toFixed(1)},-7)`}>
+                    <rect width={w} height={12} rx={2}/>
+                    <text x={w / 2} y={9}>{b.text}</text>
+                  </g>
+                );
+              })()}
               {n.size != null && (
                 <>
                   <rect className="meter" x={1} y={n.h - 3} width={n.w - 2} height={2}/>

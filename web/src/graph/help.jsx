@@ -58,6 +58,8 @@ export function Help({ onClose }) {
               <dt><svg width="26" height="8" aria-hidden="true"><path className="k-edge" d="M1,4 H25"/></svg></dt><dd>holds: a namespace and what is in it</dd>
               <dt><svg width="26" height="8" aria-hidden="true"><path className="k-edge imports" d="M1,4 H25"/></svg></dt><dd>owl:imports between graphs (dashed)</dd>
             </dl>
+            <div className="subh">shacl lens badge</div>
+            <p className="dim">A class the chosen shapes target carries its constraints per layer: <b>C</b> cardinality · <b>T</b> value type · <b>R</b> range &amp; string · <b>L</b> enumerations &amp; logic · <b>P</b> property pairs &amp; SPARQL.</p>
           </section>
         </div>
       </div>

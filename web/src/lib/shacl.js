@@ -367,3 +367,43 @@ export function resultsFrom(answer) {
     })
     .sort((a, b) => rank(a.severity) - rank(b.severity) || String(a.focus).localeCompare(String(b.focus)));
 }
+
+// ── badges ──────────────────────────────────────────────────────────────────
+
+/** The constraint layers a class box counts on its badge, each with the letter it shows. */
+export const BADGE_LAYERS = [
+  { key: 'cardinality', letter: 'C' },
+  { key: 'valueType', letter: 'T' },
+  { key: 'range', letter: 'R' },
+  { key: 'logic', letter: 'L' },
+  { key: 'other', letter: 'P' },
+];
+
+/**
+ * For every class the shapes target: how many constraints each layer holds over it, from
+ * layersFrom's answer. Map class IRI → { cardinality?: n, valueType?: n, … }.
+ */
+export function badgesFrom({ shapes = [], layers = {} } = {}) {
+  const classesOf = new Map(shapes.map((s) => [s.iri, (s.targets || []).filter((t) => t.kind === 'class').map((t) => t.value)]));
+  const out = new Map();
+  for (const { key } of BADGE_LAYERS) {
+    for (const e of layers[key] || []) {
+      for (const c of classesOf.get(e.shape) || []) {
+        const counts = out.get(c) ?? {};
+        counts[key] = (counts[key] || 0) + 1;
+        out.set(c, counts);
+      }
+    }
+  }
+  // A targeted class with no constraints still gets a badge: targeted, nothing more.
+  for (const cs of classesOf.values()) for (const c of cs) if (!out.has(c)) out.set(c, {});
+  return out;
+}
+
+/** A badge as the stage draws it ("C3 T2 R1", or "target" alone) and its tooltip line. */
+export function badgeText(counts) {
+  const parts = BADGE_LAYERS.filter((l) => counts?.[l.key]).map((l) => `${l.letter}${counts[l.key]}`);
+  const title = BADGE_LAYERS.filter((l) => counts?.[l.key])
+    .map((l) => `${LAYERS.find((x) => x.key === l.key).label}: ${counts[l.key]}`).join('\n');
+  return { text: parts.length ? parts.join(' ') : 'target', title: title || 'targeted by a shape, with no constraints' };
+}

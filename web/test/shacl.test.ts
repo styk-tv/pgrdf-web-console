@@ -358,3 +358,36 @@ test('a conforming report, a refusal, a fault or nothing at all give no results'
 test('results that arrive as a JSON string are read', () => {
   assert.deepEqual(resultsFrom({ report: { results: JSON.stringify(report.results) } }), [carol]);
 });
+
+// @ts-expect-error — the UI is plain JavaScript with no type declarations
+import { badgeText, badgesFrom } from '../src/lib/shacl.js';
+
+test('badges count each layer\'s constraints per targeted class', () => {
+  const read = {
+    shapes: [
+      { iri: 'urn:s:Person', targets: [{ kind: 'class', value: 'urn:c:Person' }] },
+      { iri: 'urn:s:Both', targets: [{ kind: 'class', value: 'urn:c:Person' }, { kind: 'class', value: 'urn:c:Org' }] },
+      { iri: 'urn:s:Node', targets: [{ kind: 'node', value: 'urn:n:1' }] },
+      { iri: 'urn:s:Empty', targets: [{ kind: 'class', value: 'urn:c:Bare' }] },
+    ],
+    layers: {
+      targets: [{ shape: 'urn:s:Person' }],
+      cardinality: [{ shape: 'urn:s:Person' }, { shape: 'urn:s:Person' }, { shape: 'urn:s:Both' }, { shape: 'urn:s:Node' }],
+      valueType: [{ shape: 'urn:s:Both' }],
+      range: [],
+    },
+  };
+  const b = badgesFrom(read);
+  assert.deepEqual(b.get('urn:c:Person'), { cardinality: 3, valueType: 1 });
+  assert.deepEqual(b.get('urn:c:Org'), { cardinality: 1, valueType: 1 });
+  assert.deepEqual(b.get('urn:c:Bare'), {});
+  assert.equal(b.has('urn:n:1'), false, 'node targets are not classes');
+  assert.equal(badgesFrom().size, 0);
+});
+
+test('a badge reads as letters and counts, with the layer names in its tooltip', () => {
+  assert.deepEqual(badgeText({ cardinality: 3, valueType: 1, logic: 2 }), {
+    text: 'C3 T1 L2', title: 'Cardinality: 3\nValue type: 1\nEnumerations & logic: 2',
+  });
+  assert.equal(badgeText({}).text, 'target');
+});

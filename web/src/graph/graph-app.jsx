@@ -12,6 +12,7 @@ import { Help } from "./help.jsx";
 import { save, stageSvg } from "./export.js";
 import { ShaclPanel } from "./shacl-panel.jsx";
 import { forSelection } from "../lib/queries.js";
+import { badgeText } from "../lib/shacl.js";
 import { CallsPanel, DoorPanel, DrillCard, GraphsPanel, LogPanel, McpPanel, QueriesPanel, QueryPanel, ResultsPanel } from "./panels.jsx";
 import "./frame.css";
 
@@ -267,6 +268,13 @@ export default function GraphApp({ chrome, theme, openInText }) {
       if (lens.failing?.has(n.iri)) out.set(n.id, "lens-fail");
       else if (lens.targets.has(n.iri)) out.set(n.id, "lens-target");
     }
+    return out;
+  }, [lens, model]);
+  // With the lens on, a targeted class's box carries a badge: its constraints, layer by layer.
+  const badges = useMemo(() => {
+    if (!lens?.badges) return null;
+    const out = new Map();
+    for (const n of model.nodes) if (n.iri && lens.badges.has(n.iri)) out.set(n.id, badgeText(lens.badges.get(n.iri)));
     return out;
   }, [lens, model]);
   const selectedNode = selected ? nodeById.get(selected) : null;
@@ -613,7 +621,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
 
   return (
     <div className={"kframe" + (bare ? " bare" : "")} data-theme-name={theme}>
-      <Stage model={model} place={levelKey || "catalog"} selected={selected} onSelect={(id) => { anchorRef.current = null; select(id); }} room={room} fitSignal={fitSignal} marks={marks} navRef={navRef}/>
+      <Stage model={model} place={levelKey || "catalog"} selected={selected} onSelect={(id) => { anchorRef.current = null; select(id); }} room={room} fitSignal={fitSignal} marks={marks} badges={badges} navRef={navRef}/>
       <div className="k-veil"/>
       {lost && (
         <div className="k-banner" role="alert">
