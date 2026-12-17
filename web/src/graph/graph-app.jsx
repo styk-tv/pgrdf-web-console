@@ -638,6 +638,12 @@ export default function GraphApp({ chrome, theme, openInText }) {
     ? { left: room.x0 + 6, width: room.x1 - room.x0 - 12, bottom: innerHeight - room.y1 + 6, maxHeight: sheetH }
     : { left: room.x1 - CARD_W - 10, top: room.y0 + 8, maxHeight: room.y1 - room.y0 - 16 };
 
+  // Full screen on and off; a browser that refuses says why rather than failing silently.
+  const fullScreen = useCallback(() => {
+    const go = document.fullscreenElement ? document.exitFullscreen?.() : document.documentElement.requestFullscreen?.();
+    go?.catch?.((err) => say(`the browser refused full screen${err?.message ? `: ${err.message}` : ""}`, "bad"));
+  }, [say]);
+
   // ─── keys ───
   useEffect(() => {
     const onKey = (e) => {
@@ -690,7 +696,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
         if (next) { e.preventDefault(); setSelected(next); nav.reveal(next); }
         return;
       }
-      if (e.key === "f" || e.key === "F") { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); }
+      if (e.key === "f" || e.key === "F") fullScreen();
       else if (e.key === "l" || e.key === "L") setBare((b) => !b);
       else if (e.key === "0") setFitSignal((n) => n + 1);
       else if (e.key === "/") { e.preventDefault(); toggle("graphs", true); setTimeout(() => filterRef.current?.focus(), 0); }
@@ -698,7 +704,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [quick, runQuick, toggle, selectedNode, drillInto, trail.length, goTo, help, closeHelp, selected, model, prefs, setPrefs, say, saveHere, expanded, expandTerms, collapseTerm, note]);
+  }, [quick, runQuick, toggle, selectedNode, drillInto, trail.length, goTo, help, closeHelp, selected, model, prefs, setPrefs, say, saveHere, expanded, expandTerms, collapseTerm, note, fullScreen, level]);
 
   const findIri = useCallback(async (text) => {
     const iri = text.trim().replace(/^<|>$/g, "");
@@ -959,7 +965,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
             save(text, `pgrdf-${what || "stage"}-${new Date().toISOString().slice(0, 10)}.svg`);
             say("saved the stage as SVG", "ok");
           }}><Icon name="save"/></button>
-          <button className="ico" title="Full screen (F)" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())}><Icon name="full"/></button>
+          <button className="ico" title="Full screen (F)" onClick={fullScreen}><Icon name="full"/></button>
           <button className={"ico" + (bare ? " on" : "")} title="Hide every control (L)" onClick={() => setBare((b) => !b)}><Icon name="eye"/></button>
           <button className={"ico" + (help ? " on" : "")} title="Keys, lights and modes (?)" onClick={() => (help ? closeHelp() : setHelp(true))}><span className="q">?</span></button>
           {chrome}
