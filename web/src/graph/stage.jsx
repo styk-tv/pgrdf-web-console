@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef } from "react";
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from "d3-force";
-import { elbow, lanes, rounded } from "./route.js";
+import { rounded, routeAll } from "./route.js";
+import { forceBoxes } from "./forces.js";
 import { readPlace, writePlace } from "./places.js";
 
 // The stage: boxes laid out by a force simulation that settles and then stops, joined by
@@ -107,18 +108,19 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
     },
   };
 
-  const draw = () => {
+  // Edges go around the boxes in their way. While the boxes move, every tick gets the small
+  // default search budget (a few ms); once they rest, one thorough pass.
+  const draw = (settled = false) => {
     const pos = byId.current;
     for (const [id, el] of els.current.nodes) {
       const n = pos.get(id);
       if (n) el.setAttribute("transform", `translate(${(n.x - n.w / 2).toFixed(1)},${(n.y - n.h / 2).toFixed(1)})`);
     }
-    const lane = lanes(model.edges, pos);
+    const paths = routeAll(model.edges, pos, settled ? { budget: 200000 } : undefined);
     for (const e of model.edges) {
       const el = els.current.edges.get(e.id);
-      const a = pos.get(e.from);
-      const b = pos.get(e.to);
-      if (el && a && b) el.setAttribute("d", rounded(elbow(a, b, lane.get(e.id) || 0)));
+      const pts = paths.get(e.id);
+      if (el && pts) el.setAttribute("d", rounded(pts));
     }
   };
 
@@ -167,6 +169,7 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
       .force("near", forceManyBody().strength((d) => (d.kind === "graph" ? -30 : 0)).distanceMax(160))
       .force("far", forceManyBody().strength((d) => (d.kind === "graph" ? 0 : -120 - Math.sqrt(d.open ? d.count : 1) * 60)).distanceMax(1100))
       .force("collide", forceCollide((d) => (d.kind === "graph" ? Math.max(d.w * 0.42, 24) + 3 : d.w * 0.45 + 8)).strength(0.85).iterations(2))
+      .force("boxes", forceBoxes(14, 0.7))
       .force("x", forceX(0).strength(0.06))
       .force("y", forceY(0).strength(0.09))
       .alphaDecay(0.03)
@@ -178,14 +181,14 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
       draw();
       if (!view.current.user && ticks % 8 === 0) fit();
     });
-    s.on("end", () => { draw(); remember(); if (!view.current.user) fit(true); });
+    s.on("end", () => { draw(true); remember(); if (!view.current.user) fit(true); });
     sim.current = s;
     // Every box back where it was (some from this tab's memory): draw them there and do not
     // lay the level out again; a drag wakes the simulation as usual.
     if (restored && known === nodes.length) {
       s.stop();
       s.alpha(0);
-      draw();
+      draw(true);
       if (!view.current.user) fit();
     }
     onReady?.(() => fit(true));
