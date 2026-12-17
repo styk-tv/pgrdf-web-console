@@ -210,3 +210,32 @@ test('a budget of 0 skips the search and still answers a right-angle route for e
   assert.equal(r.size, edges.length);
   for (const pts of r.values()) assert.ok(straight(pts));
 });
+
+// @ts-expect-error — the UI is plain JavaScript with no type declarations
+import { labelAt } from '../src/graph/route.js';
+
+test('an edge label sits on the middle of the longest run', () => {
+  // A Z: short out, long vertical run, short in.
+  assert.deepEqual(labelAt([[0, 0], [10, 0], [10, 100], [20, 100]]), { x: 15, y: 53, anchor: 'start' });
+  // A long horizontal run: above it, centred.
+  assert.deepEqual(labelAt([[0, 0], [0, 10], [200, 10], [200, 20]]), { x: 100, y: 6, anchor: 'middle' });
+  assert.equal(labelAt([[0, 0]]), null);
+  assert.equal(labelAt(null), null);
+});
+
+// @ts-expect-error — the UI is plain JavaScript with no type declarations
+import { declutter, labelBox } from '../src/graph/route.js';
+
+test('a label box follows its anchor', () => {
+  assert.deepEqual(labelBox('abcd', { x: 100, y: 50, anchor: 'middle' }), { x0: 89, y0: 42, x1: 111, y1: 52 });
+  assert.deepEqual(labelBox('ab', { x: 10, y: 50, anchor: 'start' }), { x0: 10, y0: 42, x1: 21, y1: 52 });
+});
+
+test('labels that would overlap a shown label or a box are left out', () => {
+  const at = (id: string, x: number, y: number) => ({ id, box: { x0: x, y0: y, x1: x + 40, y1: y + 10 } });
+  const keep = declutter(
+    [at('a', 0, 0), at('b', 20, 5), at('c', 100, 0), at('d', 200, 0)],
+    [{ x0: 195, y0: -5, x1: 260, y1: 30 }],
+  );
+  assert.deepEqual([...keep], ['a', 'c']);
+});

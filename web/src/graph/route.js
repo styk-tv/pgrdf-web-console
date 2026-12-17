@@ -890,3 +890,47 @@ export function routeAll(edges, pos, { budget = PASS_WORK, stats } = {}) {
   }
   return out;
 }
+
+/**
+ * Where an edge's label goes: the middle of its longest run, above it when the run is
+ * horizontal, beside it when vertical. Null for a path of fewer than two points.
+ */
+export function labelAt(pts) {
+  if (!pts || pts.length < 2) return null;
+  let best = 0;
+  let at = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const len = Math.abs(pts[i][0] - pts[i - 1][0]) + Math.abs(pts[i][1] - pts[i - 1][1]);
+    if (len > best) { best = len; at = i; }
+  }
+  const [ax, ay] = pts[at - 1] || pts[0];
+  const [bx, by] = pts[at] || pts[1];
+  const x = (ax + bx) / 2;
+  const y = (ay + by) / 2;
+  return Math.abs(bx - ax) >= Math.abs(by - ay)
+    ? { x, y: y - 4, anchor: "middle" }
+    : { x: x + 5, y: y + 3, anchor: "start" };
+}
+
+/** Roughly the box a 9 px monospace label covers at `at` (from labelAt). */
+export function labelBox(text, at) {
+  const w = String(text).length * 5.5;
+  const x0 = at.anchor === "middle" ? at.x - w / 2 : at.x;
+  return { x0, y0: at.y - 8, x1: x0 + w, y1: at.y + 2 };
+}
+
+/**
+ * The labels to show, first come first served: one that would overlap a label already shown,
+ * or any box, is left out. `labels` are `{id, box}`; `boxes` are `{x0, y0, x1, y1}`.
+ */
+export function declutter(labels, boxes) {
+  const hit = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  const shown = [];
+  const keep = new Set();
+  for (const l of labels) {
+    if (boxes.some((b) => hit(l.box, b)) || shown.some((s) => hit(l.box, s))) continue;
+    shown.push(l.box);
+    keep.add(l.id);
+  }
+  return keep;
+}

@@ -68,6 +68,10 @@
 .kframe .node:focus-visible rect.box { stroke: var(--accent); }
 .k-edge { fill: none; stroke-width: 1.2; stroke: rgba(var(--ink), 0.24); transition: stroke 0.25s, opacity 0.25s; }
 .k-edge.imports { stroke: var(--ask); stroke-opacity: 0.6; stroke-dasharray: 2 4; }
+.k-elabel { font-size: 9px; fill: var(--label); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+.k-elabel.hl { fill: var(--accent); }
+.k-world.lod-near .k-elabel, .k-world.lod-mid .k-elabel, .k-world.lod-far .k-elabel { display: none; }
+.k-world.focus .k-elabel:not(.hl) { opacity: 0.12; }
 .k-edge.hl { stroke: var(--accent); stroke-width: 1.7; stroke-dasharray: 5 7; animation: k-march 1.1s steps(6) infinite; }
 .k-arrow { fill: none; stroke: rgba(var(--ink), 0.5); stroke-width: 1.2; }
 .k-world.focus .node:not(.hl) { opacity: 0.28; }

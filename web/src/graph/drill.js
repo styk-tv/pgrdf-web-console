@@ -235,7 +235,8 @@ export function rowsModel(cols, rows, label = "query") {
     if (!a || !b) continue;
     const id = `${a}>${b}`;
     if (!edges.has(id)) {
-      edges.set(id, { id, from: a, to: b, p: pi == null ? null : row[pi] });
+      const p = pi == null ? null : row[pi];
+      edges.set(id, { id, from: a, to: b, p, label: typeof p === "string" && p ? short(p) : null });
       degree.set(a, (degree.get(a) || 0) + 1);
       degree.set(b, (degree.get(b) || 0) + 1);
     }

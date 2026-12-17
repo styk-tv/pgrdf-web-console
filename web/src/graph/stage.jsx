@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef } from "react";
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from "d3-force";
-import { rounded, routeAll } from "./route.js";
+import { declutter, labelAt, labelBox, rounded, routeAll } from "./route.js";
 import { forceBoxes } from "./forces.js";
 import { readPlace, writePlace } from "./places.js";
 
@@ -23,7 +23,7 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
   const sim = useRef(null);
   const view = useRef({ k: 1, x: 0, y: 0, user: false });
   const glideId = useRef(0);
-  const els = useRef({ nodes: new Map(), edges: new Map() });
+  const els = useRef({ nodes: new Map(), edges: new Map(), labels: new Map() });
   const byId = useRef(new Map());
   const roomRef = useRef(room);
   roomRef.current = room;
@@ -39,9 +39,9 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
     if (!w) return;
     w.setAttribute("transform", `translate(${v.x.toFixed(1)},${v.y.toFixed(1)}) scale(${v.k.toFixed(4)})`);
     w.style.setProperty("--k", v.k.toFixed(3));
-    const level = v.k < 0.32 ? "lod-far" : v.k < 0.6 ? "lod-mid" : "";
+    const level = v.k < 0.32 ? "lod-far" : v.k < 0.6 ? "lod-mid" : v.k < 0.9 ? "lod-near" : "";
     if (level !== lod.current) {
-      w.classList.remove("lod-far", "lod-mid");
+      w.classList.remove("lod-far", "lod-mid", "lod-near");
       if (level) w.classList.add(level);
       lod.current = level;
     }
@@ -117,10 +117,26 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
       if (n) el.setAttribute("transform", `translate(${(n.x - n.w / 2).toFixed(1)},${(n.y - n.h / 2).toFixed(1)})`);
     }
     const paths = routeAll(model.edges, pos, settled ? { budget: 200000 } : undefined);
+    const labels = [];
     for (const e of model.edges) {
       const el = els.current.edges.get(e.id);
       const pts = paths.get(e.id);
       if (el && pts) el.setAttribute("d", rounded(pts));
+      const label = e.label && els.current.labels.get(e.id);
+      const at = label && labelAt(pts);
+      if (at) {
+        label.setAttribute("x", at.x.toFixed(1));
+        label.setAttribute("y", at.y.toFixed(1));
+        label.setAttribute("text-anchor", at.anchor);
+        labels.push({ id: e.id, el: label, box: labelBox(e.label, at) });
+      }
+    }
+    // A label that would sit on another label or on a box is left out.
+    if (labels.length) {
+      const boxes = [];
+      for (const n of pos.values()) boxes.push({ x0: n.x - n.w / 2, y0: n.y - n.h / 2, x1: n.x + n.w / 2, y1: n.y + n.h / 2 });
+      const keep = declutter(labels, boxes);
+      for (const l of labels) l.el.setAttribute("visibility", keep.has(l.id) ? "visible" : "hidden");
     }
   };
 
@@ -311,6 +327,16 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
             >
               {e.kind === "imports" && <title>owl:imports</title>}
             </path>
+          ))}
+        </g>
+        {/* An edge's own name (the predicate of a drawn row), on its longest run; near zoom only. */}
+        <g className="k-elabels">
+          {model.edges.filter((e) => e.label).map((e) => (
+            <text
+              key={e.id}
+              ref={(el) => (el ? els.current.labels.set(e.id, el) : els.current.labels.delete(e.id))}
+              className={"k-elabel" + (lit.has(e.id) ? " hl" : "")}
+            >{e.label}</text>
           ))}
         </g>
         <g className="k-nodes">
