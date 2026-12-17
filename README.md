@@ -37,7 +37,8 @@ Needs **pgRDF 0.6.42 or later**. The console reads the engine's public SQL surfa
     so do the rows of a constrained predicate; the line under the trail says when the shapes
     judge the class or term in view. On the catalog it rings the graphs where the shapes apply.
     The panel also lists the verdicts the engine recorded against the shapes, failing ones
-    first; the record keeps how many results, not which nodes. The lens stays on across a
+    first; the record keeps how many results, not which nodes. A field narrows a long list of
+    constraints to the ones that hold its words. The lens stays on across a
     reload in the same tab, and a saved place keeps its lens. It only reads: nothing is
     validated or written.
   - A level inside a graph that holds inferred triples says so on its line ("incl. N
@@ -57,8 +58,9 @@ Needs **pgRDF 0.6.42 or later**. The console reads the engine's public SQL surfa
   - The stage follows a trackpad (two fingers move, pinch zooms), a mouse and touch. Drag a
     box to pin it. The stage can be saved as SVG. Each box is a named button for screen
     readers, and the graph list works from the keyboard (`/`, then `↓` and `↵`).
-  - Panels sit on the window's edges and fold to an icon, and remember it. On a phone, one
-    panel at a time slides over the stage.
+  - Panels sit on the window's edges and fold to an icon, and remember it. Clicking a panel's
+    title gives it the room in a crowded dock. On a phone, one panel at a time slides over the
+    stage.
 - **Text mode** (key `X`): the workbench. It has the SPARQL editor, the generated SQL, a
   triples browser and the lifecycle actions (materialize, validate and so on). Its reference
   inspector can open a term "on the map", in graph mode.
