@@ -8,7 +8,7 @@ import { catalogModel, graphsUnder, lifecycle, localName, namespaceOf, zoomPick 
 import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQueries, nameHits, NAME_SCAN_MAX, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, settleFrontier, frontierOf, withInstances, INSTANCES_BESIDE, termWords, zoomPage, READING, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { SECTION_HOPS, isolate, widen } from "./section.js";
-import { whereParts } from "./where.js";
+import { whereParts, inferredNote } from "./where.js";
 import { lensEdges, lensHubs, lensJudges, lensRules, nextMark, readLens, writeLens } from "./lens.js";
 import { cardBelow, sheetHeight } from "./room.js";
 import { describe, isAt, readVisited, remember, writeVisited } from "./visited.js";
@@ -442,6 +442,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const whereText = where.map((p) => (typeof p === "string" ? p : p.text)).join(" · ");
   // With a lens on, the line also says when its shapes judge what this level is about (not kept with places).
   const judged = where.length && lens ? lensJudges(level, fullModel, lens.targets) : null;
+  const inferred = where.length ? inferredNote(level, graphRow) : null;
   // For screen readers: arriving at a level, its line is said once (not on every update).
   const [arrived, setArrived] = useState({ key: "", text: "" });
   useEffect(() => {
@@ -1357,6 +1358,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
             </React.Fragment>
           ))}
           {judged && <> · <span className="judged" title={`the shapes of ${lens.shapes} target this: validating with them would judge it`}>{judged}</span></>}
+          {inferred && <> · <span className={"inf" + (inferred.stale ? " stale" : "")} title={inferred.title}>{inferred.text}</span></>}
         </div>
       )}
 

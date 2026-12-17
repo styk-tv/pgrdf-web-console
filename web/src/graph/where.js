@@ -57,4 +57,21 @@ export function whereParts(level, model, view = "map") {
   return parts;
 }
 
+/**
+ * A level inside a graph that holds inferred triples says so: its counts and links include them,
+ * and pgRDF 0.6.44's SPARQL cannot tell an inferred triple from a stored one (the flag lives on
+ * the row, with no surface), so the console cannot mark which.
+ */
+export function inferredNote(level, row) {
+  if (!level || !row || !(row.inferred > 0) || !["schema", "class", "iri"].includes(level.kind)) return null;
+  const all = (row.asserted || 0) + row.inferred;
+  const share = all ? Math.round((row.inferred / all) * 100) : 0;
+  const stale = row.materialization === "stale";
+  return {
+    text: `incl. ${compactCount(row.inferred)} inferred${stale ? " (stale)" : ""}`,
+    title: `this graph holds ${row.inferred.toLocaleString("en")} inferred triples${share ? ` (${share}% of it)` : ""}, made by materialize${stale ? "; the data changed since, so they are out of date" : ""}.\nThe counts and links here include them: pgRDF 0.6.44 keeps the inferred flag on each row but SPARQL cannot read it, so the console cannot mark which links were inferred.`,
+    stale,
+  };
+}
+
 export const whereLine = (level, model, view = "map") => whereParts(level, model, view).map((p) => (typeof p === "string" ? p : p.text)).join(" · ");

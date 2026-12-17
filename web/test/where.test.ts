@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { classModel, diffModel, iriModel, schemaModel, withInstances } from '../src/graph/drill.js';
-import { whereLine, whereParts } from '../src/graph/where.js';
+import { inferredNote, whereLine, whereParts } from '../src/graph/where.js';
 
 const P = 'http://example.org/p';
 const Q = 'http://example.org/q';
@@ -59,4 +59,16 @@ test('rdf:type drawn as tags counts among the links out', () => {
   const flag = Object.assign((p: string) => (p === T ? 'tag' : 'show'), { sig: 't' });
   const m = iriModel('urn:g', 'urn:t', [{ p: T, o: 'urn:K' }, { p: P, o: 'urn:a' }], [], '', null, flag);
   assert.equal(whereLine({ kind: 'iri', graph: 'urn:g', iri: 'urn:t' }, m), 'term · 2 links out, 0 in · 2 predicates');
+});
+
+test('a level inside a graph with inferred triples says its links include them (SPARQL cannot mark which)', () => {
+  const row = { iri: 'urn:g', asserted: 300, inferred: 100, materialization: 'current' };
+  const n = inferredNote({ kind: 'iri', graph: 'urn:g', iri: 'urn:x' }, row);
+  assert.equal(n?.text, 'incl. 100 inferred');
+  assert.match(n!.title, /25% of it/);
+  assert.match(n!.title, /cannot mark which links were inferred/);
+  assert.equal(inferredNote({ kind: 'class', graph: 'urn:g', cls: 'urn:C' }, { ...row, materialization: 'stale' })?.text, 'incl. 100 inferred (stale)');
+  assert.equal(inferredNote({ kind: 'iri', graph: 'urn:g' }, { ...row, inferred: 0 }), null, 'nothing inferred: nothing said');
+  assert.equal(inferredNote({ kind: 'rows' }, row), null, 'query rows are not one graph');
+  assert.equal(inferredNote({ kind: 'schema', graph: 'urn:g' }, null), null);
 });
