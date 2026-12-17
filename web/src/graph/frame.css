@@ -93,6 +93,8 @@
 .k-edge.decl { stroke-dasharray: 5 3; }
 .k-edge.sub { stroke: var(--dim); stroke-dasharray: 1 3; }
 .k-edge.inst { stroke: var(--cool); stroke-opacity: 0.55; stroke-dasharray: 2 2; }
+/* A graph's two lists: the columns sit beside their hub, so the lines to them stay faint until one is selected. */
+.k-edge.list:not(.hl) { stroke-opacity: 0.5; }
 /* Two graphs compared: what only A holds, what only B holds. */
 .k-edge.gone { stroke: var(--hot); stroke-opacity: 0.55; }
 .k-edge.new { stroke: var(--ok); stroke-opacity: 0.65; }

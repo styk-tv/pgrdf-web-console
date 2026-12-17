@@ -468,7 +468,9 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
     const unpack = (k) => k && { x: k.x, y: k.y, fx: k.pinned ? k.x : undefined, fy: k.pinned ? k.y : undefined };
     model.nodes.forEach((n, i) => {
       const live = old.get(n.id);
-      const kept = unpack(saved.get(n.id));
+      // A box with a spot of its own (a list) goes back to the spot that fits this room; only
+      // where the user pinned it is remembered.
+      const kept = n.tx != null && !saved.get(n.id)?.pinned ? null : unpack(saved.get(n.id));
       // Arriving at a level, where the boxes were left here wins; within a level, where they are now.
       const was = arriving ? (kept || live) : (live || kept);
       if (was) known += 1;

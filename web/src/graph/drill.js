@@ -204,7 +204,7 @@ export function schemaModel(graph, classes, predicates, note = "", complete = nu
     size(leaves, rows.map((r) => r[1]));
     for (const leaf of leaves) {
       nodes.push(leaf);
-      edges.push({ id: `${hub.id}>${leaf.id}`, from: hub.id, to: leaf.id });
+      edges.push({ id: `${hub.id}>${leaf.id}`, from: hub.id, to: leaf.id, kind: "list" });
     }
   };
   part("classes", "classes", classes, "class");
