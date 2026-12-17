@@ -209,7 +209,7 @@ export function QueryPanel({ tab, setTab, sparql, setSparql, onRun, running, sql
           <textarea className="field sparql" spellCheck={false} value={sparql} onChange={(e) => setSparql(e.target.value)}
             onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); onRun(); } }}/>
           <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-            <button className={"btn primary" + (running ? " busy" : "")} disabled={running} onClick={() => onRun()}><Icon name="play" size={9}/>run</button>
+            <button className={"btn primary" + (running ? " busy" : "")} disabled={running} title={running ? "a query is running: wait for its answer" : "run this query (⌘↵)"} onClick={() => onRun()}><Icon name="play" size={9}/>run</button>
             <span className="dim">⌘↵ runs · reads only through this door's posture</span>
           </div>
         </div>
