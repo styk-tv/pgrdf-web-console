@@ -918,6 +918,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
       if (e.key === "f" || e.key === "F") fullScreen();
       else if (e.key === "l" || e.key === "L") setBare((b) => !b);
       else if (e.key === "0") setFitSignal((n) => n + 1);
+      else if (e.key === "+" || e.key === "=") { e.preventDefault(); navRef.current?.zoomBy(1.4); }
+      else if (e.key === "-" || e.key === "_") { e.preventDefault(); navRef.current?.zoomBy(1 / 1.4); }
       else if (e.key === "/") { e.preventDefault(); toggle("graphs", true); setTimeout(() => filterRef.current?.focus(), 0); }
       else if (/^[1-9]$/.test(e.key) && quick[Number(e.key) - 1]) runQuick(quick[Number(e.key) - 1]);
     };

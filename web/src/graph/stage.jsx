@@ -41,6 +41,7 @@ export function Stage({ model, place = "catalog", label = "the stage", selected,
   const sim = useRef(null);
   const view = useRef({ k: 1, x: 0, y: 0, user: false });
   const glideId = useRef(0);
+  const keyZoom = useRef(null);
   const els = useRef({ nodes: new Map(), edges: new Map(), labels: new Map() });
   const byId = useRef(new Map());
   const roomRef = useRef(room);
@@ -298,6 +299,31 @@ export function Stage({ model, place = "catalog", label = "the stage", selected,
       return r ? { x: ((r.x0 + r.x1) / 2 - v.x) / v.k, y: ((r.y0 + r.y1) / 2 - v.y) / v.k } : { x: 0, y: 0 };
     },
     reveal: (id) => { els.current.nodes.get(id)?.focus({ preventScroll: true }); },
+    // The keyboard's zoom (+ and −): about the middle of the free room, eased, and told once
+    // it has come to rest like a zoom by hand (so zooming in brings more here too).
+    zoomBy: (factor) => {
+      const r = focusRoomRef.current || roomRef.current;
+      const cx = r ? (r.x0 + r.x1) / 2 : innerWidth / 2;
+      const cy = r ? (r.y0 + r.y1) / 2 : innerHeight / 2;
+      const from = { ...view.current };
+      // Presses while one is still easing add up: the next aims from where the last was going.
+      const going = keyZoom.current?.id === glideId.current ? keyZoom.current.k : from.k;
+      const to = zoomAbout(from, (going * factor) / from.k, cx, cy);
+      if (to.k === from.k) return;
+      const id = (glideId.current += 1);
+      keyZoom.current = { id, k: to.k };
+      const t0 = performance.now();
+      const dur = 280 * pace();
+      const step = (t) => {
+        if (id !== glideId.current) return;
+        const u = Math.min(1, (t - t0) / dur);
+        const e = 1 - (1 - u) ** 3;
+        Object.assign(view.current, zoomAbout(from, (to.k / from.k) ** e, cx, cy), { user: true });
+        apply();
+        if (u < 1) requestAnimationFrame(step); else settleSoon();
+      };
+      requestAnimationFrame(step);
+    },
     // Lets every pinned box go; the layout eases round them. Says how many were pinned.
     unpin: () => {
       let n = 0;
