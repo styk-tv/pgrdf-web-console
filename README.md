@@ -19,8 +19,9 @@ Needs **pgRDF 0.6.42 or later**. The console reads the engine's public SQL surfa
   - Select a graph to see its counts, inferences, verdict, history and its biggest classes
     (read on the spot when no summary is held yet); select a namespace to list its graphs,
     biggest first. `↵` goes closer: its class map (or its class and predicate lists, key `m`),
-    then a class's instances (40 at a time; `↵` on "+ N more" reads the next page), then one
-    term's links in and out. `⌫` goes back. A line under the trail says what the level holds.
+    then a class's instances (40 at a time; `↵` on "+ N more", or zooming in on it, reads the
+    next page), then one term's links in and out. `⌫` goes back. A line under the trail says
+    what the level holds; its "hidden" count opens the predicates panel.
     Where you are is in the address, so a reload or a shared link lands in the same place.
   - A selected class or term shows its own words in its card: its label, definition and
     comment.
@@ -31,16 +32,18 @@ Needs **pgRDF 0.6.42 or later**. The console reads the engine's public SQL surfa
   - `⇧click` a second graph to compare the two: what only one of them holds, by predicate.
   - `i` goes to any IRI, or finds a term by its label in the graph in focus. `1`–`9` run
     ready-made queries; their rows land in the results deck, where they can be sorted,
-    narrowed, drawn on the stage or saved as CSV. A term already on the stage is marked.
+    narrowed, drawn on the stage or saved as CSV. A term already on the stage is marked, and
+    the results say how many are.
   - `b` saves the current place (level, selection and view) by name; `⇧B` lists your places.
-    Places can be exported to a JSON file and imported again. The places panel also lists
-    the levels visited in this tab.
+    Each place keeps what its level held when saved. Places can be exported to a JSON file
+    and imported again, and the address of the place on the stage can be copied. The places
+    panel also lists the levels visited in this tab.
   - The **view panel** sets the spacing (`[` and `]`), the camera's motion, what the wheel
     does, the colour tone and which lines are drawn. It can also unpin every box or lay a
     level out afresh. `⇧M` shows an overview map while part of the drawing is out of sight.
   - The stage follows a trackpad (two fingers move, pinch zooms), a mouse and touch. Drag a
     box to pin it. The stage can be saved as SVG. Each box is a named button for screen
-    readers.
+    readers, and the graph list works from the keyboard (`/`, then `↓` and `↵`).
   - Panels sit on the window's edges and fold to an icon, and remember it. On a phone, one
     panel at a time slides over the stage.
 - **Text mode** (key `X`): the workbench. It has the SPARQL editor, the generated SQL, a
