@@ -104,9 +104,12 @@ export function catalogModel(graphs, door, opened = new Set(), closed = new Set(
     const parent = parentOf(g.iri);
     const id = `g:${g.iri}`;
     const state = lifecycle(g, verdicts?.get(g.iri));
+    const inferred = g.inferred || 0;
+    const sub = [state, g.materialization === "stale" ? "stale" : "", inferred ? `${compactCount(inferred)} inferred` : ""].filter(Boolean).join(" · ");
     nodes.push({
-      id, kind: "graph", iri: g.iri, label: parent ? localName(g.iri, parent) : g.iri, sub: state,
+      id, kind: "graph", iri: g.iri, label: parent ? localName(g.iri, parent) : g.iri, sub,
       val: compactCount(g.asserted || 0), w: 0, h: 30, state, graph: g,
+      inf: inferred ? inferred / Math.max(1, (g.asserted || 0) + inferred) : 0, stale: g.materialization === "stale",
     });
     edges.push({ id: `${parent ? `ns:${parent}` : doorId}>${id}`, from: parent ? `ns:${parent}` : doorId, to: id });
   }

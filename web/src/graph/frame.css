@@ -96,8 +96,9 @@
 .k-edge.new { stroke: var(--ok); stroke-opacity: 0.65; }
 .kframe .node.s-blank .label { fill: var(--label); font-style: italic; }
 .kframe .node rect.meter { fill: var(--well); } .kframe .node rect.meter-fill { fill: rgba(var(--accent-rgb), 0.55); }
-.k-world.lod-mid .node .sub, .k-world.lod-mid .node rect.meter, .k-world.lod-mid .node rect.meter-fill { display: none; }
-.k-world.lod-far .node.k-graph text, .k-world.lod-far .node rect.meter, .k-world.lod-far .node rect.meter-fill, .k-world.lod-far .node .sub { display: none; }
+.kframe .node rect.meter-inf { fill: var(--teal); } .kframe .node rect.meter-inf.stale { fill: var(--warn); }
+.k-world.lod-mid .node .sub, .k-world.lod-mid .node rect.meter, .k-world.lod-mid .node rect.meter-fill, .k-world.lod-mid .node rect.meter-inf { display: none; }
+.k-world.lod-far .node.k-graph text, .k-world.lod-far .node rect.meter, .k-world.lod-far .node rect.meter-fill, .k-world.lod-far .node rect.meter-inf, .k-world.lod-far .node .sub { display: none; }
 /* Zoomed far out, hub names keep a readable size on screen, over a halo. */
 .k-world.lod-far .node.k-ns .label, .k-world.lod-far .node.k-door .label {
   font-size: calc(11px / var(--k, 1)); paint-order: stroke; stroke: var(--bg); stroke-width: calc(4px / var(--k, 1)); stroke-linejoin: round;

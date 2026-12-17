@@ -587,6 +587,12 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
                 <>
                   <rect className="meter" x={1} y={n.h - 3} width={n.w - 2} height={2}/>
                   <rect className="meter-fill" x={1} y={n.h - 3} width={Math.max(1, (n.w - 2) * n.size)} height={2}/>
+                  {n.inf > 0 && (() => {
+                    // The inferred share of the graph, at the end of its bar (amber when stale).
+                    const full = Math.max(1, (n.w - 2) * n.size);
+                    const w = Math.max(1.5, full * n.inf);
+                    return <rect className={"meter-inf" + (n.stale ? " stale" : "")} x={1 + full - w} y={n.h - 3} width={w} height={2}><title>{`${n.inf < 0.001 ? "<0.1" : Math.round(n.inf * 1000) / 10}% inferred${n.stale ? " · stale: the data changed since" : ""}`}</title></rect>;
+                  })()}
                 </>
               )}
             </g>

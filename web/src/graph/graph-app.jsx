@@ -57,6 +57,7 @@ const readOpen = () => {
 };
 
 const NO_EXPANSION = new Map();
+const pct = (x) => (x > 0 && x < 0.001 ? "<0.1%" : `${Math.round(x * 1000) / 10}%`);
 const uniqueLinks = (ls) => { const seen = new Set(); return ls.filter((l) => { const k = `${l.out}|${l.p}|${l.other?.id}`; return !seen.has(k) && seen.add(k); }); };
 
 // The predicates of the term on the stage, out then in, most links first: from the true counts
@@ -891,7 +892,11 @@ export default function GraphApp({ chrome, theme, openInText }) {
           <dl className="kv">
             <dt>asserted</dt><dd>{LIB.fullCount(g.asserted)}</dd>
             <dt>inferred</dt><dd>{LIB.fullCount(g.inferred)}</dd>
-            <dt>materialized</dt><dd>{g.materialization}</dd>
+            <dt>inferences</dt>
+            <dd>{g.materialization === "never" ? <span className="dim">never materialized</span>
+              : <><span className={g.materialization === "stale" ? "warnc" : "okc"}>{g.materialization}</span>
+                  {g.inferred > 0 && <span className="dim"> · {LIB.fullCount(g.inferred)} inferred, {pct(g.inferred / Math.max(1, g.asserted + g.inferred))} of the graph</span>}
+                  {g.materialization === "stale" && <div className="dim">the data changed since: its inferences are out of date until it is materialized again</div>}</>}</dd>
             <dt>locked</dt><dd>{g.locked ? "yes" : "no"}</dd>
             <dt>counts</dt><dd>{g.verified ? "verified" : <span className="warnc">unverified</span>}</dd>
             {busy.has(g.iri) && <><dt>now</dt><dd className="warnc">{busy.get(g.iri).map((r) => `${r.act}${r.declared?.agent || r.declared?.application_name ? ` by ${r.declared.agent || r.declared.application_name}` : ""} · started ${ago(r.started)}`).join("; ")}</dd></>}

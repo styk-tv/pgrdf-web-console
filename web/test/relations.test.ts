@@ -73,3 +73,21 @@ test('a busy graph marks its box, or the closed namespace that holds it, keeping
   assert.equal(m.has('class:urn:a:1'), false);
   assert.equal(busyMarks(nodes, new Map(), null), null);
 });
+
+test('a catalog box knows its inferred share and whether its inferences are stale', () => {
+  const m = catalogModel([
+    { iri: 'urn:x:a', asserted: 900, inferred: 100, materialization: 'current' },
+    { iri: 'urn:x:b', asserted: 50, inferred: 5, materialization: 'stale' },
+    { iri: 'urn:y', asserted: 10, inferred: 0, materialization: 'never' },
+  ], null);
+  const a = m.nodes.find((n: { iri?: string }) => n.iri === 'urn:x:a');
+  const b = m.nodes.find((n: { iri?: string }) => n.iri === 'urn:x:b');
+  const y = m.nodes.find((n: { iri?: string }) => n.iri === 'urn:y');
+  assert.equal(a.inf, 0.1);
+  assert.equal(a.stale, false);
+  assert.match(a.sub, /materialized · 100 inferred/);
+  assert.equal(b.stale, true);
+  assert.match(b.sub, /stale/);
+  assert.equal(y.inf, 0);
+  assert.equal(y.sub, 'ingested');
+});
