@@ -435,6 +435,12 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const levelFailed = !!level && drill.for === levelKey && !!drill.error;
   const where = useMemo(() => (levelFailed ? [] : whereParts(level, fullModel, prefs.schemaView)), [level, fullModel, prefs.schemaView, levelFailed]);
   const whereText = where.map((p) => (typeof p === "string" ? p : p.text)).join(" · ");
+  // For screen readers: arriving at a level, its line is said once (not on every update).
+  const [arrived, setArrived] = useState({ key: "", text: "" });
+  useEffect(() => {
+    if (!level || !whereText || arrived.key === levelKey) return;
+    setArrived({ key: levelKey, text: `${crumb(level)}: ${whereText}` });
+  }, [level, levelKey, whereText, arrived.key]);
   // The visited list says what each level held, once it has been read.
   useEffect(() => {
     if (!whereText) return;
@@ -1368,6 +1374,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
       )}
       {card && !dockCard && <div className={"k-card" + (narrowRoom ? " sheet" : "")} style={cardStyle}>{card}</div>}
       <div className="k-live" role="status" aria-live="polite">{toast && <div className={"k-toast " + toast.kind}>{toast.text}</div>}</div>
+      <div className="k-sr" role="status" aria-live="polite">{level && arrived.key === levelKey ? arrived.text : ""}</div>
       {help && <Help onClose={closeHelp}/>}
     </div>
   );
