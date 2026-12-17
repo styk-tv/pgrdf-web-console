@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { pressable } from "./press.js";
+import { pressKeys } from "./press.js";
 import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
 import { lifecycle, shortTerm } from "./model.js";
@@ -164,9 +164,9 @@ export function McpPanel({ mcp, onSwitch, switching, toast }) {
       </div>
       <div className="subh">agents · {d.agents?.length ?? 0}</div>
       {(d.agents || []).map((a) => (
-        <div key={a.id} className={"row click" + (openAgent === a.id ? " sel" : "")} aria-expanded={openAgent === a.id} {...pressable(() => setOpenAgent((cur) => (cur === a.id ? null : a.id)))}
+        <div key={a.id} className={"row click" + (openAgent === a.id ? " sel" : "")} onClick={() => setOpenAgent((cur) => (cur === a.id ? null : a.id))}
           title="click for everything the console knows about this agent">
-          <div className="t">
+          <div className="t" {...pressKeys(() => setOpenAgent((cur) => (cur === a.id ? null : a.id)))} aria-expanded={openAgent === a.id}>
             <span className={`led ${a.in_flight ? "acc" : a.active ? "ok" : "ring"}`}/>
             <span className="name">{a.name}{a.version ? <span className="dim"> {a.version}</span> : null}</span>
             <span className="lab numf">{ago(a.last_seen)}</span>
@@ -178,7 +178,7 @@ export function McpPanel({ mcp, onSwitch, switching, toast }) {
             {a.cancels ? <span className="warnc"> · {a.cancels} cancelled</span> : null}
             {a.sub ? ` · ${a.sub}` : ""}
           </small>
-          {openAgent === a.id && <AgentCard a={a}/>}
+          {openAgent === a.id && <div onClick={(e) => e.stopPropagation()}><AgentCard a={a}/></div>}
         </div>
       ))}
       {!d.agents?.length && <div className="dim">No agent has called /mcp since the console started.</div>}

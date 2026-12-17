@@ -1,5 +1,5 @@
 import React, { useRef, useState } from "react";
-import { pressable } from "./press.js";
+import { pressKeys } from "./press.js";
 
 // Places of interest: save where you are (b), go back with one click, rename, put away.
 
@@ -26,8 +26,8 @@ export function PlacesPanel({ list, isHere, pathOf, suggested, canSave, whyNot, 
       </div>
       {!list.length && <div className="dim">No places yet. Press b anywhere on the stage to keep where you are — the level, the trail that led there and what is selected — and come back in one click.</div>}
       {list.map((b) => (
-        <div key={b.id} className={"row click" + (isHere(b) ? " sel" : "")} title={`${pathOf(b)}\ngo there`} {...pressable(() => editing !== b.id && onGo(b), editing !== b.id)}>
-          <div className="t">
+        <div key={b.id} className={"row click" + (isHere(b) ? " sel" : "")} title={`${pathOf(b)}\ngo there`} onClick={() => editing !== b.id && onGo(b)}>
+          <div className="t" {...pressKeys(() => onGo(b), editing !== b.id)} aria-label={`${b.name}: go there`}>
             {editing === b.id ? (
               <input className="field" autoFocus value={draft} aria-label="new name"
                 onClick={(e) => e.stopPropagation()}

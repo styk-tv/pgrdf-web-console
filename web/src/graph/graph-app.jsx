@@ -792,10 +792,10 @@ export default function GraphApp({ chrome, theme, openInText }) {
   // Semantic zoom on the catalog: a closed namespace you zoom in on opens; zooming far out
   // closes again the ones that opened this way (never one you opened or closed yourself).
   const [autoOpen, setAutoOpen] = useState(() => new Set());
-  const onSettle = useCallback(({ k, centre, pos }) => {
+  const onSettle = useCallback(({ k, k0, centre, pos }) => {
     if (!prefs.zoomOpens) return;
-    // Inside a class, zooming in on its "+ N more" box reads the next page beside the others.
-    if (level?.kind === "class" && !pages.reading && zoomPage(model.nodes, pos, centre, k)) { void nextPage(); return; }
+    // Inside a class, zooming in (not out) on its "+ N more" box reads the next page beside the others.
+    if (level?.kind === "class" && !pages.reading && (k0 == null || k > k0) && zoomPage(model.nodes, pos, centre, k)) { void nextPage(); return; }
     if (level) return;
     const pick = zoomPick(model.nodes, pos, centre, k, closed);
     if (pick.open) {
@@ -907,6 +907,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
         return;
       }
       if (e.key === "?" || (e.key === "/" && e.shiftKey)) { help ? closeHelp() : setHelp(true); return; }
+      // Enter on a focused button or link does that button's job, not the stage's.
+      if (e.key === "Enter" && e.target.closest?.("button, a[href]")) return;
       // A box reached by Tab but not yet selected: Enter selects it first.
       const focused = e.target.closest?.(".k-stage g.node")?.dataset.id;
       if (e.key === "Enter" && !selectedNode && focused) { e.preventDefault(); setSelected(focused); return; }
@@ -1351,7 +1353,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
       <div className="k-deck" ref={deckRef}>{PANELS.filter((p) => p.edge === "deck").map(panel)}</div>
 
       {goto && (
-        <div className="k-goto" role="dialog" aria-label="go to an IRI">
+        <div className="k-goto" role="dialog" aria-label="go to an IRI"
+          onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setGoto(null); } }}>
           <input className="field" autoFocus placeholder={focusGraph ? `paste an IRI, or type a name to find in ${crumb({ kind: "schema", graph: focusGraph })} · ↵   (Esc closes)` : "paste an IRI, then ↵   (Esc closes)"} value={goto.text}
             onChange={(e) => setGoto({ text: e.target.value })}
             onKeyDown={(e) => {
@@ -1395,9 +1398,10 @@ export default function GraphApp({ chrome, theme, openInText }) {
           {lensMarks && <span className="dim"> · {lensMarks.size ? "" : "0 on the stage"}</span>}
           {lensMarks?.size > 0 && (
             <button className="lnk" title={"select the next one it marks and fly there (⇧-click: the one before)"}
-              onClick={(e) => select(nextMark([...lensMarks.keys()], selected, e.shiftKey))}>{lensMarks.size} on the stage</button>
+              onClick={(e) => { const id = nextMark([...lensMarks.keys()], selected, e.shiftKey); if (id === selected) navRef.current?.frame?.(); else select(id); }}>{lensMarks.size} on the stage</button>
           )}
-          {lensLinks && lensLinks.edges.size + lensLinks.hubs.size > 0 && <span className="dim links"> · {lensLinks.edges.size + lensLinks.hubs.size} constrained link{lensLinks.edges.size + lensLinks.hubs.size === 1 ? "" : "s"}</span>}
+          {/* Predicate boxes are already counted "on the stage"; the lines between classes are not. */}
+          {lensLinks?.edges.size > 0 && <span className="dim links"> · {lensLinks.edges.size} constrained link{lensLinks.edges.size === 1 ? "" : "s"}</span>}
           <button className="ico" title="take the lens off" onClick={() => setLens(null)}>×</button>
         </div>
       )}

@@ -67,13 +67,18 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
   const onSettleRef = useRef(onSettle);
   onSettleRef.current = onSettle;
   const settleTimer = useRef(0);
-  const settleSoon = () => {
+  // The zoom before the gesture began (`before`, from its first step): so a listener can tell in from out.
+  const settleFrom = useRef(null);
+  const settleSoon = (before) => {
+    if (settleFrom.current == null && Number.isFinite(before)) settleFrom.current = before;
     clearTimeout(settleTimer.current);
     settleTimer.current = setTimeout(() => {
       const v = view.current;
       const r = focusRoomRef.current;
       const centre = r ? { x: ((r.x0 + r.x1) / 2 - v.x) / v.k, y: ((r.y0 + r.y1) / 2 - v.y) / v.k } : { x: 0, y: 0 };
-      onSettleRef.current?.({ k: v.k, centre, pos: byId.current });
+      const k0 = settleFrom.current;
+      settleFrom.current = null;
+      onSettleRef.current?.({ k: v.k, k0, centre, pos: byId.current });
     }, 450);
   };
   useEffect(() => () => clearTimeout(settleTimer.current), []);
@@ -328,6 +333,8 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
       return r ? { x: ((r.x0 + r.x1) / 2 - v.x) / v.k, y: ((r.y0 + r.y1) / 2 - v.y) / v.k } : { x: 0, y: 0 };
     },
     reveal: (id) => { els.current.nodes.get(id)?.focus({ preventScroll: true }); },
+    // The selection's flight again (after a pan away): the same box, framed once more.
+    frame: () => frameRef.current?.(),
     // The keyboard's zoom (+ and −): about the middle of the free room, eased, and told once
     // it has come to rest like a zoom by hand (so zooming in brings more here too).
     zoomBy: (factor) => {
@@ -341,15 +348,18 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
       if (to.k === from.k) return;
       const id = (glideId.current += 1);
       keyZoom.current = { id, k: to.k };
-      const t0 = performance.now();
       const dur = 280 * pace();
+      // Motion "still" (or reduced motion): straight there.
+      if (!dur) { Object.assign(view.current, to, { user: true }); apply(); settleSoon(from.k); return; }
+      const t0 = performance.now();
       const step = (t) => {
         if (id !== glideId.current) return;
-        const u = Math.min(1, (t - t0) / dur);
+        // A frame stamped before t0 counts as the start, never as a step backwards.
+        const u = Math.max(0, Math.min(1, (t - t0) / dur));
         const e = 1 - (1 - u) ** 3;
         Object.assign(view.current, zoomAbout(from, (to.k / from.k) ** e, cx, cy), { user: true });
         apply();
-        if (u < 1) requestAnimationFrame(step); else settleSoon();
+        if (u < 1) requestAnimationFrame(step); else settleSoon(from.k);
       };
       requestAnimationFrame(step);
     },
@@ -557,7 +567,7 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
       // Over the overview, a zoom keeps the middle of the room where it is.
       const r = e.target.closest?.(".k-mini") && roomRef.current;
       const at = r ? { x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2 } : { x: e.clientX, y: e.clientY };
-      if (it.kind === "zoom") { Object.assign(v, zoomAbout(v, it.factor, at.x, at.y)); settleSoon(); }
+      if (it.kind === "zoom") { const k0 = v.k; Object.assign(v, zoomAbout(v, it.factor, at.x, at.y)); settleSoon(k0); }
       else { v.x += it.dx; v.y += it.dy; push(it.dx, it.dy); }
       v.user = true;
       glideId.current += 1;
@@ -621,7 +631,7 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
         Object.assign(view.current, pinchView(pinch.v0, pinch.a0, pinch.b0, a, b));
         view.current.user = true;
         apply();
-        settleSoon();
+        settleSoon(pinch.v0.k);
         return;
       }
       if (!drag) return;
