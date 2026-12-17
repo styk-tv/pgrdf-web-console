@@ -1,5 +1,5 @@
 // What a SHACL lens marks besides its target classes: the links its shapes constrain.
-import { abbreviate } from "../lib/lib.js";
+import { shortTerm } from "./model.js";
 
 const RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 
@@ -10,7 +10,7 @@ export function lensEdges(model, links) {
   for (const e of model.edges) {
     if (!e.from?.startsWith("class:") || !e.to?.startsWith("class:") || e.kind === "sub" || e.kind === "inst") continue;
     const cls = e.from.slice("class:".length);
-    const lines = (e.ps || (e.p ? [e.p] : [])).flatMap((p) => (links.get(`${cls} ${p}`) || []).map((l) => `${abbreviate(p)}: ${l}`));
+    const lines = (e.ps || (e.p ? [e.p] : [])).flatMap((p) => (links.get(`${cls} ${p}`) || []).map((l) => `${shortTerm(p)}: ${l}`));
     if (lines.length) out.set(e.id, lines);
   }
   return out;
@@ -23,15 +23,45 @@ export function lensEdges(model, links) {
  */
 export function lensHubs(model, links) {
   const out = new Map();
-  const centre = model.nodes.find((n) => n.id === "c");
-  if (!links?.size || centre?.role !== "iri") return out;
-  const types = new Set(centre.tags || []);
-  const byId = new Map(model.nodes.map((n) => [n.id, n]));
-  for (const e of model.edges) if (e.from === `h:out:${RDF_TYPE}` && byId.get(e.to)?.iri) types.add(byId.get(e.to).iri);
+  const types = termTypes(model);
+  if (!links?.size || !types) return out;
   for (const n of model.nodes) {
     if (n.role !== "pred" || !n.id.startsWith("h:out:")) continue;
     const lines = [...types].flatMap((t) => links.get(`${t} ${n.iri}`) || []);
     if (lines.length) out.set(n.id, lines);
   }
   return out;
+}
+
+/** The classes of the term at the centre of a term level (tags on its box, or its rdf:type group); null elsewhere. */
+function termTypes(model) {
+  const centre = model.nodes.find((n) => n.id === "c");
+  if (centre?.role !== "iri") return null;
+  const types = new Set(centre.tags || []);
+  const byId = new Map(model.nodes.map((n) => [n.id, n]));
+  for (const e of model.edges) if (e.from === `h:out:${RDF_TYPE}` && byId.get(e.to)?.iri) types.add(byId.get(e.to).iri);
+  return types;
+}
+
+/**
+ * What the lens's shapes ask of one box, for its card: a targeted class (every constrained
+ * predicate), the term at the centre (the same, for its classes), or a predicate box going out
+ * of it (that predicate's constraints). Lines, without repeats; [] when the box has none.
+ */
+export function lensRules(n, model, links) {
+  if (!n || !links?.size) return [];
+  const ask = (classes, only) => {
+    const out = new Set();
+    for (const [k, lines] of links) {
+      const at = k.indexOf(" ");
+      const cls = k.slice(0, at), p = k.slice(at + 1);
+      if (!classes?.has(cls) || (only && p !== only)) continue;
+      for (const l of lines) out.add(only ? l : `${shortTerm(p)}: ${l}`);
+    }
+    return [...out];
+  };
+  if (n.role === "class" && n.iri) return ask(new Set([n.iri]));
+  if (n.id === "c" && n.role === "iri") return ask(termTypes(model));
+  if (n.role === "pred" && n.iri && n.id.startsWith("h:out:")) return ask(termTypes(model), n.iri);
+  return [];
 }

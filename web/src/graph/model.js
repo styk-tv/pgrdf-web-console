@@ -1,5 +1,5 @@
 // What the stage draws, built from answers the server already has: no query per drawing.
-import { compactCount, shortenMiddle } from "../lib/lib.js";
+import { abbreviate, compactCount, shortenMiddle } from "../lib/lib.js";
 
 /** The namespace a graph's name sits in: up to its last `#`, `/` or `:` (scheme kept). */
 export function namespaceOf(iri) {
@@ -11,6 +11,14 @@ export function namespaceOf(iri) {
 
 /** What is left of a name once its namespace is known. */
 export const localName = (iri, ns) => (iri.startsWith(ns) && iri.length > ns.length ? iri.slice(ns.length) : iri);
+
+/** A term as people read it: a known prefix (rdf:type), else its local name. */
+export function shortTerm(iri) {
+  const known = abbreviate(iri);
+  if (known !== iri) return known;
+  const ns = namespaceOf(iri);
+  return ns && ns !== iri ? localName(iri, ns) : iri;
+}
 
 /** Roughly how wide a monospace label draws, in px. */
 const textWidth = (s, px) => Math.ceil(String(s).length * px * 0.61);

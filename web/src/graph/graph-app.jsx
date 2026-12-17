@@ -9,7 +9,7 @@ import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQu
 import { Stage } from "./stage.jsx";
 import { SECTION_HOPS, isolate, widen } from "./section.js";
 import { whereParts } from "./where.js";
-import { lensEdges, lensHubs } from "./lens.js";
+import { lensEdges, lensHubs, lensRules } from "./lens.js";
 import { cardBelow, sheetHeight } from "./room.js";
 import { describe, isAt, readVisited, remember, writeVisited } from "./visited.js";
 import { IMPORTS_LIMIT, importsFrom, importsQueries } from "./imports.js";
@@ -1120,7 +1120,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     const words = level?.kind === "iri" && n.id === "c" ? termWords(d?.out)
       : n.role === "iri" && n.iri && expanded.get(n.iri)?.out ? termWords(expanded.get(n.iri).out)
       : heldWords.key === `${level?.graph} ${n.iri}` ? heldWords.words : null;
-    if (level) return <DrillCard n={n} level={level} graph={graphRow} links={links} words={words} onDrill={() => drillInto(n)} quick={quick} running={running}
+    if (level) return <DrillCard n={n} level={level} graph={graphRow} links={links} words={words} rules={lens?.links ? lensRules(n, model, lens.links) : null} onDrill={() => drillInto(n)} quick={quick} running={running}
       hidden={n.id === "c" ? model.hidden : null} onFlags={() => toggle("preds", true)}
       onExpand={level.kind === "iri" && n.role === "iri" && n.iri ? (expanded.has(n.iri) ? () => collapseTerm(n.iri) : () => void expandTerms([n.iri]))
         : level.kind === "schema" && n.role === "class" && n.iri ? (expanded.has(n.iri) ? () => collapseTerm(n.iri) : () => void expandClass(n.iri)) : null}

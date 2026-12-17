@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { pressable } from "./press.js";
 import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
-import { lifecycle, localName, namespaceOf } from "./model.js";
+import { lifecycle, shortTerm } from "./model.js";
 import { save, toCsv } from "./export.js";
 import { EXPAND_PER_PRED } from "./drill.js";
 import { nextCell, viewRows } from "./rows.js";
@@ -328,17 +328,9 @@ export function ResultsPanel({ result, onPickIri, onDraw, onStage = null }) {
   );
 }
 
-// A term as people read it: a known prefix (rdf:type), else its local name.
-const shortTerm = (iri) => {
-  const known = LIB.abbreviate(iri);
-  if (known !== iri) return known;
-  const ns = namespaceOf(iri);
-  return ns && ns !== iri ? localName(iri, ns) : iri;
-};
-
 // The card for a box below the catalog. What it offers depends on what the box is.
 const ROLE = { graph: "graph", class: "class", pred: "predicate", iri: "term", lit: "literal", blank: "blank node", hub: "group", more: "more links", page: "more instances" };
-export function DrillCard({ n, level, graph, links, words, onDrill, quick, running, onRun, openInText, toast, hidden, onFlags, onExpand, isExpanded, onPick, onPickIri, verdict = null }) {
+export function DrillCard({ n, level, graph, links, words, rules, onDrill, quick, running, onRun, openInText, toast, hidden, onFlags, onExpand, isExpanded, onPick, onPickIri, verdict = null }) {
   const name = n.iri || n.value;
   const closer = level && ((n.role === "class") || (n.role === "iri" && n.id !== "c"));
   return (
@@ -353,6 +345,14 @@ export function DrillCard({ n, level, graph, links, words, onDrill, quick, runni
               {w.text}{w.lang && !w.lang.startsWith("en") ? <span className="dim"> @{w.lang}</span> : null}
             </p>
           ))}
+        </div>
+      )}
+      {/* With a SHACL lens on: what its shapes ask of this box (validate how, against what). */}
+      {rules?.length > 0 && (
+        <div className="rules" title="the constraints the lens's shapes put here (SHACL)">
+          <div className="dim">the shapes ask</div>
+          {rules.slice(0, 8).map((r) => <p key={r}>{r}</p>)}
+          {rules.length > 8 && <p className="dim">… {rules.length - 8} more</p>}
         </div>
       )}
       <dl className="kv">

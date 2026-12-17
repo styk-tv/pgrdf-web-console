@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { constrainedLinks } from '../src/lib/shacl.js';
-import { lensEdges, lensHubs } from '../src/graph/lens.js';
+import { lensEdges, lensHubs, lensRules } from '../src/graph/lens.js';
 import { iriModel } from '../src/graph/drill.js';
 
 const FOAF = 'http://xmlns.com/foaf/0.1/';
@@ -43,4 +43,23 @@ test('at a term of a targeted class, its constrained predicate boxes are marked'
   const mt = iriModel('urn:g', 'urn:ada', out, [], '', null, tagged);
   assert.deepEqual([...lensHubs(mt, links).keys()], [`h:out:${FOAF}name`], 'through the tags on its box');
   assert.equal(lensHubs(m, new Map()).size, 0);
+});
+
+test('the card of a box says what the shapes ask of it', () => {
+  const links = new Map([
+    [`${FOAF}Person ${FOAF}name`, ['minCount 1', 'datatype xsd:string']],
+    [`${FOAF}Person ${FOAF}age`, ['maxCount 1']],
+    [`${FOAF}Agent ${FOAF}name`, ['minCount 1']],
+  ]);
+  assert.deepEqual(lensRules({ id: 'class:x', role: 'class', iri: `${FOAF}Person` }, { nodes: [], edges: [] }, links),
+    ['foaf:name: minCount 1', 'foaf:name: datatype xsd:string', 'foaf:age: maxCount 1']);
+  const out = [{ p: T, o: `${FOAF}Person` }, { p: T, o: `${FOAF}Agent` }, { p: `${FOAF}name`, o: 'Ada', dt: 'http://www.w3.org/2001/XMLSchema#string', lang: '' }];
+  const m = iriModel('urn:g', 'urn:ada', out, [], '');
+  const centre = m.nodes.find((n: any) => n.id === 'c');
+  assert.deepEqual(lensRules(centre, m, links).sort(), ['foaf:age: maxCount 1', 'foaf:name: datatype xsd:string', 'foaf:name: minCount 1'],
+    'its classes together, the same line once');
+  const hub = m.nodes.find((n: any) => n.id === `h:out:${FOAF}name`);
+  assert.deepEqual(lensRules(hub, m, links), ['minCount 1', 'datatype xsd:string'], 'a predicate box: its own lines, without the name');
+  assert.deepEqual(lensRules({ id: 'l1', role: 'lit', value: 'Ada' }, m, links), []);
+  assert.deepEqual(lensRules(centre, m, new Map()), []);
 });
