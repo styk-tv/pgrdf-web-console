@@ -386,7 +386,9 @@ export function DrillCard({ n, level, graph, links, words, rules, onDrill, quick
         {isExpanded && n.notDrawn > 0 && <><dt>more</dt><dd>{n.notDrawn} not drawn ({EXPAND_PER_PRED} per predicate)</dd></>}
         {hidden?.preds > 0 && <><dt>hidden</dt><dd>{hidden.preds} predicate{hidden.preds === 1 ? "" : "s"} · {LIB.fullCount(hidden.links)} links <button className="lnk" title="choose which links are drawn" onClick={onFlags}>change</button></dd></>}
         {/* A class on the map with no line: say why it stands alone rather than show nothing. */}
-        {alone && <><dt>links</dt><dd>none drawn to another class{alone.off > 0
+        {alone && <><dt>links</dt><dd>none drawn to another class{alone.cut
+          ? <span className="dim"> in this section · its links to other classes lie outside it (⇧O shows all)</span>
+          : alone.off > 0
           ? <> · {alone.off} predicate{alone.off === 1 ? "" : "s"} left off this map <button className="lnk" title="choose which links are drawn" onClick={onFlags}>change</button></>
           : <span className="dim"> · its instances link to no other class here</span>}</dd></>}
         <dt>in graph</dt><dd>{level.graph || <span className="dim">several (the rows span graphs)</span>}</dd>

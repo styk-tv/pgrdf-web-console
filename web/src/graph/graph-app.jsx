@@ -5,7 +5,7 @@ import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
 import { typing } from "../shell/keys.js";
 import { catalogModel, graphsUnder, lifecycle, localName, namespaceOf, zoomPick } from "./model.js";
-import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQueries, nameHits, NAME_SCAN_MAX, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, settleFrontier, frontierOf, withInstances, mapPredList, listNarrow, INSTANCES_BESIDE, termWords, zoomPage, READING, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
+import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQueries, nameHits, NAME_SCAN_MAX, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, settleFrontier, frontierOf, withInstances, mapPredList, listNarrow, classLinked, INSTANCES_BESIDE, termWords, zoomPage, READING, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { SECTION_HOPS, isolate, widen } from "./section.js";
 import { whereParts, inferredNote } from "./where.js";
@@ -515,8 +515,9 @@ export default function GraphApp({ chrome, theme, openInText }) {
   // The two lists narrowed by a few letters (a field in the trail): the rest fade.
   const [listText, setListText] = useState("");
   useEffect(() => setListText(""), [levelKey]);
-  const narrowed = useMemo(() => (level?.kind === "schema" && prefs.schemaView === "lists" ? listNarrow(model.nodes, listText) : null),
-    [level?.kind, prefs.schemaView, model, listText]);
+  // (the lists also stand in when a graph has no class map, whatever the switch says)
+  const narrowed = useMemo(() => (level?.kind === "schema" ? listNarrow(model.nodes, listText) : null),
+    [level?.kind, model, listText]);
   const marks = useMemo(() => {
     const base = busyMarks(model.nodes, busy, lensMarks);
     if (!narrowed?.faded.size) return base;
@@ -1221,7 +1222,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
         : level.kind === "schema" && n.role === "class" && n.iri ? (expanded.has(n.iri) ? () => collapseTerm(n.iri) : () => void expandClass(n.iri)) : null}
       isExpanded={!!n.iri && expanded.has(n.iri)}
       onPick={(id) => setSelected(id)} onPickIri={pickIri} verdict={graphRow ? verdictOf(rel, graphRow.iri) : null}
-      alone={onMap && n.role === "class" && !links?.some((l) => l.other?.role === "class" && l.other.id !== n.id) ? { off: fullModel.folded?.preds.length || 0 } : null}
+      alone={onMap && n.role === "class" && !links?.some((l) => l.other?.role === "class" && l.other.id !== n.id)
+        ? { off: fullModel.folded?.preds.length || 0, cut: !!model.section && classLinked(fullModel, n.id) } : null}
       onRun={runQuick} openInText={openInText} toast={say}/>;
     if (n.kind === "graph") {
       const g = n.graph;
@@ -1410,7 +1412,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
             </span>
           )}
           {level?.kind === "schema" && prefs.schemaView === "map" && model.left > 0 && <span className="hint">{model.left} more classes not drawn</span>}
-          {level?.kind === "schema" && prefs.schemaView === "lists" && model.nodes.some((n) => n.tx != null) && (
+          {level?.kind === "schema" && model.nodes.some((n) => n.tx != null) && (
             <span className="k-narrow">
               <input className="field" type="search" value={listText} placeholder="narrow the lists" aria-label="show the classes and predicates whose name holds this text; ↵ steps through them"
                 onChange={(e) => {

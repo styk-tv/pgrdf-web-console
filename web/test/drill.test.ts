@@ -581,3 +581,15 @@ test('the two lists narrow by a few letters: the leaves that do not match fade, 
   assert.equal(n.of, 4);
   assert.equal(listNarrow(m.nodes, '  '), null, 'nothing typed: nothing narrowed');
 });
+
+test("classLinked: a line to another class counts, a self-loop or a line to a non-class does not", async () => {
+  const { classLinked } = await import("../src/graph/drill.js");
+  const model = {
+    nodes: [{ id: "a", role: "class" }, { id: "b", role: "class" }, { id: "c", role: "class" }, { id: "i", role: "instance" }],
+    edges: [{ from: "a", to: "b" }, { from: "c", to: "c" }, { from: "i", to: "c" }],
+  };
+  assert.equal(classLinked(model, "a"), true, "a links to b");
+  assert.equal(classLinked(model, "b"), true, "b is linked from a");
+  assert.equal(classLinked(model, "c"), false, "a self-loop and an instance are not another class");
+  assert.equal(classLinked(null, "a"), false, "no model, no link");
+});

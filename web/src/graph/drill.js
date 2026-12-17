@@ -315,6 +315,15 @@ export function classMapModel(graph, part, counts = null, flag = null) {
 }
 
 /** The predicates linking classes on a class map (the summary's links part), most links first: for the predicates panel. */
+// Does a class box have a line to another class in this model (a section may have cut it)?
+export function classLinked(model, id) {
+  const role = new Map((model?.nodes || []).map((n) => [n.id, n.role]));
+  return (model?.edges || []).some((e) => {
+    const other = e.from === id ? e.to : e.to === id ? e.from : null;
+    return other != null && other !== id && role.get(other) === "class";
+  });
+}
+
 export function mapPredList(part) {
   const by = new Map();
   for (const [a, p, b, n] of part?.links || []) {
