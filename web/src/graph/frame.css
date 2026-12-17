@@ -328,6 +328,7 @@
   background: var(--panel); border: 1px solid var(--border-bright); padding: 8px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 .k-goto .field { font-size: 12px; padding: 6px 8px; }
 .k-goto .row { margin-top: 2px; }
+.k-goto .k-hits { max-height: 34vh; overflow: auto; }
 .kframe.bare .k-goto { display: none; }
 
 /* Lost the server or the database. */

@@ -9,7 +9,7 @@ const KEYS = [
   ["L", "hide every control"],
   ["0", "fit the stage to the window"],
   ["/", "filter the graphs"],
-  ["i", "go to any IRI: where it lives, then explore it"],
+  ["i", "go to any IRI (where it lives), or find a name in the graph in focus"],
   ["1 – 9", "run a quick query for the graph in focus"],
   ["← ↑ → ↓", "select the nearest box that way"],
   ["Tab · ⇧Tab", "walk round the selected box's neighbours"],

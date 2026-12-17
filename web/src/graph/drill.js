@@ -449,6 +449,28 @@ export function trailFromSearch(search) {
 }
 
 
+// ─── find by name ───
+// Words typed in the go-to field, looked for in the graph in focus: labels first (rdfs:label,
+// skos:prefLabel), then subjects with a type whose IRI holds the words. Case does not matter.
+export const NAME_HITS = 50;
+export const NAME_SCAN_MAX = 2_000_000;
+/** A SPARQL string literal's body: backslash, quote and line breaks escaped. */
+export const sparqlString = (t) => String(t).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r");
+export function nameQueries(graph, text) {
+  const w = sparqlString(String(text).trim().toLowerCase());
+  return {
+    labels: `SELECT ?s ?label WHERE { GRAPH <${graph}> { ?s ?p ?label FILTER(?p IN (<${NS.rdfs}label>, <${NS.skos}prefLabel>)) FILTER(CONTAINS(LCASE(STR(?label)), "${w}")) } } LIMIT ${NAME_HITS}`,
+    iris: `SELECT DISTINCT ?s WHERE { GRAPH <${graph}> { ?s a ?c FILTER(CONTAINS(LCASE(STR(?s)), "${w}")) } } LIMIT ${NAME_HITS}`,
+  };
+}
+/** The hits, labelled ones first, each subject once; blank nodes cannot be explored and are left out. */
+export function nameHits(labelRows, iriRows) {
+  const seen = new Map();
+  for (const r of labelRows || []) if (isIri(r.s) && !seen.has(r.s)) seen.set(r.s, { s: r.s, label: String(r.label ?? "") });
+  for (const r of iriRows || []) if (isIri(r.s) && !seen.has(r.s)) seen.set(r.s, { s: r.s, label: "" });
+  return [...seen.values()].slice(0, NAME_HITS);
+}
+
 // ─── two graphs compared ───
 // The engine's difference between graph A and graph B: what only A holds (removed, going
 // from A to B), what only B holds (added), and what they share. A box per predicate and per

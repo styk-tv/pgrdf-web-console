@@ -4,7 +4,7 @@ import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
 import { typing } from "../shell/keys.js";
 import { catalogModel, lifecycle, localName, namespaceOf } from "./model.js";
-import { schemaModel, classMapModel, classModel, diffModel, diffBindings, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, splitFrontier, frontierOf, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
+import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQueries, nameHits, NAME_SCAN_MAX, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, splitFrontier, frontierOf, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { IMPORTS_LIMIT, importsFrom, importsQueries } from "./imports.js";
 import { relationsIndex, relationPairs, verdictOf, verdictWords, ago, busyMarks } from "./relations.js";
@@ -706,9 +706,36 @@ export default function GraphApp({ chrome, theme, openInText }) {
     return () => removeEventListener("keydown", onKey);
   }, [quick, runQuick, toggle, selectedNode, drillInto, trail.length, goTo, help, closeHelp, selected, model, prefs, setPrefs, say, saveHere, expanded, expandTerms, collapseTerm, note, fullScreen, level]);
 
+  // Words, not an IRI: look for them by name in the graph in focus. The list stays open while
+  // you visit each hit (↵ goes to the next).
+  const findName = useCallback(async (text) => {
+    const words = text.trim();
+    if (!focusGraph) { setGoto({ text, error: "select a graph first: names are looked for in the graph in focus (or paste an IRI)" }); return; }
+    if (words.length < 2) { setGoto({ text, error: "type at least two letters" }); return; }
+    setGoto({ text, loading: true });
+    const g = focusGraph;
+    const row = graphs.find((x) => x.iri === g);
+    const big = (row?.asserted || 0) + (row?.inferred || 0) > NAME_SCAN_MAX;
+    const q = nameQueries(g, words);
+    const [lab, iri] = await Promise.all([
+      API.call("query", { query: q.labels, limit_rows: 50, timeout_s: 20 }),
+      big ? Promise.resolve(null) : API.call("query", { query: q.iris, limit_rows: 50, timeout_s: 20 }),
+    ]);
+    if (lab?.outcome !== "result") { setGoto({ text, error: lab ? LIB.outcomeLine(lab) : "the request was dropped" }); return; }
+    const hits = nameHits(lab.data.rows, iri?.outcome === "result" ? iri.data.rows : []);
+    setGoto({ text, graph: g, names: hits, at: -1, big, words });
+  }, [focusGraph, graphs]);
+  const visitName = useCallback((i) => {
+    const h = goto?.names?.[i];
+    if (!h) return;
+    setGoto({ ...goto, at: i });
+    setSelected(null);
+    setTrail([{ kind: "schema", graph: goto.graph }, { kind: "iri", graph: goto.graph, iri: h.s }]);
+  }, [goto]);
+
   const findIri = useCallback(async (text) => {
     const iri = text.trim().replace(/^<|>$/g, "");
-    if (!isIri(iri)) { setGoto({ text, error: "that is not an IRI that SPARQL can write" }); return; }
+    if (!isIri(iri)) { void findName(text); return; }
     setGoto({ text, loading: true });
     const q = whereQueries(iri);
     const [out, inn] = await Promise.all([
@@ -718,7 +745,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     const bad = [out, inn].find((o) => o?.outcome !== "result");
     if (bad || !out || !inn) { setGoto({ text, error: bad ? LIB.outcomeLine(bad) : "the request was dropped" }); return; }
     setGoto({ text, iri, where: whereFrom(out.data.rows, inn.data.rows, focusGraph) });
-  }, [focusGraph]);
+  }, [focusGraph, findName]);
   const goExplore = useCallback((g, iri) => {
     setGoto(null);
     setSelected(null);
@@ -1008,11 +1035,16 @@ export default function GraphApp({ chrome, theme, openInText }) {
       )}
       {goto && (
         <div className="k-goto" role="dialog" aria-label="go to an IRI">
-          <input className="field" autoFocus placeholder="paste an IRI, then ↵   (Esc closes)" value={goto.text}
+          <input className="field" autoFocus placeholder={focusGraph ? `paste an IRI, or type a name to find in ${crumb({ kind: "schema", graph: focusGraph })} · ↵   (Esc closes)` : "paste an IRI, then ↵   (Esc closes)"} value={goto.text}
             onChange={(e) => setGoto({ text: e.target.value })}
             onKeyDown={(e) => {
               if (e.key === "Escape") { e.stopPropagation(); setGoto(null); }
-              else if (e.key === "Enter") { e.preventDefault(); if (goto.where?.length && goto.iri === goto.text.trim().replace(/^<|>$/g, "")) goExplore(goto.where[0].g, goto.iri); else void findIri(goto.text); }
+              else if (e.key === "Enter") {
+                e.preventDefault();
+                if (goto.where?.length && goto.iri === goto.text.trim().replace(/^<|>$/g, "")) goExplore(goto.where[0].g, goto.iri);
+                else if (goto.names?.length && goto.words === goto.text.trim()) visitName(e.shiftKey ? Math.max(0, goto.at - 1) : (goto.at + 1) % goto.names.length);
+                else void findIri(goto.text);
+              }
             }}/>
           {goto.loading && <div className="dim">looking in every graph…</div>}
           {goto.error && <div className="badc">{goto.error}</div>}
@@ -1026,6 +1058,17 @@ export default function GraphApp({ chrome, theme, openInText }) {
             </div>
           ))}
           {goto.where?.length > 0 && <small className="dim">↵ explores it in the first graph; click another to go there.</small>}
+          {goto.names && !goto.names.length && <div className="dim">Nothing named like that in this graph{goto.big ? " (labels only: it is too large to scan its IRIs)" : ""}.</div>}
+          {goto.names?.length > 0 && (
+            <div className="k-hits">
+              {goto.names.map((h, i) => (
+                <div key={h.s} className={"row click" + (i === goto.at ? " sel" : "")} onClick={() => visitName(i)} title={h.s}>
+                  <div className="t"><span className="name">{h.label || LIB.abbreviate(h.s)}</span>{h.label && <span className="lab">{LIB.shortenMiddle(LIB.abbreviate(h.s), 40)}</span>}</div>
+                </div>
+              ))}
+            </div>
+          )}
+          {goto.names?.length > 0 && <small className="dim">{goto.names.length}{goto.names.length >= 50 ? "+" : ""} found · ↵ next, ⇧↵ back · the list stays while you look{goto.big ? " · labels only (large graph)" : ""}</small>}
         </div>
       )}
       {lens && (

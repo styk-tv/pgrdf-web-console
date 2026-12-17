@@ -323,3 +323,13 @@ test('two graphs with the same short name are told apart by where they differ', 
   assert.deepEqual(distinctNames('urn:x:a', 'urn:y:b'), ['a', 'b']);
   assert.deepEqual(distinctNames('http://e.org/v1/onto.ttl', 'http://e.org/v2/onto.ttl'), ['v1', 'v2']);
 });
+
+test('find by name: the words are escaped into the query, hits come labelled first and once', async () => {
+  const { nameQueries, nameHits, sparqlString } = await import('../src/graph/drill.js');
+  assert.equal(sparqlString('a"b\\c\nd'), 'a\\"b\\\\c\\nd');
+  const q = nameQueries('urn:g', '  Act"x ');
+  assert.match(q.labels, /CONTAINS\(LCASE\(STR\(\?label\)\), "act\\"x"\)/);
+  assert.match(q.iris, /GRAPH <urn:g>/);
+  const hits = nameHits([{ s: 'urn:a', label: 'Alpha' }, { s: '_:b', label: 'blank' }, { s: 'urn:a', label: 'again' }], [{ s: 'urn:a' }, { s: 'urn:c' }]);
+  assert.deepEqual(hits, [{ s: 'urn:a', label: 'Alpha' }, { s: 'urn:c', label: '' }]);
+});
