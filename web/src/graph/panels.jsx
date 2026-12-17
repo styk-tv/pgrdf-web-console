@@ -280,7 +280,7 @@ const shortTerm = (iri) => {
 };
 
 // The card for a box below the catalog. What it offers depends on what the box is.
-const ROLE = { graph: "graph", class: "class", pred: "predicate", iri: "term", lit: "literal", blank: "blank node", hub: "group", more: "more links" };
+const ROLE = { graph: "graph", class: "class", pred: "predicate", iri: "term", lit: "literal", blank: "blank node", hub: "group", more: "more links", page: "more instances" };
 export function DrillCard({ n, level, graph, links, words, onDrill, quick, running, onRun, openInText, toast, hidden, onFlags, onExpand, isExpanded, onPick, onPickIri, verdict = null }) {
   const name = n.iri || n.value;
   const closer = level && ((n.role === "class") || (n.role === "iri" && n.id !== "c"));
@@ -333,6 +333,7 @@ export function DrillCard({ n, level, graph, links, words, onDrill, quick, runni
         {onExpand && <button className="btn" onClick={onExpand}
           title={n.role === "class" ? (isExpanded ? "take its instances off the map (⇧E)" : "draw a few of its instances beside it (e or double-click)") : (isExpanded ? "take its links off the drawing (⇧E)" : "add its links to this drawing, beside it (e or double-click)")}>
           {isExpanded ? "collapse" : n.role === "class" ? "instances here" : "expand here"}</button>}
+        {n.role === "page" && <button className="btn primary" disabled={n.state === "reading"} onClick={onDrill} title="read the next page and draw it beside these (Enter)">the next page ⟶</button>}
         {(n.role === "pred" || n.role === "more") && <button className="btn primary" disabled={running} onClick={onDrill} title="all of them, in the results (Enter)">{n.role === "more" ? "all of them ⟶" : "uses ⟶"}</button>}
         {n.role === "graph" && quick.slice(0, 4).map((q, i) => (
           <button key={q.key} className={"btn" + (q.warning ? " heavy" : "")} disabled={running} title={`${q.description}${q.warning ? `\n⚠ ${q.warning}` : ""} (${i + 1})`} onClick={() => onRun(q)}>{q.label}</button>

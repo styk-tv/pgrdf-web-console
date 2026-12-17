@@ -59,7 +59,8 @@ test('the schema level before its parts arrive is only the graph', () => {
 
 test('the class level: instances point at their class, each drawn once', () => {
   const m = classModel(G, 'urn:ds41f#RouteFamily', 16, [{ s: 'urn:ds41f/Y.k16.j0' }, { s: 'urn:ds41f/Y.k16.j1' }, { s: 'urn:ds41f/Y.k16.j0' }]);
-  assert.equal(m.nodes.length, 3);
+  assert.equal(m.nodes.filter((n: { id: string }) => n.id !== 'page').length, 3);
+  assert.equal(m.nodes.at(-1).id, 'page', '13 not read yet: a box for the next page');
   assert.equal(m.nodes[0].sub, '2 of 16 shown');
   assert.ok(m.edges.every((e: { to: string }) => e.to === 'c'));
   // A nameless instance is named as a blank node, not by its raw id.
@@ -449,4 +450,21 @@ test('the predicates field narrows by short or full name, any case', async () =>
   assert.equal(narrowPreds(ps, 'label').length, 2);
   assert.equal(narrowPreds(ps, ' ').length, 3);
   assert.equal(narrowPreds(ps, 'w3.org/ns/prov').length, 1);
+});
+
+test('a class with more instances than drawn gets a box that reads the next page', async () => {
+  const { classModel, drillQueries, READING } = await import('../src/graph/drill.js');
+  const rows = [{ s: 'urn:x:a' }, { s: 'urn:x:b' }];
+  const m = classModel('urn:g', 'urn:x:C', 100, rows);
+  const page = m.nodes.find((n: { id: string }) => n.id === 'page');
+  assert.equal(page.label, '+ 98 more');
+  assert.equal(page.sub, '↵ the next 40');
+  assert.equal(m.nodes[0].sub, '2 of 100 shown', 'the page box is not counted as drawn');
+  assert.equal(classModel('urn:g', 'urn:x:C', 2, rows).nodes.some((n: { id: string }) => n.id === 'page'), false);
+  // Unknown count: a box while the last page came back full.
+  assert.equal(classModel('urn:g', 'urn:x:C', null, rows, '', { more: true }).nodes.find((n: { id: string }) => n.id === 'page').label, '+ more');
+  assert.equal(classModel('urn:g', 'urn:x:C', null, rows).nodes.some((n: { id: string }) => n.id === 'page'), false);
+  assert.equal(classModel('urn:g', 'urn:x:C', 100, rows, '', { paging: true }).nodes.find((n: { id: string }) => n.id === 'page').sub, READING);
+  assert.match(drillQueries.instances('urn:g', 'urn:x:C', 40, 80), /LIMIT 40 OFFSET 80$/);
+  assert.match(drillQueries.instances('urn:g', 'urn:x:C'), /LIMIT 40$/);
 });

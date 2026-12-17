@@ -46,6 +46,8 @@ const PANELS = [
 ];
 const DEFAULT_OPEN = { graphs: true, queries: true, shacl: false, view: false, preds: false, places: false, mcp: true, door: false, calls: true, log: false, query: false, results: false };
 const PANEL_W = 272;
+// A class level draws at most this many instances, a page at a time.
+const PAGES_CAP = 400;
 const CARD_W = 310;
 
 // A narrow window starts with fewer panels open, so the stage keeps room; after that the
@@ -306,6 +308,9 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const levelKeyRef = useRef(levelKey);
   levelKeyRef.current = levelKey;
   const expanded = expansion.for === levelKey ? expansion.items : NO_EXPANSION;
+  // A class's instances past the first page, read a page at a time (the "+ N more" box).
+  const [pagesState, setPages] = useState({ for: "", rows: [], full: false, reading: false });
+  const pages = pagesState.for === levelKey ? pagesState : { for: levelKey, rows: [], full: false, reading: false };
   useEffect(() => {
     if (!level) return undefined;
     if (level.kind === "rows") { setDrill({ for: levelKey }); return undefined; }
@@ -385,12 +390,17 @@ export default function GraphApp({ chrome, theme, openInText }) {
       // At this level an expansion is a class with some of its instances beside it.
       return withInstances(map?.nodes.length ? map : schemaModel(graphRow || { iri: level.graph }, d.classes, d.predicates, note), expanded);
     }
-    if (level.kind === "class") return classModel(level.graph, level.cls, level.count, d.rows, note);
+    if (level.kind === "class") {
+      const rows = d.rows ? [...d.rows, ...pages.rows] : d.rows;
+      // Unknown count: there may be more while the last page read came back full.
+      const more = pages.rows.length ? pages.full : (d.rows?.length || 0) >= INSTANCES;
+      return classModel(level.graph, level.cls, level.count, rows, note, { more, paging: pages.reading });
+    }
     if (level.kind === "diff") return d.diff ? diffModel(d.diff, level.a, level.b) : { key: `diff:${level.a}:${level.b}:-`, nodes: [{ id: "c", kind: "door", label: "A ↔ B", sub: note || READING, val: "", w: 0, h: 38, state: d.error ? undefined : "reading" }], edges: [] };
     if (level.kind === "rows") return pinned ? rowsModel(pinned.cols, pinned.rows, level.label) : { key: "rows:none", nodes: [], edges: [] };
     return expandModel(iriModel(level.graph, level.iri, d.out, d.in, note, d.degrees, flag), expanded, flag);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [graphs, door, opened, closed, keepOpen, levelKey, drill, graphRow, pinned, imports, prefs.imports, flag, expanded, verdicts, relPairs, prefs.verdicts, prefs.schemaView]);
+  }, [graphs, door, opened, closed, keepOpen, levelKey, drill, graphRow, pinned, imports, prefs.imports, flag, expanded, verdicts, relPairs, prefs.verdicts, prefs.schemaView, pages]);
   // A section of this level (o): the selection and what is near it, the rest set aside.
   const [sectionState, setSection] = useState(null);
   const section = sectionState?.for === levelKey ? sectionState : null;
@@ -487,6 +497,24 @@ export default function GraphApp({ chrome, theme, openInText }) {
     });
     note(`${Math.min(rows.length, INSTANCES_BESIDE)}${rows.length > INSTANCES_BESIDE ? "+" : ""} instance${rows.length === 1 ? "" : "s"} of ${LIB.abbreviate(cls)} beside it`);
   }, [level, levelKey, say, note]);
+  // The next page of a class's instances, beside the ones drawn.
+  const nextPage = useCallback(async () => {
+    if (level?.kind !== "class" || pages.reading) return;
+    const at = levelKey;
+    const first = drill.for === at ? drill.rows?.length || 0 : 0;
+    const offset = first + pages.rows.length;
+    if (offset >= PAGES_CAP) { say(`${PAGES_CAP} instances drawn: the quick query "Instances of the class" lists the rest as rows`); return; }
+    setPages({ ...pages, for: at, reading: true });
+    const o = await API.call("query", { query: drillQueries.instances(level.graph, level.cls, INSTANCES, offset), limit_rows: INSTANCES, timeout_s: 20 });
+    if (levelKeyRef.current !== at) return;
+    if (o?.outcome !== "result") { setPages({ ...pages, for: at, reading: false }); say(`could not read the next instances: ${LIB.outcomeLine(o)}`, "bad"); return; }
+    const got = o.data.rows || [];
+    setPages({ for: at, rows: [...pages.rows, ...got], full: got.length >= INSTANCES, reading: false });
+    // The box stays selected while there is more (↵ again reads on); with the last page it goes.
+    const left = level.count != null ? offset + got.length < level.count : got.length >= INSTANCES;
+    if (!left) { setSelected((id) => (id === "page" ? null : id)); setFitSignal((n) => n + 1); }
+    note(got.length ? `${got.length} more instance${got.length === 1 ? "" : "s"} of ${LIB.abbreviate(level.cls)}` : "no more instances");
+  }, [level, levelKey, drill, pages, say, note]);
   const collapseTerm = useCallback((iri) => {
     setExpansion((prev) => {
       if (prev.for !== levelKey || !prev.items.has(iri)) return prev;
@@ -672,8 +700,9 @@ export default function GraphApp({ chrome, theme, openInText }) {
     else if (n.role === "pred" && n.iri && level.kind === "iri") void runQuery(drillQueries.along(level.graph, level.iri, n.iri, n.id.startsWith("h:in:") ? "in" : "out"), n.label);
     else if (n.role === "pred" && n.iri) void runQuery(drillQueries.uses(level.graph, n.iri), `uses of ${n.label}`);
     else if (n.role === "more") void runQuery(drillQueries.along(level.graph, level.iri, n.iri, n.dir), `${n.dir === "in" ? "links in" : "links out"}: ${n.iri}`);
+    else if (n.role === "page") void nextPage();
     else if (n.role === "blank") say("a blank node has no name to look it up by: the engine cannot be asked about it on its own");
-  }, [level, push, runQuery, say, diffRows]);
+  }, [level, push, runQuery, say, diffRows, nextPage]);
 
   // ─── selection ───
   // Clicking a namespace opens or closes it as well as selecting it.
@@ -1087,6 +1116,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
           const n = nodeById.get(id);
           if (level?.kind === "iri" && n?.role === "iri" && n.iri) void expandTerms([n.iri]);
           else if (level?.kind === "schema" && n?.role === "class" && n.iri) void expandClass(n.iri);
+          else if (n?.role === "page") void nextPage();
         }}
         focusRoom={room && selectedNode && !bare && !dockCard ? (narrowRoom ? { ...room, y1: room.y1 - sheetH - 12 } : { ...room, x1: room.x1 - CARD_W - 20, wx1: Math.min(room.wx1, room.x1 - CARD_W - 20) }) : room}/>
       <div className="k-veil"/>

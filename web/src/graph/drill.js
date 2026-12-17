@@ -88,7 +88,9 @@ export function heldClasses(shape, max = 6) {
 }
 
 export const drillQueries = {
-  instances: (graph, cls, limit = INSTANCES) => `SELECT ?s WHERE { GRAPH <${graph}> { ?s a <${cls}> } } LIMIT ${limit}`,
+  // A page further on reads from `offset` (no ORDER BY: sorting a big class costs more than the
+  // page is worth; a term met twice is drawn once).
+  instances: (graph, cls, limit = INSTANCES, offset = 0) => `SELECT ?s WHERE { GRAPH <${graph}> { ?s a <${cls}> } } LIMIT ${limit}${offset > 0 ? ` OFFSET ${offset}` : ""}`,
   // DATATYPE and LANG say which objects are literals (a language-tagged literal has no
   // DATATYPE on pgRDF 0.6.44, so both are read).
   out: (graph, iri, limit = LINKS) => `SELECT ?p ?o (DATATYPE(?o) AS ?dt) (LANG(?o) AS ?lang) WHERE { GRAPH <${graph}> { <${iri}> ?p ?o } } LIMIT ${limit}`,
@@ -320,7 +322,7 @@ export function withInstances(base, opened) {
 }
 
 // One class and the instances read for it.
-export function classModel(graph, cls, count, rows, note = "") {
+export function classModel(graph, cls, count, rows, note = "", { more = false, paging = false } = {}) {
   const shown = rows || [];
   const center = {
     id: "c", kind: "door", role: "class", iri: cls, label: short(cls),
@@ -341,6 +343,14 @@ export function classModel(graph, cls, count, rows, note = "") {
     edges.push({ id: `${id}>c`, from: id, to: "c" });
   }
   const drawn = nodes.length - 1;
+  // More than is drawn: a box that reads the next page (↵ or a click on its card's button).
+  const rest = count != null ? count - shown.length : null;
+  if (!note && (rest > 0 || (rest == null && more))) {
+    const next = Math.min(INSTANCES, rest ?? INSTANCES);
+    nodes.push({ id: "page", kind: "graph", role: "page", label: rest != null ? `+ ${compactCount(rest)} more` : "+ more",
+      sub: paging ? READING : `↵ the next ${next}`, val: "", w: 0, h: 30, state: paging ? "reading" : "lit" });
+    edges.push({ id: "page>c", from: "page", to: "c" });
+  }
   if (!note) {
     center.sub = !drawn && Array.isArray(rows) ? "no instances here"
       : count != null ? `${drawn} of ${compactCount(count)} shown` : `${drawn} shown`;
