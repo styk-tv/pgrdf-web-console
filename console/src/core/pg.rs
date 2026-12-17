@@ -12,7 +12,7 @@ use deadpool::managed::{self, Metrics, Object, PoolError, RecycleError, RecycleR
 use futures::future::poll_fn;
 use tokio_postgres::{AsyncMessage, CancelToken, Client, NoTls, SimpleQueryMessage};
 
-use super::config::CoreConfig;
+use super::config::{CoreConfig, PgConfig};
 use super::db::{Answer, Backend, Canceller, Checkout, Notice, Session};
 use super::outcome::DbError;
 
@@ -91,19 +91,28 @@ pub struct PgBackend {
     listeners: Listeners,
 }
 
+/// How every connection is opened. `standard_conforming_strings` is pinned on in the startup
+/// packet (no extra round trip): the statements quote values by doubling `'` only, which is
+/// safe exactly when backslashes in a plain literal are ordinary characters.
+pub fn connect_config(pg: &PgConfig) -> tokio_postgres::Config {
+    let mut c = tokio_postgres::Config::new();
+    c.host(&pg.host)
+        .port(pg.port)
+        .dbname(&pg.database)
+        .user(&pg.user)
+        .application_name("pgrdf-web-console")
+        .options("-c standard_conforming_strings=on")
+        .connect_timeout(CONNECT_TIMEOUT);
+    if let Some(pw) = &pg.password {
+        c.password(pw);
+    }
+    c
+}
+
 impl PgBackend {
     /// The pool holds the read connections plus one for the long-call lane.
     pub fn open(config: &CoreConfig) -> Result<Self, String> {
-        let mut pg = tokio_postgres::Config::new();
-        pg.host(&config.pg.host)
-            .port(config.pg.port)
-            .dbname(&config.pg.database)
-            .user(&config.pg.user)
-            .application_name("pgrdf-web-console")
-            .connect_timeout(CONNECT_TIMEOUT);
-        if let Some(pw) = &config.pg.password {
-            pg.password(pw);
-        }
+        let pg = connect_config(&config.pg);
         let listeners: Listeners = Arc::default();
         let pool = Pool::builder(PgManager {
             config: pg,
@@ -238,5 +247,23 @@ impl Canceller for PgCanceller {
     async fn cancel(&self) {
         // PostgreSQL's own cancel request, on a new socket: no pooled connection is used.
         let _ = self.0.cancel_query(NoTls).await;
+    }
+}
+
+#[cfg(test)]
+mod connect_tests {
+    use super::*;
+
+    #[test]
+    fn every_connection_pins_standard_conforming_strings() {
+        let c = connect_config(&PgConfig {
+            host: "127.0.0.1".into(),
+            port: 5432,
+            database: "db".into(),
+            user: "u".into(),
+            password: None,
+        });
+        assert_eq!(c.get_options(), Some("-c standard_conforming_strings=on"));
+        assert_eq!(c.get_application_name(), Some("pgrdf-web-console"));
     }
 }
