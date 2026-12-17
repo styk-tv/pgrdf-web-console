@@ -5,7 +5,7 @@
 // Every query names its graph: without GRAPH, pgRDF reads the union of all graphs.
 import { abbreviate, compactCount, sparqlSafe } from "../lib/lib.js";
 import { namespaceOf, localName, sizeNodes } from "./model.js";
-import { OWL_THING } from "./flags.js";
+import { OWL_THING, NS } from "./flags.js";
 
 export const INSTANCES = 40;
 // A predicate shows this many terms; the rest are one "+ N more" box.
@@ -128,6 +128,73 @@ export function schemaModel(graph, classes, predicates, note = "") {
   part("predicates", "predicates", predicates, "pred");
   sizeNodes(nodes);
   return { key: `schema:${g.iri}:${classes?.length ?? "-"}:${predicates?.length ?? "-"}`, nodes, edges };
+}
+
+// ─── the class map ───
+// A graph's classes and how they connect, from the summary's class-map part: data graphs by
+// the links their instances make (class —p→ class, with counts), ontologies by what they
+// declare (domain —property→ range) and their subclass tree. W3C vocabulary links the flags
+// fold (owl:Class —rdfs:domain→ …) are meta, not the map: they are left out.
+export const MAP_CLASSES = 80;
+const SUBCLASS = `${NS.rdfs}subClassOf`;
+const isDatatype = (t) => typeof t === "string" && (t.startsWith(NS.xsd) || t === `${NS.rdfs}Literal` || t === `${NS.rdf}langString` || t === `${NS.rdf}PlainLiteral` || t === `${NS.rdf}HTML` || t === `${NS.rdf}XMLLiteral`);
+
+export function classMapModel(graph, part, counts = null, flag = null) {
+  const g = graph || {};
+  const pairs = new Map();
+  const degree = new Map();
+  const loops = new Map();
+  const dataProps = new Map();
+  const bump = (m, k, by = 1) => m.set(k, (m.get(k) || 0) + by);
+  const add = (from, to, kind, p, n = 0) => {
+    if (!isIri(from) || !isIri(to) || isDatatype(to)) return;
+    if (flag?.dropThing && (from === OWL_THING || to === OWL_THING)) return;
+    if (from === to) { loops.set(from, [...new Set([...(loops.get(from) || []), p])]); bump(degree, from); return; }
+    const key = `${kind}|${from}|${to}`;
+    const e = pairs.get(key) || { from, to, kind, ps: new Map(), n: 0 };
+    e.ps.set(p, (e.ps.get(p) || 0) + n);
+    e.n += n;
+    pairs.set(key, e);
+    bump(degree, from);
+    bump(degree, to);
+  };
+  for (const r of part?.links || []) {
+    const [a, p, b, n] = r;
+    const st = flag ? flag(p, "out") : "show";
+    if (st === "hide" || st === "fold") continue;
+    add(a, b, "uses", p, Number(n) || 0);
+  }
+  for (const [p, dom, rng] of part?.declared || []) {
+    if (!isIri(dom)) continue;
+    if (!rng || isDatatype(rng)) { bump(dataProps, dom); bump(degree, dom, 0.5); continue; }
+    add(dom, rng, "decl", p);
+  }
+  for (const [c, sup] of part?.subclass || []) add(c, sup, "sub", SUBCLASS);
+
+  const count = new Map((counts || []).map(([iri, n]) => [iri, Number(n) || 0]));
+  const all = [...degree.keys()];
+  const rank = (c) => (count.get(c) || 0) + 1000 * (degree.get(c) || 0);
+  const kept = new Set(all.sort((a, b) => rank(b) - rank(a)).slice(0, MAP_CLASSES));
+  const nodes = [...kept].map((iri) => {
+    const n = count.get(iri);
+    const bits = [nsOf(iri), dataProps.get(iri) ? `${dataProps.get(iri)} data propert${dataProps.get(iri) === 1 ? "y" : "ies"}` : "", loops.get(iri) ? `↺ ${loops.get(iri).map(short).join(", ")}` : ""].filter(Boolean);
+    return { id: `class:${iri}`, kind: "graph", role: "class", iri, label: short(iri), sub: bits.join(" · "), ns: nsOf(iri), val: n ? compactCount(n) : "", n: n ?? null, w: 0, h: 30, state: "class" };
+  });
+  size(nodes, nodes.map((x) => x.n || 0));
+  const edges = [];
+  for (const e of pairs.values()) {
+    if (!kept.has(e.from) || !kept.has(e.to)) continue;
+    const ps = [...e.ps.keys()];
+    const label = e.kind === "sub" ? "" : `${short(ps[0])}${ps.length > 1 ? ` +${ps.length - 1}` : ""}${e.kind === "uses" && e.n ? ` · ${compactCount(e.n)}` : ""}`;
+    const title = e.kind === "sub" ? `${short(e.from)} is a kind of ${short(e.to)}`
+      : `${ps.map((p) => `${short(p)}${e.kind === "uses" ? ` (${e.ps.get(p)} links)` : " (declared domain → range)"}`).join("\n")}`;
+    edges.push({ id: `m:${e.kind}:${e.from}>${e.to}`, from: `class:${e.from}`, to: `class:${e.to}`, kind: e.kind === "uses" ? "rel" : e.kind === "decl" ? "rel decl" : "sub", p: ps[0], label, title });
+  }
+  sizeNodes(nodes);
+  return {
+    key: `map:${g.iri}:${nodes.length}:${edges.length}:${flag?.sig || ""}`, nodes, edges,
+    left: all.length - kept.size, truncated: part?.truncated || [],
+  };
 }
 
 // One class and the instances read for it.

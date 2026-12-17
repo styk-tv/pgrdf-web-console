@@ -88,6 +88,9 @@
 /* An expanded term: its links are on the drawing (a double outline). */
 .kframe .node.s-expanded rect.box { stroke: rgba(var(--accent-rgb), 0.55); stroke-width: 1.4; }
 .k-edge.rel { stroke-dasharray: 0; }
+/* The class map: declared domain → range dashed, the subclass tree dotted and quiet. */
+.k-edge.decl { stroke-dasharray: 5 3; }
+.k-edge.sub { stroke: var(--dim); stroke-dasharray: 1 3; }
 .kframe .node.s-blank .label { fill: var(--label); font-style: italic; }
 .kframe .node rect.meter { fill: var(--well); } .kframe .node rect.meter-fill { fill: rgba(var(--accent-rgb), 0.55); }
 .k-world.lod-mid .node .sub, .k-world.lod-mid .node rect.meter, .k-world.lod-mid .node rect.meter-fill { display: none; }
@@ -269,6 +272,8 @@
 .k-trail button.on { color: var(--accent); }
 .k-trail .sep { color: var(--dim); }
 .k-trail .hint { color: var(--dim); margin-left: 8px; white-space: nowrap; }
+.k-trail .k-seg { margin-left: 8px; }
+.k-trail .k-seg button { max-width: none; flex: none; padding: 0 7px; overflow: visible; }
 .kframe.bare .k-trail { display: none; }
 /* What a box is, below the catalog: by its light. */
 .kframe .node.s-class circle.led { fill: var(--ask); }

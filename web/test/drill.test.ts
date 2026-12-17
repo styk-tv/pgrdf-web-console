@@ -260,3 +260,37 @@ test('an expanded term counts the links its flags fold, and keeps its namespace 
   assert.match(you.sub, /1 folded/);
   assert.equal(typeof you.ns, 'string');
 });
+
+test('the class map: links between classes, declared domain → range, the subclass tree; meta links folded', async () => {
+  const { classMapModel, MAP_CLASSES } = await import('../src/graph/drill.js');
+  const { flagger, DEFAULT_FLAGS } = await import('../src/graph/flags.js');
+  const RDFS = 'http://www.w3.org/2000/01/rdf-schema#';
+  const OWL = 'http://www.w3.org/2002/07/owl#';
+  const part = {
+    links: [
+      ['urn:A', 'urn:knows', 'urn:B', 21],
+      ['urn:A', 'urn:likes', 'urn:B', 4],
+      ['urn:A', 'urn:self', 'urn:A', 2],
+      [`${OWL}ObjectProperty`, `${RDFS}domain`, `${OWL}Class`, 56],
+    ],
+    declared: [['urn:p', 'urn:B', 'urn:C'], ['urn:name', 'urn:B', 'http://www.w3.org/2001/XMLSchema#string'], ['urn:q', null, 'urn:C']],
+    subclass: [['urn:C', 'urn:A'], ['urn:C', 'b4686']],
+    truncated: [],
+  };
+  const m = classMapModel({ iri: 'urn:g' }, part, [['urn:A', 900]], flagger(DEFAULT_FLAGS));
+  const ids = m.nodes.map((n: { id: string }) => n.id).sort();
+  assert.deepEqual(ids, ['class:urn:A', 'class:urn:B', 'class:urn:C']);
+  const ab = m.edges.find((e: { id: string }) => e.id === 'm:uses:urn:A>urn:B');
+  assert.equal(ab.label, 'urn:knows +1 · 25');
+  assert.ok(m.edges.some((e: { kind: string; from: string; to: string }) => e.kind === 'rel decl' && e.from === 'class:urn:B' && e.to === 'class:urn:C'));
+  assert.ok(m.edges.some((e: { kind: string; from: string }) => e.kind === 'sub' && e.from === 'class:urn:C'));
+  const a = m.nodes.find((n: { id: string }) => n.id === 'class:urn:A');
+  assert.equal(a.val, '900');
+  assert.match(a.sub, /↺ urn:self/);
+  assert.match(m.nodes.find((n: { id: string }) => n.id === 'class:urn:B').sub, /1 data property/);
+  assert.equal(m.left, 0);
+  // With every link shown, the meta classes join the map.
+  const all = classMapModel({ iri: 'urn:g' }, part, null, flagger({ preset: 'everything', overrides: {} }));
+  assert.ok(all.nodes.some((n: { iri: string }) => n.iri === `${OWL}Class`));
+  assert.ok(MAP_CLASSES >= 40);
+});

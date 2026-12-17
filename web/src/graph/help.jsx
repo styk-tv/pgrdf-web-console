@@ -17,6 +17,7 @@ const KEYS = [
   ["⌫", "go back one level"],
   ["e · ⇧E", "a term's links: add them beside it · take them off"],
   ["h · ⇧H", "one more hop from every open term · back to one hop"],
+  ["m", "a graph's class map, or its two lists"],
   ["b · ⇧B", "save this place · open your places"],
   ["[ · ]", "boxes closer together · further apart"],
   ["Esc", "clear the selection, close this card"],

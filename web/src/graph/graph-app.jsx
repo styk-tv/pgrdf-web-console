@@ -4,7 +4,7 @@ import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
 import { typing } from "../shell/keys.js";
 import { catalogModel, lifecycle, localName, namespaceOf } from "./model.js";
-import { schemaModel, classModel, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, splitFrontier, frontierOf, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
+import { schemaModel, classMapModel, classModel, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, splitFrontier, frontierOf, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { IMPORTS_LIMIT, importsFrom, importsQueries } from "./imports.js";
 import { relationsIndex, relationPairs, verdictOf, verdictWords, ago } from "./relations.js";
@@ -290,12 +290,15 @@ export default function GraphApp({ chrome, theme, openInText }) {
     (async () => {
       let next;
       if (level.kind === "schema") {
-        const [c, p] = await Promise.all([
+        const [c, p, m] = await Promise.all([
           API.shape(level.graph, "classes", { signal: ac.signal }),
           API.shape(level.graph, "predicates", { signal: ac.signal }),
+          API.shape(level.graph, "links", { signal: ac.signal }),
         ]);
         const bad = [c, p].find((o) => o?.outcome !== "result");
-        next = { classes: rows(c), predicates: rows(p), error: bad ? why(bad) : null };
+        // The class map is a bonus: without it the level draws its lists, and says why.
+        next = { classes: rows(c), predicates: rows(p), error: bad ? why(bad) : null,
+          map: m?.outcome === "result" ? m.data : null, mapWhy: m?.outcome === "result" ? null : why(m) };
       } else if (level.kind === "class") {
         const o = await API.call("query", { query: drillQueries.instances(level.graph, level.cls), limit_rows: INSTANCES }, ac.signal);
         next = { rows: rows(o), error: o?.outcome === "result" ? null : why(o) };
@@ -334,12 +337,15 @@ export default function GraphApp({ chrome, theme, openInText }) {
     if (!level) return catalogModel(graphs, door && !door.error ? door : null, opened, closed, keepOpen, prefs.imports ? imports : [], { verdicts, relations: prefs.verdicts ? relPairs : [] });
     const d = drill.for === levelKey ? drill : { loading: true };
     const note = d.loading ? "reading…" : d.error ? "could not be read" : "";
-    if (level.kind === "schema") return schemaModel(graphRow || { iri: level.graph }, d.classes, d.predicates, note);
+    if (level.kind === "schema") {
+      const map = prefs.schemaView === "map" && d.map ? classMapModel(graphRow || { iri: level.graph }, d.map, d.classes, flag) : null;
+      return map?.nodes.length ? map : schemaModel(graphRow || { iri: level.graph }, d.classes, d.predicates, note);
+    }
     if (level.kind === "class") return classModel(level.graph, level.cls, level.count, d.rows, note);
     if (level.kind === "rows") return pinned ? rowsModel(pinned.cols, pinned.rows, level.label) : { key: "rows:none", nodes: [], edges: [] };
     return expandModel(iriModel(level.graph, level.iri, d.out, d.in, note, d.degrees, flag), expanded, flag);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [graphs, door, opened, closed, keepOpen, levelKey, drill, graphRow, pinned, imports, prefs.imports, flag, expanded, verdicts, relPairs, prefs.verdicts]);
+  }, [graphs, door, opened, closed, keepOpen, levelKey, drill, graphRow, pinned, imports, prefs.imports, flag, expanded, verdicts, relPairs, prefs.verdicts, prefs.schemaView]);
   const nodeById = useMemo(() => new Map(model.nodes.map((n) => [n.id, n])), [model]);
   const marks = useMemo(() => {
     if (!lens) return null;
@@ -594,6 +600,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
       if (e.key === "h") { e.preventDefault(); void expandTerms(frontierOf(model, expanded)); return; }
       if (e.key === "B" || (e.key === "b" && e.shiftKey)) { e.preventDefault(); toggle("places"); return; }
       if (e.key === "b") { e.preventDefault(); saveHere(); return; }
+      if (e.key === "m" && level?.kind === "schema") { e.preventDefault(); setPrefs((p) => ({ ...p, schemaView: p.schemaView === "map" ? "lists" : "map" })); return; }
       if (e.key === "[" || e.key === "]") {
         const next = Math.round((prefs.spacing + (e.key === "]" ? SPACING.step : -SPACING.step)) * 10) / 10;
         if (next >= SPACING.min && next <= SPACING.max) { setPrefs({ ...prefs, spacing: next }); say(`spacing ${next.toFixed(1)}×`); }
@@ -741,6 +748,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     };
     const links = level?.kind === "rows" ? touching.map((e) => ({ out: e.from === n.id, p: e.p, other: nodeById.get(e.from === n.id ? e.to : e.from) }))
       : level?.kind === "iri" && n.id !== "c" && !n.id.startsWith("h:") ? uniqueLinks(touching.map(linkOf).filter(Boolean))
+      : level?.kind === "schema" && model.key.startsWith("map:") ? touching.map((e) => ({ out: e.from === n.id, p: e.p, other: nodeById.get(e.from === n.id ? e.to : e.from) }))
       : null;
     if (level) return <DrillCard n={n} level={level} graph={graphRow} links={links} onDrill={() => drillInto(n)} quick={quick} running={running}
       hidden={n.id === "c" ? model.hidden : null} onFlags={() => toggle("preds", true)}
@@ -892,6 +900,17 @@ export default function GraphApp({ chrome, theme, openInText }) {
               <button className={i === trail.length - 1 ? "on" : ""} onClick={() => goTo(i + 1)} title={l.iri || l.cls || l.graph}>{crumb(l)}</button>
             </React.Fragment>
           ))}
+          {level?.kind === "schema" && (
+            <span className="k-seg" role="group" aria-label="how to draw this graph">
+              {[["map", "its classes and how they connect"], ["lists", "its classes and predicates, as two lists"]].map(([v, t]) => (
+                <button key={v} className={prefs.schemaView === v ? "on" : ""} aria-pressed={prefs.schemaView === v}
+                  disabled={v === "map" && drill.for === levelKey && !drill.loading && !drill.map}
+                  title={v === "map" && drill.for === levelKey && !drill.loading && !drill.map ? `no class map: ${drill.mapWhy || "nothing to draw"}` : `${t} (m)`}
+                  onClick={() => setPrefs((p) => ({ ...p, schemaView: v }))}>{v}</button>
+              ))}
+            </span>
+          )}
+          {level?.kind === "schema" && prefs.schemaView === "map" && model.left > 0 && <span className="hint">{model.left} more classes not drawn</span>}
           <span className="hint">{drill.for === levelKey && drill.loading ? "reading…" : "↵ closer · ⌫ back"}</span>
         </nav>
       )}
