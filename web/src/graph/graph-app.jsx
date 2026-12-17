@@ -5,7 +5,7 @@ import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
 import { typing } from "../shell/keys.js";
 import { catalogModel, graphsUnder, lifecycle, localName, namespaceOf, zoomPick } from "./model.js";
-import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQueries, nameHits, NAME_SCAN_MAX, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, settleFrontier, frontierOf, withInstances, mapPredList, INSTANCES_BESIDE, termWords, zoomPage, READING, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
+import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQueries, nameHits, NAME_SCAN_MAX, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, settleFrontier, frontierOf, withInstances, mapPredList, listNarrow, INSTANCES_BESIDE, termWords, zoomPage, READING, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { SECTION_HOPS, isolate, widen } from "./section.js";
 import { whereParts, inferredNote } from "./where.js";
@@ -512,7 +512,18 @@ export default function GraphApp({ chrome, theme, openInText }) {
     return out;
   }, [lens, model, lensLinks]);
   // A graph the engine is working on pulses: its box, or the closed namespace that holds it.
-  const marks = useMemo(() => busyMarks(model.nodes, busy, lensMarks), [busy, lensMarks, model]);
+  // The two lists narrowed by a few letters (a field in the trail): the rest fade.
+  const [listText, setListText] = useState("");
+  useEffect(() => setListText(""), [levelKey]);
+  const narrowed = useMemo(() => (level?.kind === "schema" && prefs.schemaView === "lists" ? listNarrow(model.nodes, listText) : null),
+    [level?.kind, prefs.schemaView, model, listText]);
+  const marks = useMemo(() => {
+    const base = busyMarks(model.nodes, busy, lensMarks);
+    if (!narrowed?.faded.size) return base;
+    const out = new Map(base || []);
+    for (const id of narrowed.faded) out.set(id, `${out.get(id) || ""} faded`.trim());
+    return out;
+  }, [busy, lensMarks, model, narrowed]);
   // With the lens on, a targeted class's box carries a badge: its constraints, layer by layer.
   const badges = useMemo(() => {
     if (!lens?.badges) return null;
@@ -1399,6 +1410,22 @@ export default function GraphApp({ chrome, theme, openInText }) {
             </span>
           )}
           {level?.kind === "schema" && prefs.schemaView === "map" && model.left > 0 && <span className="hint">{model.left} more classes not drawn</span>}
+          {level?.kind === "schema" && prefs.schemaView === "lists" && model.nodes.some((n) => n.tx != null) && (
+            <span className="k-narrow">
+              <input className="field" type="search" value={listText} placeholder="narrow the lists" aria-label="show the classes and predicates whose name holds this text; ↵ steps through them"
+                onChange={(e) => setListText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") { e.stopPropagation(); if (listText) setListText(""); else e.currentTarget.blur(); }
+                  else if (e.key === "Enter" && narrowed?.hits.length) {
+                    e.preventDefault();
+                    const i = narrowed.hits.indexOf(selected);
+                    const next = narrowed.hits[(i + (e.shiftKey ? -1 : 1) + narrowed.hits.length) % narrowed.hits.length];
+                    setSelected(next);
+                  }
+                }}/>
+              {narrowed && <span className="dim">{narrowed.hits.length} of {narrowed.of}</span>}
+            </span>
+          )}
           {model.section && (
             <span className="k-sec" role="group" aria-label="a section of this level">
               <span title="o keeps the selection and what is near it">section · {model.section.shown} of {model.section.of} · {section.hops} hop{section.hops === 1 ? "" : "s"}</span>

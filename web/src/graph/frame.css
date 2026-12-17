@@ -335,6 +335,10 @@
 .k-trail .sep { color: var(--dim); }
 .k-trail .hint { color: var(--dim); margin-left: 8px; white-space: nowrap; }
 .k-trail .k-seg { margin-left: 8px; }
+/* The two lists narrowed: a small field in the trail, the leaves that do not match fade. */
+.k-trail .k-narrow { margin-left: 8px; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.k-trail .k-narrow .field { width: 150px; padding: 1px 6px; font-size: 10px; }
+.kframe .node.faded { opacity: 0.2; }
 .k-trail .k-sec { margin-left: 8px; display: flex; align-items: center; gap: 2px; padding: 0 2px 0 7px; border: 1px solid rgba(var(--accent-rgb), 0.45); border-radius: 3px; color: var(--accent); white-space: nowrap; }
 .k-trail .k-sec button { max-width: none; flex: none; color: var(--fg); }
 .k-trail .k-sec button:disabled { color: var(--dim); cursor: default; background: none; }

@@ -3,7 +3,7 @@
 //   class  — one class and some of its instances;
 //   iri    — one term and its links, out and in, inside that graph.
 // Every query names its graph: without GRAPH, pgRDF reads the union of all graphs.
-import { abbreviate, compactCount, sparqlSafe } from "../lib/lib.js";
+import { abbreviate, compactCount, matches, sparqlSafe } from "../lib/lib.js";
 import { namespaceOf, localName, sizeNodes } from "./model.js";
 import { OWL_THING, NS } from "./flags.js";
 
@@ -173,6 +173,22 @@ function listSpots(count, side) {
       };
     },
   };
+}
+
+/**
+ * The two lists narrowed by a few letters: the class and predicate boxes whose name (short or
+ * full) holds every word stay lit, the rest fade. `hits` in list order; null when nothing is typed.
+ */
+export function listNarrow(nodes, text) {
+  if (!text?.trim()) return null;
+  const leaves = (nodes || []).filter((n) => (n.role === "class" || n.role === "pred") && n.tx != null);
+  const hits = [];
+  const faded = new Set();
+  for (const n of leaves) {
+    if (matches(`${n.label || ""} ${n.iri || ""}`, text)) hits.push(n.id);
+    else faded.add(n.id);
+  }
+  return { hits, faded, of: leaves.length };
 }
 
 // The graph in the middle, two hubs, and a box per class and per predicate.
