@@ -11,7 +11,7 @@ const KEYS = [
   ]],
   ["move", [
     ["← ↑ → ↓", "select the nearest box that way"],
-    ["Tab · ⇧Tab", "walk round the selected box's neighbours"],
+    ["Tab · ⇧Tab · c", "walk round the selected box's neighbours · into its card (Esc: back)"],
     ["0 · + · −", "fit the stage to the window · zoom in (brings more) · out"],
     ["⇧M", "the overview map (while part of the drawing is out of sight)"],
     ["[ · ]", "boxes closer together · further apart"],

@@ -910,6 +910,12 @@ export default function GraphApp({ chrome, theme, openInText }) {
         if (next) { anchorRef.current = null; setSelected(next); nav.reveal(next); }
         return;
       }
+      // c: into the selection's card (its links and buttons); Esc there comes back to the box.
+      if (e.key === "c" && !help && document.querySelector(".k-card")) {
+        const first = document.querySelector(".k-card button:not(:disabled), .k-card a[href], .k-card [tabindex='0']");
+        if (first) { e.preventDefault(); first.focus(); }
+        return;
+      }
       if (nav && onStage && !help && e.key === "Tab" && selected) {
         const pos = nav.pos();
         let a = anchorRef.current;
