@@ -16,29 +16,36 @@ Needs **pgRDF 0.6.42 or later**. The console reads the engine's public SQL surfa
   - Every graph is a box, grouped by namespace. A namespace of more than 12 graphs starts
     folded; zooming in on it opens it, and zooming far out folds it again. Dashed lines are
     `owl:imports`; green and red lines are the engine's validation verdicts.
-  - Select a graph to see its counts, inferences, verdict, history and, once its summary has
-    been read, its biggest classes. `↵` goes closer: its class map (or its class and predicate
-    lists, key `m`), then a class's instances, then one term's links in and out. `⌫` goes back.
+  - Select a graph to see its counts, inferences, verdict, history and its biggest classes
+    (read on the spot when no summary is held yet); select a namespace to list its graphs,
+    biggest first. `↵` goes closer: its class map (or its class and predicate lists, key `m`),
+    then a class's instances (40 at a time; `↵` on "+ N more" reads the next page), then one
+    term's links in and out. `⌫` goes back. A line under the trail says what the level holds.
     Where you are is in the address, so a reload or a shared link lands in the same place.
+  - A selected class or term shows its own words in its card: its label, definition and
+    comment.
   - On a term, `e` (or a double-click) draws its links beside it and `h` adds one more hop.
     The predicates panel hides or shows each predicate. On a class map, `e` draws a few of a
     class's instances beside it.
   - `o` keeps only the selection and what is near it; `⇧O` shows everything again.
   - `⇧click` a second graph to compare the two: what only one of them holds, by predicate.
   - `i` goes to any IRI, or finds a term by its label in the graph in focus. `1`–`9` run
-    ready-made queries; their rows land in the results deck, can be drawn on the stage or
-    saved as CSV.
+    ready-made queries; their rows land in the results deck, where they can be sorted,
+    narrowed, drawn on the stage or saved as CSV. A term already on the stage is marked.
   - `b` saves the current place (level, selection and view) by name; `⇧B` lists your places.
-    Places can be exported to a JSON file and imported again.
+    Places can be exported to a JSON file and imported again. The places panel also lists
+    the levels visited in this tab.
   - The **view panel** sets the spacing (`[` and `]`), the camera's motion, what the wheel
     does, the colour tone and which lines are drawn. It can also unpin every box or lay a
     level out afresh. `⇧M` shows an overview map while part of the drawing is out of sight.
   - The stage follows a trackpad (two fingers move, pinch zooms), a mouse and touch. Drag a
-    box to pin it. The stage can be saved as SVG.
+    box to pin it. The stage can be saved as SVG. Each box is a named button for screen
+    readers.
   - Panels sit on the window's edges and fold to an icon, and remember it. On a phone, one
     panel at a time slides over the stage.
 - **Text mode** (key `X`): the workbench. It has the SPARQL editor, the generated SQL, a
-  triples browser and the lifecycle actions (materialize, validate and so on).
+  triples browser and the lifecycle actions (materialize, validate and so on). Its reference
+  inspector can open a term "on the map", in graph mode.
 
 Both modes have a dark and a light theme (key `T`); graph mode has a few tones of each. Press
 `?` in graph mode for every key and for what each colour and line means.
