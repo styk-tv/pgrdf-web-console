@@ -242,6 +242,19 @@ test('expanding a term joins its links into the drawing; a term met again is the
   assert.deepEqual(frontierOf(m, new Set(['urn:you'])).includes('urn:you'), false);
 });
 
+test('expansions grow the same drawing whatever order they were made in', async () => {
+  const { expandModel } = await import('../src/graph/drill.js');
+  const base = iriModel(G, 'urn:me', [{ p: 'urn:knows', o: 'urn:x', dt: null, lang: '' }], []);
+  // urn:y is only drawn once urn:x is expanded; its own expansion was recorded first.
+  const ex = new Map([
+    ['urn:y', { out: [{ p: 'urn:knows', o: 'urn:z', dt: null, lang: '' }], in: [] }],
+    ['urn:x', { out: [{ p: 'urn:knows', o: 'urn:y', dt: null, lang: '' }], in: [] }],
+  ]);
+  const m = expandModel(base, ex);
+  assert.ok(m.nodes.some((n: { id: string }) => n.id === 't:urn:z'), 'urn:z is drawn');
+  assert.equal(m.nodes.find((n: { id: string }) => n.id === 't:urn:y')?.expanded, true);
+});
+
 test('an expanded term counts the links its flags fold, and keeps its namespace apart', async () => {
   const { expandModel, splitFrontier } = await import('../src/graph/drill.js');
   const { flagger, DEFAULT_FLAGS } = await import('../src/graph/flags.js');

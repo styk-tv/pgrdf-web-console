@@ -457,6 +457,7 @@ export const NAME_SCAN_MAX = 2_000_000;
 /** A SPARQL string literal's body: backslash, quote and line breaks escaped. */
 export const sparqlString = (t) => String(t).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r");
 export function nameQueries(graph, text) {
+  if (!isIri(graph)) return null;
   const w = sparqlString(String(text).trim().toLowerCase());
   return {
     labels: `SELECT ?s ?label WHERE { GRAPH <${graph}> { ?s ?p ?label FILTER(?p IN (<${NS.rdfs}label>, <${NS.skos}prefLabel>)) FILTER(CONTAINS(LCASE(STR(?label)), "${w}")) } } LIMIT ${NAME_HITS}`,
@@ -594,42 +595,50 @@ export function expandModel(base, expansions, flag = null) {
     edges.push({ id, from, to, kind: "rel", p, label: short(p) });
   };
   const stateOf = (p, dir) => (flag ? flag(p, dir) : "show");
-  for (const [x, rows] of expansions) {
-    const xId = x === centerIri ? "c" : `t:${x}`;
-    const me = byId.get(xId);
-    if (!me) continue;
-    me.expanded = true;
-    const per = new Map();
-    let lits = 0;
-    let more = 0;
-    let folded = 0;
-    const room = (key) => { const n = per.get(key) || 0; if (n >= EXPAND_PER_PRED) { more += 1; return false; } per.set(key, n + 1); return true; };
-    for (const r of rows.out || []) {
-      if (typeof r.p !== "string" || r.o == null) continue;
-      const st = stateOf(r.p, "out");
-      if (st === "fold") folded += 1;
-      if (st === "hide" || st === "fold") continue;
-      if (flag?.dropThing && r.o === OWL_THING) continue;
-      if (st === "tag") { me.tags = [...new Set([...(me.tags || []), r.o])]; continue; }
-      if (isLiteralRow(r)) { lits += 1; continue; }
-      if (!room(`out:${r.p}`)) continue;
-      const to = box(r.o, isIri(r.o) ? "iri" : "blank");
-      if (to) link(xId, to, r.p);
+  // In passes: a term expanded before the box it hangs from was drawn waits for that box,
+  // so the drawing is the same whatever order the expansions were made in.
+  const waiting = new Map(expansions);
+  for (let grew = true; grew && waiting.size;) {
+    grew = false;
+    for (const [x, rows] of waiting) {
+      const xId = x === centerIri ? "c" : `t:${x}`;
+      const me = byId.get(xId);
+      if (!me) continue;
+      waiting.delete(x);
+      grew = true;
+      me.expanded = true;
+      const per = new Map();
+      let lits = 0;
+      let more = 0;
+      let folded = 0;
+      const room = (key) => { const n = per.get(key) || 0; if (n >= EXPAND_PER_PRED) { more += 1; return false; } per.set(key, n + 1); return true; };
+      for (const r of rows.out || []) {
+        if (typeof r.p !== "string" || r.o == null) continue;
+        const st = stateOf(r.p, "out");
+        if (st === "fold") folded += 1;
+        if (st === "hide" || st === "fold") continue;
+        if (flag?.dropThing && r.o === OWL_THING) continue;
+        if (st === "tag") { me.tags = [...new Set([...(me.tags || []), r.o])]; continue; }
+        if (isLiteralRow(r)) { lits += 1; continue; }
+        if (!room(`out:${r.p}`)) continue;
+        const to = box(r.o, isIri(r.o) ? "iri" : "blank");
+        if (to) link(xId, to, r.p);
+      }
+      for (const r of rows.in || []) {
+        if (typeof r.p !== "string" || typeof r.s !== "string") continue;
+        const st = stateOf(r.p, "in");
+        if (st === "fold") folded += 1;
+        if (st === "hide" || st === "fold") continue;
+        if (!room(`in:${r.p}`)) continue;
+        const from = box(r.s, isIri(r.s) ? "iri" : "blank");
+        if (from) link(from, xId, r.p);
+      }
+      const bits = [me.tags?.length ? `a ${me.tags.slice(0, 1).map(short).join("")}${me.tags.length > 1 ? ` +${me.tags.length - 1}` : ""}` : nsOf(x), lits ? `${lits} literal${lits === 1 ? "" : "s"}` : "", folded ? `${folded} folded` : "", more ? `+${more} not drawn` : ""].filter(Boolean);
+      me.folded = folded;
+      me.notDrawn = more;
+      if (xId !== "c") { me.ns = me.ns ?? nsOf(x); me.sub = bits.join(" · "); }
+      me.state = xId === "c" ? me.state : "expanded";
     }
-    for (const r of rows.in || []) {
-      if (typeof r.p !== "string" || typeof r.s !== "string") continue;
-      const st = stateOf(r.p, "in");
-      if (st === "fold") folded += 1;
-      if (st === "hide" || st === "fold") continue;
-      if (!room(`in:${r.p}`)) continue;
-      const from = box(r.s, isIri(r.s) ? "iri" : "blank");
-      if (from) link(from, xId, r.p);
-    }
-    const bits = [me.tags?.length ? `a ${me.tags.slice(0, 1).map(short).join("")}${me.tags.length > 1 ? ` +${me.tags.length - 1}` : ""}` : nsOf(x), lits ? `${lits} literal${lits === 1 ? "" : "s"}` : "", folded ? `${folded} folded` : "", more ? `+${more} not drawn` : ""].filter(Boolean);
-    me.folded = folded;
-    me.notDrawn = more;
-    if (xId !== "c") { me.ns = me.ns ?? nsOf(x); me.sub = bits.join(" · "); }
-    me.state = xId === "c" ? me.state : "expanded";
   }
   sizeNodes(nodes);
   let h = 5381;

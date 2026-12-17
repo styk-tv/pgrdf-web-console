@@ -36,7 +36,11 @@ function Capability() {
   useEffect(() => {
     if (!open || cap) return;
     capabilityRead = capabilityRead || API.request("/api/engine/shacl-capability");
-    capabilityRead.then((o) => setCap(o?.outcome === "result" ? o.data : { error: o ? LIB.outcomeLine(o) : "the request was dropped" }));
+    capabilityRead.then((o) => {
+      // A failed read is not kept: the next time the panel opens, it asks again.
+      if (o?.outcome !== "result") capabilityRead = null;
+      setCap(o?.outcome === "result" ? o.data : { error: o ? LIB.outcomeLine(o) : "the request was dropped" });
+    });
   }, [open, cap]);
   return (
     <>

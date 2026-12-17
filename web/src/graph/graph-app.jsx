@@ -245,12 +245,16 @@ export default function GraphApp({ chrome, theme, openInText }) {
     for (const r of rows || []) if (r?.graph_iri) m.set(r.graph_iri, [...(m.get(r.graph_iri) || []), r]);
     setBusy(m);
   }, []);
+  // The event only says when the set changes: after a reconnect, ask for the whole set again
+  // (a job that ended while the stream was down would otherwise pulse on).
+  const loadBusy = useCallback(() => {
+    void API.request("/api/graphs/activity").then((o) => { if (o?.outcome === "result") takeBusy(o.data.busy); });
+  }, [takeBusy]);
   useEffect(() => {
     void loadDoor(); void loadGraphs(); void loadMcp(); void loadCalls();
-    void API.request("/api/graphs/activity").then((o) => { if (o?.outcome === "result") takeBusy(o.data.busy); });
     let mcpTimer = null;
     const stop = API.subscribe({
-      open: () => void loadGraphs(),
+      open: () => { void loadGraphs(); loadBusy(); },
       error: () => void loadGraphs(),
       inventory: () => { void loadGraphs(); setRelTick((t) => t + 1); },
       call: (d) => {
@@ -264,15 +268,15 @@ export default function GraphApp({ chrome, theme, openInText }) {
     // Ages and "active in the last 5 minutes" move with the clock, not only with events.
     const tick = setInterval(() => void loadMcp(), 15000);
     return () => { stop(); clearInterval(tick); clearTimeout(mcpTimer); };
-  }, [loadDoor, loadGraphs, loadMcp, loadCalls]);
+  }, [loadDoor, loadGraphs, loadMcp, loadCalls, loadBusy]);
 
   const wasLost = useRef(false);
   useEffect(() => {
     if (lost) { if (!wasLost.current) note(`lost: ${lost.why}`, "bad"); wasLost.current = true; return undefined; }
-    if (wasLost.current) { say("connected again", "ok"); void loadDoor(); void loadMcp(); }
+    if (wasLost.current) { say("connected again", "ok"); void loadDoor(); void loadMcp(); loadBusy(); }
     wasLost.current = false;
     return undefined;
-  }, [lost, note, say, loadDoor, loadMcp]);
+  }, [lost, note, say, loadDoor, loadMcp, loadBusy]);
   const lostTries = lost?.tries ?? -1;
   useEffect(() => {
     if (lostTries < 0) return undefined;
@@ -293,6 +297,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const flag = useMemo(() => flagger(flags), [flags]);
   // Terms expanded in place at this level (E, double-click, or a hop with h).
   const [expansion, setExpansion] = useState({ for: "", items: new Map() });
+  const levelKeyRef = useRef(levelKey);
+  levelKeyRef.current = levelKey;
   const expanded = expansion.for === levelKey ? expansion.items : NO_EXPANSION;
   useEffect(() => {
     if (!level) return undefined;
@@ -410,14 +416,19 @@ export default function GraphApp({ chrome, theme, openInText }) {
     ]);
     if (o?.outcome !== "result" || i?.outcome !== "result") { say(`could not expand: ${LIB.outcomeLine(o?.outcome !== "result" ? o : i)}`, "bad"); return; }
     const split = splitFrontier(o.data.rows, i.data.rows);
-    // A term with no links still counts as expanded (so the next hop moves on).
-    for (const t of todo) if (!split.has(t)) split.set(t, { out: [], in: [] });
+    const cut = o.data.rows.length >= 600 || i.data.rows.length >= 600;
+    // A term with no links still counts as expanded (so the next hop moves on); but when the
+    // answer was cut short, a term missing from it may simply not have been reached: the next
+    // hop asks again.
+    if (!cut) for (const t of todo) if (!split.has(t)) split.set(t, { out: [], in: [] });
+    // A late answer for a level since left is dropped: it would replace what was opened there.
+    if (levelKeyRef.current !== at) return;
     setExpansion((prev) => {
       const items = new Map(prev.for === at ? prev.items : []);
       for (const [k, v] of split) items.set(k, v);
       return { for: at, items };
     });
-    const capped = (o.data.rows.length >= 600 || i.data.rows.length >= 600) ? " (capped)" : "";
+    const capped = cut ? " (capped: h reads the rest)" : "";
     note(`expanded ${todo.length} term${todo.length === 1 ? "" : "s"}: ${o.data.rows.length + i.data.rows.length} links read${capped}`);
   }, [level, levelKey, expanded, say, note]);
   const collapseTerm = useCallback((iri) => {
@@ -559,6 +570,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     const q = new URLSearchParams({ a: level.a, b: level.b, side, page: "0" });
     if (n.role === "dpred") q.set("predicate", n.iri);
     if (n.role === "dclass") q.set("class", n.iri);
+    if (n.role === "dblank") q.set("component", "only");
     const label = `${side === "added" ? "only in B" : "only in A"}${n.iri && n.id !== "a" && n.id !== "b" ? ` · ${LIB.abbreviate(n.iri)}` : ""}`;
     setRunning(true);
     toggle("results", true);
@@ -598,6 +610,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
   // ─── selection ───
   // Clicking a namespace opens or closes it as well as selecting it.
   const [compareFrom, setCompareFrom] = useState(null);
+  // A pending compare belongs to the catalog it was started on.
+  useEffect(() => { setCompareFrom(null); }, [levelKey]);
   // Semantic zoom on the catalog: a closed namespace you zoom in on opens; zooming far out
   // closes again the ones that opened this way (never one you opened or closed yourself).
   const [autoOpen, setAutoOpen] = useState(() => new Set());
@@ -667,7 +681,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
   useEffect(() => {
     const onKey = (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === "Escape") { if (help) closeHelp(); else setSelected(null); return; }
+      if (e.key === "Escape") { if (help) closeHelp(); else { setSelected(null); setCompareFrom(null); } return; }
       if (typing(e)) return;
       if (e.key === "i" || e.key === "I") { e.preventDefault(); setGoto((g) => g || { text: "" }); return; }
       if (e.key === "E" || (e.key === "e" && e.shiftKey)) {
@@ -737,6 +751,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     const row = graphs.find((x) => x.iri === g);
     const big = (row?.asserted || 0) + (row?.inferred || 0) > NAME_SCAN_MAX;
     const q = nameQueries(g, words);
+    if (!q) { setGoto({ text, error: "this graph's name cannot be put in a query" }); return; }
     const [lab, iri] = await Promise.all([
       API.call("query", { query: q.labels, limit_rows: 50, timeout_s: 20 }),
       big ? Promise.resolve(null) : API.call("query", { query: q.iris, limit_rows: 50, timeout_s: 20 }),
@@ -971,7 +986,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
 
   return (
     <div className={"kframe" + (bare ? " bare" : "") + (phone ? " phone" : "") + (phone && solo ? " solo" : "")} data-theme-name={theme}>
-      <Stage model={model} place={levelKey || "catalog"} selected={selected} onSelect={(id) => { anchorRef.current = null; select(id); }} room={room} mini={prefs.minimap && !bare && !phone} fitSignal={fitSignal} marks={marks} badges={badges} navRef={navRef}
+      <Stage model={model} place={levelKey || "catalog"} selected={selected} onSelect={(id, mods) => { anchorRef.current = null; select(id, mods); }} room={room} mini={prefs.minimap && !bare && !phone} fitSignal={fitSignal} marks={marks} badges={badges} navRef={navRef}
         prefs={prefs}
         onSettle={onSettle}
         onDouble={(id) => { const n = nodeById.get(id); if (level?.kind === "iri" && n?.role === "iri" && n.iri) void expandTerms([n.iri]); }}
