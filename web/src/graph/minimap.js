@@ -52,3 +52,30 @@ export function boxesPath(nodes, f, pick = () => true) {
 export function centreOn(v, room, p) {
   return { k: v.k, x: (room.x0 + room.x1) / 2 - p.x * v.k, y: (room.y0 + room.y1) / 2 - p.y * v.k };
 }
+
+// ─── where the overview sits ───
+// In a corner of the free room: the one with the fewest boxes under it, so it never covers
+// what is being looked at. It moves only when another corner is clearly quieter.
+export const CORNERS = ["bl", "br", "tl", "tr"];
+export function cornerRect(corner, fr, w = MINI.w, h = MINI.h, gap = 10) {
+  return { x: corner[1] === "l" ? fr.x0 + gap : fr.x1 - w - gap, y: corner[0] === "b" ? fr.y1 - h - gap : fr.y0 + gap, w, h };
+}
+export function boxesUnder(rect, boxes, v) {
+  let n = 0;
+  for (const b of boxes) {
+    const x = b.x * v.k + v.x, y = b.y * v.k + v.y, hw = (b.w * v.k) / 2, hh = (b.h * v.k) / 2;
+    if (x + hw > rect.x && x - hw < rect.x + rect.w && y + hh > rect.y && y - hh < rect.y + rect.h) n += 1;
+  }
+  return n;
+}
+export function quietCorner(boxes, v, fr, current = "bl") {
+  const list = [...boxes];
+  const here = boxesUnder(cornerRect(current, fr), list, v);
+  let best = current;
+  let fewest = here;
+  for (const c of CORNERS) {
+    const n = boxesUnder(cornerRect(c, fr), list, v);
+    if (n < fewest) { best = c; fewest = n; }
+  }
+  return fewest < here && (fewest === 0 || here - fewest >= 2) ? best : current;
+}

@@ -1,11 +1,11 @@
-import React, { useEffect, useLayoutEffect, useRef } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from "d3-force";
 import { declutter, farLabels, labelAt, labelBox, rounded, routeAll } from "./route.js";
 import { forceBoxes, overlaps } from "./forces.js";
 import { forgetPlace, readPlace, writePlace } from "./places.js";
 import { coastStep, flight, frameFocus, nearestNeighbours, pinchView, releaseVelocity, wheelIntent, zoomAbout } from "./camera.js";
 import { DEFAULTS, MOTION } from "./prefs.js";
-import { MINI, allSeen, boundsOf, boxesPath, centreOn, fromMini, miniFrame, seenRect } from "./minimap.js";
+import { MINI, allSeen, boundsOf, boxesPath, centreOn, cornerRect, fromMini, miniFrame, quietCorner, seenRect } from "./minimap.js";
 
 // The stage: boxes laid out by a force simulation that settles and then stops, joined by
 // right-angle edges. React draws the elements once per model; every tick after that only
@@ -42,6 +42,9 @@ export function Stage({ model, place = "catalog", label = "the stage", selected,
   const view = useRef({ k: 1, x: 0, y: 0, user: false });
   const glideId = useRef(0);
   const keyZoom = useRef(null);
+  // The overview's corner of the free room (see quietCorner).
+  const [corner, setCorner] = useState("bl");
+  const cornerRef = useRef("bl");
   const els = useRef({ nodes: new Map(), edges: new Map(), labels: new Map() });
   const byId = useRef(new Map());
   const roomRef = useRef(room);
@@ -111,7 +114,16 @@ export function Stage({ model, place = "catalog", label = "the stage", selected,
       // is better left to the drawing.
       const fr = focusRoomRef.current || r;
       const cramped = fr.x1 - fr.x0 < MINI.w * 3 || fr.y1 - fr.y0 < MINI.h * 2.2 + 40;
-      el.classList.toggle("off", !m.frame || cramped || allSeen(m.bounds, seen, 16 / view.current.k));
+      const off = !m.frame || cramped || allSeen(m.bounds, seen, 16 / view.current.k);
+      el.classList.toggle("off", off);
+      // Once the camera rests, the overview takes the quietest corner (never mid-move).
+      clearTimeout(m.pickT);
+      if (!off) {
+        m.pickT = setTimeout(() => {
+          const c = quietCorner(byId.current.values(), view.current, focusRoomRef.current || roomRef.current, cornerRef.current);
+          if (c !== cornerRef.current) { cornerRef.current = c; setCorner(c); }
+        }, 600);
+      }
       if (m.frame && p.view) {
         const f = m.frame;
         p.view.setAttribute("x", (seen.x0 * f.s + f.ox).toFixed(1));
@@ -122,7 +134,7 @@ export function Stage({ model, place = "catalog", label = "the stage", selected,
     });
   };
   useEffect(() => { drawMini(true); }, [mini, selected, room?.x0, room?.x1, room?.y0, room?.y1, focusRoom?.x1, focusRoom?.y1]);
-  useEffect(() => () => cancelAnimationFrame(miniState.current.raf), []);
+  useEffect(() => () => { cancelAnimationFrame(miniState.current.raf); clearTimeout(miniState.current.pickT); }, []);
 
   // Detail follows the zoom: far out only names, farther out only namespaces. The dotted
   // ground moves with the world, its spacing stepping by four so it stays a quiet texture.
@@ -785,7 +797,7 @@ export function Stage({ model, place = "catalog", label = "the stage", selected,
       <rect ref={glowRef} className="k-glow" data-skip="" width="100%" height="100%" fill="url(#k-glow-g)"/>
       {mini && room && (
         // In the free part of the room: above a card that lies along the bottom.
-        <svg ref={miniRef} className="k-mini off" data-skip="" x={room.x0 + 10} y={(focusRoom || room).y1 - MINI.h - 10} width={MINI.w} height={MINI.h}>
+        <svg ref={miniRef} className="k-mini off" data-skip="" x={cornerRect(corner, focusRoom || room).x} y={cornerRect(corner, focusRoom || room).y} width={MINI.w} height={MINI.h}>
           <title>the whole drawing: click to fly there, drag to move the view (⇧M hides it)</title>
           <rect className="k-mini-bg" x={0.5} y={0.5} width={MINI.w - 1} height={MINI.h - 1} rx={3}/>
           <path ref={(el) => { miniPaths.current.hubs = el; }} className="k-mini-hubs"/>

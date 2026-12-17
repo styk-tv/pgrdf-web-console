@@ -41,3 +41,17 @@ test("a click centres the room on that point and keeps the zoom", () => {
   assert.equal(v.x + 30 * 2, 500);
   assert.equal(v.y - 40 * 2, 350);
 });
+
+test('the overview takes the quietest corner of the free room, and only moves for a clearly quieter one', async () => {
+  const { quietCorner, cornerRect } = await import('../src/graph/minimap.js');
+  const fr = { x0: 0, y0: 0, x1: 1000, y1: 600 };
+  const v = { x: 0, y: 0, k: 1 };
+  const at = (r: any) => ({ x: r.x + 20, y: r.y + 20, w: 30, h: 20 });
+  const bl = cornerRect('bl', fr);
+  const two = [at(bl), { ...at(bl), x: bl.x + 80 }];
+  assert.notEqual(quietCorner(two, v, fr, 'bl'), 'bl', 'two boxes under it: it moves');
+  assert.equal(quietCorner([at(bl)], v, fr, 'bl') !== 'bl', true, 'one box under it and an empty corner: it moves');
+  const busy = [at(bl), ...['br', 'tl', 'tr'].map((c) => at(cornerRect(c, fr)))];
+  assert.equal(quietCorner(busy, v, fr, 'bl'), 'bl', 'every corner as busy: it stays');
+  assert.equal(quietCorner([], v, fr, 'tr'), 'tr', 'nothing anywhere: it stays');
+});
