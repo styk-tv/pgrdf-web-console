@@ -1,4 +1,4 @@
-//! The 21 tools, ported from pgrdf-mcp 0.3.9 (by way of v0.3's `core/tools.js`). `all()` is
+//! The 22 tools, ported from pgrdf-mcp 0.3.9 (by way of v0.3's `core/tools.js`). `all()` is
 //! the catalog in pgrdf-mcp's order. Names, descriptions, arguments, statements, replies and
 //! plain text are pgrdf-mcp's; the toolkit adds `timeout_s`, the budget and the guards.
 
@@ -8,6 +8,7 @@ pub(crate) mod ledger;
 pub(crate) mod load;
 pub(crate) mod modules;
 pub(crate) mod read;
+pub(crate) mod reload;
 pub(crate) mod render;
 pub(crate) mod write;
 
@@ -354,6 +355,19 @@ pub fn all() -> Vec<ToolDef> {
             long: false,
             run: read::fingerprint,
             render: render::fingerprint,
+            next: no_next,
+        },
+        ToolDef {
+            name: "pgrdf_reload",
+            // pgrdf-mcp's text describes its Node hot-swap; a compiled binary cannot do that,
+            // so this says what it does here. Its last sentence is pgrdf-mcp's, verbatim.
+            desc: "Hot-swap this server's code in place — which a compiled binary cannot do: this answers a typed refusal (policy 'reload check') naming the running version and whether the binary on disk changed after the process started; nothing is loaded. To run a new build, restart the server under its supervisor. tools/list is sent once at initialize, so NEW tool names still need a real /mcp reconnect.",
+            args: &[],
+            req: &[],
+            writes: Writes::No,
+            long: false,
+            run: reload::reload,
+            render: no_render,
             next: no_next,
         },
         ToolDef {

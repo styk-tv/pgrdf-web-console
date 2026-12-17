@@ -11,6 +11,11 @@
 //!
 //! For the same reason there is no session to say who is connected: every request is put
 //! down to an agent in the API's agent registry, and `/mcp` can be switched off and on there.
+//!
+//! What an agent sees here is pgrdf-mcp's surface, so it is the same at either door: the
+//! tools, their descriptions and schemas, the instructions (under this server's own name),
+//! the tool list's cache hints, no prompts and no resources. `mcp_surface_tests` holds it
+//! to a capture of pgrdf-mcp and lists the few places where it differs, and why.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -24,7 +29,7 @@ use axum::routing::any;
 use rmcp::ErrorData;
 use rmcp::handler::server::ServerHandler;
 use rmcp::model::{
-    Annotations, CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock,
+    Annotations, CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock,
     Implementation, ListToolsResult, PaginatedRequestParams, ProgressNotificationParam,
     ProtocolVersion, Role, ServerCapabilities, ServerConfig, TextContent, Tool,
 };
@@ -38,8 +43,14 @@ use tower::ServiceExt;
 use super::api::agents::{AgentKey, Agents, Sighting, UNKNOWN_TOOL};
 use super::api::routes::{Api, json_response};
 use crate::core::gate::{CORE_NAME, CORE_VERSION};
-use crate::core::outcome::Outcome;
+use crate::core::outcome::{Outcome, PolicyRefusal};
 use crate::core::toolkit::call::Progress;
+
+/// The pgrdf-mcp release whose surface `/mcp` matches.
+pub const PGRDF_MCP_VERSION: &str = "0.3.9";
+/// How long a client may keep the tool list, as pgrdf-mcp says: an hour. The list is fixed
+/// for the life of the process and the same for every caller, so it may be shared.
+pub const TOOLS_TTL_MS: u64 = 3_600_000;
 
 type InFlight = Arc<Mutex<HashMap<String, Vec<(u64, CancellationToken)>>>>;
 
@@ -125,11 +136,10 @@ impl ConsoleMcp {
         }
     }
 
+    /// pgrdf-mcp's instructions under this server's name, with the door it serves and the
+    /// pgrdf-mcp release it matches.
     fn instructions(&self) -> String {
-        format!(
-            "{CORE_NAME} {CORE_VERSION}: the pgRDF stable surface under the door contract, served for door {}. Order: import → materialize → validate → checkpoint. Refusals are typed (SQLSTATE and cure); faults are never judgments; empty is an answer.",
-            self.api.door()
-        )
+        instructions(self.api.door())
     }
 
     fn tools(&self) -> Vec<Tool> {
@@ -149,6 +159,19 @@ impl ConsoleMcp {
     }
 }
 
+pub fn instructions(door: &str) -> String {
+    format!(
+        "{CORE_NAME} {CORE_VERSION} — the pgRDF stable surface (0.6.34 baseline; 0.6.37+ graph predicates when the engine lists them) under the door contract, served for door {door}; its tools match pgrdf-mcp {PGRDF_MCP_VERSION}. Order: import → materialize → validate → checkpoint. Refusals are typed (SQLSTATE + cure); faults are never judgments; empty is an answer."
+    )
+}
+
+/// pgrdf-mcp's answer to a tool it does not list: one plain block, an error.
+fn unknown_tool(name: &str) -> CallToolResult {
+    CallToolResult::error(vec![ContentBlock::Text(TextContent::new(format!(
+        "unknown tool '{name}' — call tools/list"
+    )))])
+}
+
 impl ServerHandler for ConsoleMcp {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
@@ -164,7 +187,9 @@ impl ServerHandler for ConsoleMcp {
         Ok(ListToolsResult {
             tools: self.tools(),
             ..Default::default()
-        })
+        }
+        .with_ttl_ms(TOOLS_TTL_MS)
+        .with_cache_scope(CacheScope::Public))
     }
 
     async fn call_tool(
@@ -179,12 +204,13 @@ impl ServerHandler for ConsoleMcp {
             .map(|w| w.sub.clone());
         let agent = parts.and_then(|p| p.extensions.get::<AgentKey>()).cloned();
         let args = request.arguments.unwrap_or_default();
+        // Only the names tools/list gives: the API's short names (`query`) are not MCP tools.
         let cap = self
             .api
             .core()
             .capabilities()
             .into_iter()
-            .find(|c| c.name == name || c.tool == name);
+            .find(|c| c.tool == name);
         let (n, _id, token) = self.api.calls.start(
             cap.as_ref().map_or(name.as_str(), |c| c.name.as_str()),
             cap.as_ref().map(|c| c.budget_s),
@@ -194,6 +220,20 @@ impl ServerHandler for ConsoleMcp {
         if let Some(k) = &agent {
             let tool = cap.as_ref().map_or(UNKNOWN_TOOL, |c| c.tool.as_str());
             self.api.mcp.tool_started(k, tool);
+        }
+        if cap.is_none() {
+            // Nothing runs. The registry still shows the call, as the refusal it is.
+            let outcome = crate::core::toolkit::envelope(
+                &PolicyRefusal::new(format!("no tool is named '{name}'"), "unknown capability")
+                    .cure("call tools/list")
+                    .into(),
+                self.api.door(),
+            );
+            if let Some(k) = &agent {
+                self.api.mcp.tool_finished(k, &outcome);
+            }
+            self.api.calls.finish(n, outcome);
+            return Ok(CallToolResponse::Complete(unknown_tool(&name)));
         }
 
         // Either way of cancelling reaches the same token: rmcp's (the client went away)

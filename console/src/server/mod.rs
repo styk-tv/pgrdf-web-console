@@ -9,3 +9,5 @@ pub mod settings;
 
 #[cfg(test)]
 mod http_tests;
+#[cfg(test)]
+mod mcp_surface_tests;

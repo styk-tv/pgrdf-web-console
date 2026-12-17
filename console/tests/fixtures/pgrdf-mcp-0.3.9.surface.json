@@ -1,0 +1,651 @@
+{
+  "about": "The MCP surface of pgrdf-mcp 0.3.9 (the Node stdio server), captured verbatim on 2026-12-17 by initialize, server/discover, tools/list, prompts/list and resources/list. The console's /mcp must match it; console/src/server/mcp_surface_tests.rs says where and why it may differ.",
+  "serverInfo": {
+    "name": "pgrdf-mcp",
+    "version": "0.3.9"
+  },
+  "supportedVersions": [
+    "2026-07-28",
+    "2025-11-25",
+    "2025-06-18"
+  ],
+  "capabilities": {
+    "tools": {}
+  },
+  "instructions": "pgrdf-mcp 0.3.9 — the pgRDF stable surface (0.6.34 baseline; 0.6.37+ graph predicates when the engine lists them) under the door contract. Order: import → materialize → validate → checkpoint. Refusals are typed (SQLSTATE + cure); faults are never judgments; empty is an answer.",
+  "initializeCarriesInstructions": false,
+  "toolsListCache": {
+    "ttlMs": 3600000,
+    "cacheScope": "public"
+  },
+  "tools": [
+    {
+      "name": "pgrdf_status",
+      "description": "Engine identity (the triple: version/build_id/extversion — three equal values or the bench is not citable), stable surface count, global stats, and the last query call's per-call completeness figures.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "timeout_s": {
+            "type": "string",
+            "description": "call budget in seconds, enforced by the database on every statement (default 90; 0 = unbounded)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pgrdf_graphs",
+      "description": "All graphs from the engine's graph_inventory(): asserted/inferred, engine lock state + reason, materialization freshness (current/stale/never/unknown — the engine's fact, recorded at materialize time), plus this server's lifecycle state. Orphan partitions from orphan_partitions() — storage invisible to SPARQL.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "timeout_s": {
+            "type": "string",
+            "description": "call budget in seconds, enforced by the database on every statement (default 90; 0 = unbounded)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pgrdf_profile",
+      "description": "Census of one graph through the supported surface: cardinality (SPARQL COUNT DISTINCT), term-position integrity (engine graph_integrity()), predicate and rdf:type histograms (SPARQL GROUP BY over the WHOLE graph, then windowed here: top/offset page through ranks, namespace keeps only IRIs with that prefix — counts are exact, ties order by IRI, and every window states its true totals).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "iri": {
+            "type": "string",
+            "description": "graph IRI (required)"
+          },
+          "top": {
+            "type": "string",
+            "description": "rows per histogram (default 25, max 1000)"
+          },
+          "offset": {
+            "type": "string",
+            "description": "skip this many ranks first (default 0) — ranks 26–50 = offset 25"
+          },
+          "namespace": {
+            "type": "string",
+            "description": "keep only predicates/classes whose IRI starts with this (e.g. http://www.w3.org/2000/01/rdf-schema#); ranks are within the filtered set"
+          },
+          "timeout_s": {
+            "type": "string",
+            "description": "call budget in seconds, enforced by the database on every statement (default 90; 0 = unbounded)"
+          }
+        },
+        "required": [
+          "iri"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pgrdf_shapes",
+      "description": "SHACL surface of a shapes graph via SPARQL: NodeShapes, targets, property-shape counts; flags untargeted shapes (they judge nothing). sh:in enumerations come from the ONE licensed private reach (RESIDUAL-1) — rdf list traversal refuses through SPARQL on this engine.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "iri": {
+            "type": "string",
+            "description": "shapes graph IRI (required)"
+          },
+          "timeout_s": {
+            "type": "string",
+            "description": "call budget in seconds, enforced by the database on every statement (default 90; 0 = unbounded)"
+          }
+        },
+        "required": [
+          "iri"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pgrdf_graph_create",
+      "description": "Create a graph by IRI (idempotent; creates the backing partition). The synthetic-id form of add_graph is internal per the engine surface and deliberately not exposed.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "iri": {
+            "type": "string",
+            "description": "graph IRI (required)"
+          },
+          "timeout_s": {
+            "type": "string",
+            "description": "call budget in seconds, enforced by the database on every statement (default 600; 0 = unbounded)"
+          }
+        },
+        "required": [
+          "iri"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pgrdf_import",
+      "description": "Import RDF into a graph. Sources: 'content' (string), 'file' (local path, read by THIS process), or 'url' (https, fetched by THIS process) — the database never fetches and its host filesystem is never read (I4). expect_sha256 = content-addressed admission over the source's exact BYTES (equals `sha256sum` of a file): refuses anything not hashing to the signed-off digest. format=ntriples routes to the N-Quads parser (N-Triples is a subset). The source travels as ONE statement — it does not stream; size and elapsed time are reported. replace=true clears first. Locked graphs refuse typed (55P03) from the engine. Lands 'ingested' — materialize next.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "iri": {
+            "type": "string",
+            "description": "destination graph IRI (required)"
+          },
+          "content": {
+            "type": "string",
+            "description": "RDF text"
+          },
+          "file": {
+            "type": "string",
+            "description": "local file path"
+          },
+          "url": {
+            "type": "string",
+            "description": "https URL to fetch"
+          },
+          "expect_sha256": {
+            "type": "string",
+            "description": "refuse unless the source bytes hash to exactly this"
+          },
+          "format": {
+            "type": "string",
+            "description": "turtle|ntriples|nquads|trig (default turtle)"
+          },
+          "base_iri": {
+            "type": "string",
+            "description": "base IRI for turtle"
+          },
+          "strict": {
+            "type": "string",
+            "description": "default true"
+          },
+          "replace": {
+            "type": "string",
+            "description": "clear graph first (default false)"
+          },
+          "timeout_s": {
+            "type": "string",
+            "description": "call budget in seconds, enforced by the database on every statement (default 600; 0 = unbounded)"
+          }
+        },
+        "required": [
+          "iri"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pgrdf_export",
+      "description": "Export a graph as canonical N-Triples via the engine's export_graph() — byte-sorted, ASSERTED ONLY by construction (inferred rows never export; they re-derive). Returns the engine's method-labelled digests alongside, and verifies the bytes against the manifest's bytes digest.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "iri": {
+            "type": "string",
+            "description": "graph IRI (required)"
+          },
+          "include_inferred": {
+            "type": "string",
+            "description": "RETIRED — the engine exports asserted-only; inferred re-derive via materialize"
+          },
+          "max_quads": {
+            "type": "string",
+            "description": "refuse above this (default 100000)"
+          },
+          "timeout_s": {
+            "type": "string",
+            "description": "call budget in seconds, enforced by the database on every statement (default 600; 0 = unbounded)"
+          }
+        },
+        "required": [
+          "iri"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pgrdf_carve",
+      "description": "Carve a subgraph: predicate form (predicated copy) or seeds+max_hops form (neighbourhood). Destination must exist; a locked destination refuses typed from the engine. Lands 'ingested'.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "src": {
+            "type": "string",
+            "description": "source graph IRI (required)"
+          },
+          "dst": {
+            "type": "string",
+            "description": "destination graph IRI (required)"
+          },
+          "predicate": {
+            "type": "string",
+            "description": "predicate IRI (form 1)"
+          },
+          "seeds": {
+            "type": "string",
+            "description": "comma-separated seed IRIs (form 2)"
+          },
+          "max_hops": {
+            "type": "string",
+            "description": "hops for form 2 (default 2)"
+          },
+          "replace": {
+            "type": "string",
+            "description": "clear destination first (default false)"
+          },
+          "timeout_s": {
+            "type": "string",
+            "description": "call budget in seconds, enforced by the database on every statement (default 600; 0 = unbounded)"
+          }
+        },
+        "required": [
+          "src",
+          "dst"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pgrdf_graph_op",
+      "description": "Whole-graph ops: copy (replace-first by default — copy_graph APPENDS and carries inferred rows), move (destination must be EMPTY — 55000), clear, drop (2BP01 over inferred without cascade), unlock (the engine's unlock_graph, reason required — the cure the lock refusal names). Locked graphs refuse every write typed (55P03).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "description": "copy|move|clear|drop|unlock (required)"
+          },
+          "iri": {
+            "type": "string",
+            "description": "target graph IRI (clear/drop/unlock)"
+          },
+          "src": {
+            "type": "string",
+            "description": "source IRI (copy/move)"
+          },
+          "dst": {
+            "type": "string",
+            "description": "destination IRI (copy/move)"
+          },
+          "append": {
+            "type": "string",
+            "description": "copy only: skip the clear-first (default false)"
+          },
+          "cascade": {
+            "type": "string",
+            "description": "drop only (default false)"
+          },
+          "reason": {
+            "type": "string",
+            "description": "unlock only (required there)"
+          },
+          "timeout_s": {
+            "type": "string",
+            "description": "call budget in seconds, enforced by the database on every statement (default 600; 0 = unbounded)"
+          }
+        },
+        "required": [
+          "op"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pgrdf_query",
+      "description": "Read-only SPARQL: SELECT/ASK (form 'select'), CONSTRUCT, DESCRIBE. Rejects UPDATE strings — use pgrdf_update. Completeness is PER-CALL via the engine's last_call_stats() (session-local, race-free) plus any truncation WARNING captured off the wire. complete=true turns truncation into a typed 54000 refusal. No GRAPH clause = union of ALL graphs.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "SPARQL text (required)"
+          },
+          "form": {
+            "type": "string",
+            "description": "select|construct|describe (default select)"
+          },
+          "complete": {
+            "type": "string",
+            "description": "refuse on path truncation (default false)"
+          },
+          "limit_rows": {
+            "type": "string",
+            "description": "cap returned rows (default 500)"
+          },
+          "timeout_s": {
+            "type": "string",
+            "description": "call budget in seconds, enforced by the database on every statement (default 90; 0 = unbounded)"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pgrdf_update",
+      "description": "SPARQL UPDATE via the engine's sparql(): INSERT DATA / DELETE WHERE / DELETE-INSERT-WHERE / INSERT-WHERE. The engine's lock fence covers UPDATE since 0.6.34 (55P03, typed) — no client-side pre-check. Every graph touched drops to 'ingested' — re-materialize before validating.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "update": {
+            "type": "string",
+            "description": "SPARQL UPDATE text (required)"
+          },
+          "timeout_s": {
+            "type": "string",
+            "description": "call budget in seconds, enforced by the database on every statement (default 600; 0 = unbounded)"
+          }
+        },
+        "required": [
+          "update"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pgrdf_explain",
+      "description": "Dry-run: sparql_parse (algebra) and sparql_sql (the SQL it would execute). CAVEAT, measured 2026-08-27: the dry-run has a blind spot — rdf:rest*/rdf:first parsed as runnable ([] unsupported_algebra) yet REFUSES at execution ('blank-node object in query not supported'). A clean parse is evidence, not proof; the executed refusal is typed and is the truth.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "SPARQL text (required)"
+          },
+          "timeout_s": {
+            "type": "string",
+            "description": "call budget in seconds, enforced by the database on every statement (default 90; 0 = unbounded)"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pgrdf_derive",
+      "description": "Derive-and-store: run a CONSTRUCT, write its rows into a destination graph. Uses put_construct_rows — classed internal, licensed by stable construct()'s own note ('the round-trip partner') — RESIDUAL-2, promotion ask filed. Destination is explicit and lands 'ingested'.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "construct": {
+            "type": "string",
+            "description": "CONSTRUCT query (required)"
+          },
+          "dst": {
+            "type": "string",
+            "description": "destination graph IRI (required)"
+          },
+          "replace": {
+            "type": "string",
+            "description": "clear destination first (default false)"
+          },
+          "timeout_s": {
+            "type": "string",
+            "description": "call budget in seconds, enforced by the database on every statement (default 600; 0 = unbounded)"
+          }
+        },
+        "required": [
+          "construct",
+          "dst"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pgrdf_materialize",
+      "description": "Forward-chaining entailment into the same graph (profile 'owl-rl' default, or 'rdfs'; unknown profile refuses 22023). The engine records materialization freshness at this moment — the fact pgrdf_validate gates on. Locked graphs refuse typed. Advances lifecycle to 'materialized'.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "iri": {
+            "type": "string",
+            "description": "graph IRI (required)"
+          },
+          "profile": {
+            "type": "string",
+            "description": "owl-rl (default) | rdfs"
+          },
+          "timeout_s": {
+            "type": "string",
+            "description": "call budget in seconds, enforced by the database on every statement (default 600; 0 = unbounded)"
+          }
+        },
+        "required": [
+          "iri"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pgrdf_validate",
+      "description": "SHACL validation, mode 'pgrdf' + strict. Gated on the ENGINE's materialization freshness ('current' — E4's fact, not a client ledger) plus lifecycle order. Computes the focus-node count via one cross-graph SPARQL query: verdict 'conforms' | 'violations' | 'VACUOUS' — vacuous (zero focus nodes) is NOT a pass. The engine's report payload is frozen and passed through verbatim.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "string",
+            "description": "data graph IRI (required)"
+          },
+          "shapes": {
+            "type": "string",
+            "description": "shapes graph IRI (required)"
+          },
+          "timeout_s": {
+            "type": "string",
+            "description": "call budget in seconds, enforced by the database on every statement (default 600; 0 = unbounded)"
+          }
+        },
+        "required": [
+          "data",
+          "shapes"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pgrdf_checkpoint",
+      "description": "Freeze a validated graph: the ENGINE's graph_manifest (three method-labelled digests, counts, engine identity, not_carried) becomes the record, then the ENGINE's lock_graph write-fences it — every write path refuses 55P03, the refusal names the cure. This record is what a pgCK seal references; this server never seals.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "iri": {
+            "type": "string",
+            "description": "graph IRI (required)"
+          },
+          "timeout_s": {
+            "type": "string",
+            "description": "call budget in seconds, enforced by the database on every statement (default 600; 0 = unbounded)"
+          }
+        },
+        "required": [
+          "iri"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pgrdf_admit",
+      "description": "ONE CALL, ONE SOURCE: local .ttl (file) or https URL — fetch/read → optional sha256 admission → import (replace, strict) → materialize → validate → checkpoint. Stops at the first refusal with that stage's evidence. Default shapes: urn:ckp:core/v3.11 (load it first via pgrdf_modules). checkpoint=false stops after a conforming validation without locking.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "local .ttl path (this or url)"
+          },
+          "url": {
+            "type": "string",
+            "description": "https URL to fetch (this or file)"
+          },
+          "expect_sha256": {
+            "type": "string",
+            "description": "content-addressed admission"
+          },
+          "iri": {
+            "type": "string",
+            "description": "graph IRI (default urn:src:<repo>:<file> or urn:src:<host>:<path>)"
+          },
+          "shapes": {
+            "type": "string",
+            "description": "shapes graph IRI (default 'urn:ckp:core/v3.11')"
+          },
+          "checkpoint": {
+            "type": "string",
+            "description": "lock on conforms (default true)"
+          },
+          "timeout_s": {
+            "type": "string",
+            "description": "call budget in seconds, enforced by the database on every statement (default 600; 0 = unbounded)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pgrdf_modules",
+      "description": "Index of CKP ontology modules from the local CK-org publishing folder (PGRDF_CKORG) or remote fallback. THREE DIGEST PLANES, never interchanged (I23): file plane = source sha256 (change detection; a sidecar match is a transport check, its ABSENCE is a state, not a fault); copy plane = the loaded bytes (moves on reload); LAW plane = the engine's structural_digest (fleet fd1 — survives reload, comparable fleet-wide). load=true imports+materializes missing/stale modules and reports their law digests.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "ontology version dir (default 'v3.11')"
+          },
+          "load": {
+            "type": "string",
+            "description": "import + materialize missing/stale modules (default false — report only)"
+          },
+          "timeout_s": {
+            "type": "string",
+            "description": "call budget in seconds, enforced by the database on every statement (default 600; 0 = unbounded)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pgrdf_backup",
+      "description": "Durable client-side backup of graph CONTENT via the engine's export_graph + graph_manifest. action=list (graph table with BACKUP ages) · run (export+manifest+verify per graph, smallest first) · versions (every stamp of one IRI, across every graph_id it has had — the graph may be ABSENT) · restore (import a stamp BESIDE the original into urn:bak:<space>:..., never over it, also after the original was dropped; verifies bytes on admission AND rdfc-1.0 identity after). Files: ~/.cache/pgrdf-mcp/<instance>/. tier=db and action=snapshot are RETIRED in v0.2.1 — they read private guts and CK substrate, and this bench is disposable by contract (I18/I22).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "list|run|versions|restore (default list)"
+          },
+          "iri": {
+            "type": "string",
+            "description": "graph IRI (versions/restore; optional comma filter for run)"
+          },
+          "stamp": {
+            "type": "string",
+            "description": "backup stamp (restore)"
+          },
+          "space": {
+            "type": "string",
+            "description": "restore namespace segment (restore)"
+          },
+          "graph_id": {
+            "type": "string",
+            "description": "restore: which incarnation, only when one stamp exists under two graph_ids"
+          },
+          "tier": {
+            "type": "string",
+            "description": "run: all (default) | kernel | instances | both — CK-shaped tiers kept for compatibility"
+          },
+          "timeout_s": {
+            "type": "string",
+            "description": "call budget in seconds, enforced by the database on every statement (default 600; 0 = unbounded)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pgrdf_fingerprint",
+      "description": "Graph identity through the ENGINE's digests, each carrying its method (I19). Single graph: the manifest's three digests. compare=<iri>: verdict IDENTICAL (equal bytes — same copy) | ISOMORPHIC (equal rdfc-1.0 — PROOF of same graph, lawful since 0.6.34) | DIFFERENT (unequal rdfc-1.0 — conclusive). The fd1 structural digest is reported as the fleet interop pin: unequal proves difference, equal is evidence only, and values are NEVER compared across methods.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "iri": {
+            "type": "string",
+            "description": "graph IRI (required)"
+          },
+          "compare": {
+            "type": "string",
+            "description": "second graph IRI — returns a verdict instead of one fingerprint"
+          },
+          "timeout_s": {
+            "type": "string",
+            "description": "call budget in seconds, enforced by the database on every statement (default 90; 0 = unbounded)"
+          }
+        },
+        "required": [
+          "iri"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pgrdf_reload",
+      "description": "Hot-swap this server's code in place: cache-busted dynamic import of the on-disk module replaces the live tool registry — the session, pipe and connection survive. FAIL-SAFE: an import error (syntax, bad top-level code) is caught and the OLD code keeps serving. Refuses a same-version swap — bump PKG.version, that is the reload check. tools/list is sent once at initialize, so NEW tool names still need a real /mcp reconnect.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pgrdf_sync",
+      "description": "Ontology collection across repos: scan local roots for .ttl files, sha256 each (file plane), compare against the ledger's source digests (graphs urn:src:<root>:<relpath>), report new/changed/unchanged. import=true re-imports new+changed (replace, strict). Locked graphs are reported, never touched.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "roots": {
+            "type": "string",
+            "description": "colon-separated local directories (required)"
+          },
+          "import": {
+            "type": "string",
+            "description": "actually (re)import new+changed (default false — report only)"
+          },
+          "max_files": {
+            "type": "string",
+            "description": "default 200"
+          },
+          "timeout_s": {
+            "type": "string",
+            "description": "call budget in seconds, enforced by the database on every statement (default 600; 0 = unbounded)"
+          }
+        },
+        "required": [
+          "roots"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "prompts": {
+    "error": {
+      "code": -32601,
+      "message": "method 'prompts/list' not found"
+    }
+  },
+  "resources": {
+    "error": {
+      "code": -32601,
+      "message": "method 'resources/list' not found"
+    }
+  }
+}

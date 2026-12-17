@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use super::config::{CoreConfig, Posture};
 use super::door::RunOpts;
 use super::engine::{Engine, ShapePart, Triple};
-use super::outcome::{Failure, Outcome, PolicyRefusal, answer, to_outcome};
+use super::outcome::{Failure, Outcome, PolicyRefusal, answer};
 use super::toolkit::{Capability, Toolkit};
 
 pub const CORE_NAME: &str = "pgrdf-web-console";
@@ -283,8 +283,9 @@ impl Core {
         ct: &CancellationToken,
         progress: Option<crate::core::toolkit::call::Progress>,
     ) -> Outcome<Value> {
+        // Turned away before the tool ran, it still answers as a tool does (pgrdf-mcp's text).
         let Some(toolkit) = &self.toolkit else {
-            return to_outcome(
+            return crate::core::toolkit::envelope(
                 &PolicyRefusal::new(
                     format!("no capability is named '{name}'"),
                     "unknown capability",
@@ -295,7 +296,7 @@ impl Core {
             );
         };
         if let Err(f) = self.pass(ct, false).await {
-            return to_outcome(&f, self.door());
+            return crate::core::toolkit::envelope(&f, self.door());
         }
         toolkit.call_with(name, args, ct, progress).await
     }

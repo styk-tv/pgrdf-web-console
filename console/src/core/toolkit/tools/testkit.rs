@@ -1,4 +1,4 @@
-//! What the tools' tests share: the 21 tools in a toolkit on a fake database.
+//! What the tools' tests share: the 22 tools in a toolkit on a fake database.
 
 use std::path::PathBuf;
 use std::sync::Arc;

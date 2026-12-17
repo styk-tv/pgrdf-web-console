@@ -19,7 +19,7 @@ use crate::core::gate::Core;
 use crate::core::outcome::{DbError, Failure};
 use crate::core::testing::{FakeEngine, feed_row, graph_row, identity};
 
-fn options(e: &FakeEngine) -> ServerOptions {
+pub(super) fn options(e: &FakeEngine) -> ServerOptions {
     let config = crate::core::config::CoreConfig {
         instance: "test".into(),
         expected_role: "pgrdf_mcp__test".into(),
@@ -48,7 +48,7 @@ fn options(e: &FakeEngine) -> ServerOptions {
     }
 }
 
-fn bench() -> FakeEngine {
+pub(super) fn bench() -> FakeEngine {
     FakeEngine::with(|s| {
         s.graphs = vec![graph_row(7, "urn:g", 40), graph_row(8, "urn:h", 3)];
         s.sample = Ok(vec![["urn:s".into(), "urn:p".into(), "o".into()]]);

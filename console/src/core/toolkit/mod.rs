@@ -103,6 +103,12 @@ fn short(tool: &str) -> &str {
     tool.strip_prefix(PREFIX).unwrap_or(tool)
 }
 
+/// Whether a tool takes a call budget (`timeout_s`). pgrdf-mcp gives every tool one but
+/// `pgrdf_reload`, which runs no statement of its own.
+fn budgeted(t: &ToolDef) -> bool {
+    t.name != "pgrdf_reload"
+}
+
 fn timeout_desc(long: bool) -> String {
     format!(
         "call budget in seconds, enforced by the database on every statement (default {}; 0 = unbounded)",
@@ -112,6 +118,7 @@ fn timeout_desc(long: bool) -> String {
 
 impl Toolkit {
     pub fn new(backend: Arc<dyn Backend>, env: ToolEnv, tools: Vec<ToolDef>) -> Arc<Self> {
+        tools::reload::mark_started();
         Arc::new(Self {
             backend,
             env: Arc::new(env),
@@ -157,11 +164,13 @@ impl Toolkit {
                         required: t.req.contains(n),
                     })
                     .collect();
-                args.push(ArgDescriptor {
-                    name: "timeout_s".into(),
-                    description: timeout_desc(t.long),
-                    required: false,
-                });
+                if budgeted(t) {
+                    args.push(ArgDescriptor {
+                        name: "timeout_s".into(),
+                        description: timeout_desc(t.long),
+                        required: false,
+                    });
+                }
                 Capability {
                     name: short(t.name).to_string(),
                     tool: t.name.to_string(),
@@ -188,15 +197,16 @@ impl Toolkit {
             if v.is_null() {
                 continue;
             }
-            if !t.args.iter().any(|(n, _)| n == k) && k != "timeout_s" {
-                let names: Vec<&str> = t
-                    .args
-                    .iter()
-                    .map(|(n, _)| *n)
-                    .chain(["timeout_s"])
-                    .collect();
+            let budget = budgeted(t).then_some("timeout_s");
+            if !t.args.iter().any(|(n, _)| n == k) && Some(k.as_str()) != budget {
+                let names: Vec<&str> = t.args.iter().map(|(n, _)| *n).chain(budget).collect();
+                let cure = if names.is_empty() {
+                    "it takes no arguments".to_string()
+                } else {
+                    format!("its arguments are: {}", names.join(", "))
+                };
                 return Err(invalid(format!("{} has no argument '{k}'", short(t.name)))
-                    .cure(format!("its arguments are: {}", names.join(", ")))
+                    .cure(cure)
                     .into());
             }
             let text = match v {
@@ -310,21 +320,19 @@ impl Toolkit {
         ct: &CancellationToken,
         progress: Option<call::Progress>,
     ) -> Outcome<Value> {
-        let door = self.env.door.clone();
         let Some(t) = self.find(name).cloned() else {
-            return to_outcome(
+            return self.envelope(
                 &PolicyRefusal::new(
                     format!("no capability is named '{name}'"),
                     "unknown capability",
                 )
                 .cure("the registry lists every capability and its arguments")
                 .into(),
-                &door,
             );
         };
         let args = match self.clean(&t, raw).and_then(|a| self.fences(&a).map(|_| a)) {
             Ok(a) => a,
-            Err(f) => return to_outcome(&f, &door),
+            Err(f) => return self.envelope(&f),
         };
         if !t.long {
             return self.run(&t, &args, ct, progress).await;
@@ -332,9 +340,8 @@ impl Toolkit {
         let _turn = tokio::select! {
             turn = self.long_lane.lock() => turn,
             _ = ct.cancelled() => {
-                return to_outcome(
+                return self.envelope(
                     &PolicyRefusal::new("cancelled by the caller while it waited its turn: it never started, and nothing ran", "cancelled").into(),
-                    &door,
                 );
             }
         };
@@ -390,13 +397,12 @@ impl Toolkit {
                 } else {
                     "Nothing this call ran had committed".to_string()
                 };
-                to_outcome(
+                self.envelope(
                     &PolicyRefusal::new(
                         format!("{} was cancelled by the caller: its running statement was stopped and rolled back. {committed}.", short(t.name)),
                         "cancelled",
                     )
                     .into(),
-                    &self.env.door,
                 )
             }
             Err(f) => self.envelope(&f),
@@ -450,30 +456,35 @@ impl Toolkit {
 
     /// A refusal or a fault, with the plain text pgrdf-mcp gave it.
     fn envelope(&self, f: &Failure) -> Outcome<Value> {
-        let door = &self.env.door;
-        let env = classify(f);
-        let text = format!("{}\n{}", render_error(&env), L("door", door));
-        if env.refusal {
-            Outcome::Refusal(Refusal {
-                door: door.clone(),
-                sqlstate: env.sqlstate,
-                class: env.class,
-                policy: env.policy,
-                message: env.error,
-                cure: env.hint,
-                detail: env.detail,
-                text,
-            })
-        } else {
-            Outcome::Fault(Fault {
-                door: door.clone(),
-                sqlstate: env.sqlstate,
-                message: env.error,
-                hint: env.hint,
-                detail: env.detail,
-                text,
-            })
-        }
+        envelope(f, &self.env.door)
+    }
+}
+
+/// A refusal or a fault on `door`, with the plain text pgrdf-mcp gave it: every outcome of
+/// a tool call that is not a result, including those turned away before the tool ran.
+pub fn envelope(f: &Failure, door: &str) -> Outcome<Value> {
+    let env = classify(f);
+    let text = format!("{}\n{}", render_error(&env), L("door", door));
+    if env.refusal {
+        Outcome::Refusal(Refusal {
+            door: door.to_string(),
+            sqlstate: env.sqlstate,
+            class: env.class,
+            policy: env.policy,
+            message: env.error,
+            cure: env.hint,
+            detail: env.detail,
+            text,
+        })
+    } else {
+        Outcome::Fault(Fault {
+            door: door.to_string(),
+            sqlstate: env.sqlstate,
+            message: env.error,
+            hint: env.hint,
+            detail: env.detail,
+            text,
+        })
     }
 }
 
