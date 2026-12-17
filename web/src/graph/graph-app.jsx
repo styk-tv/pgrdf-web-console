@@ -847,7 +847,17 @@ export default function GraphApp({ chrome, theme, openInText }) {
   useEffect(() => {
     const onKey = (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === "Escape") { if (help) closeHelp(); else { setSelected(null); setCompareFrom(null); } return; }
+      if (e.key === "Escape") {
+        if (help) { closeHelp(); return; }
+        // From a panel, the card or the trail, Esc first brings the keyboard back to the stage
+        // (the selection stays; a second Esc clears it).
+        if (e.target?.closest?.(".k-dock, .k-deck, .k-card, .k-trail, .k-where") && model.nodes.length) {
+          navRef.current?.reveal(selected && model.nodes.some((n) => n.id === selected) ? selected : model.nodes[0].id);
+          return;
+        }
+        setSelected(null); setCompareFrom(null);
+        return;
+      }
       if (typing(e)) return;
       if (e.key === "i" || e.key === "I") { e.preventDefault(); setGoto((g) => g || { text: "" }); return; }
       if (e.key === "E" || (e.key === "e" && e.shiftKey)) {
