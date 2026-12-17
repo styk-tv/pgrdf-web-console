@@ -8,7 +8,7 @@ import { elbow, lanes, rounded } from "./route.js";
 
 const KINDS = { door: 0, ns: 1, graph: 2 };
 
-export function Stage({ model, selected, onSelect, room, fitSignal, onReady, marks }) {
+export function Stage({ model, selected, onSelect, room, fitSignal, onReady, marks, navRef }) {
   const svgRef = useRef(null);
   const worldRef = useRef(null);
   const sim = useRef(null);
@@ -17,6 +17,9 @@ export function Stage({ model, selected, onSelect, room, fitSignal, onReady, mar
   const byId = useRef(new Map());
   const roomRef = useRef(room);
   roomRef.current = room;
+  // The pointer handlers are bound once; they call whatever onSelect is current.
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
 
   // Detail follows the zoom: far out only names, farther out only namespaces.
   const lod = useRef("");
@@ -48,6 +51,10 @@ export function Stage({ model, selected, onSelect, room, fitSignal, onReady, mar
     const k = kOf(r);
     const target = { k, x: r.x0 + (r.x1 - r.x0) / 2 - ((x0 + x1) / 2) * k, y: r.y0 + (r.y1 - r.y0) / 2 - ((y0 + y1) / 2) * k };
     if (!animate) { Object.assign(view.current, target); apply(); return; }
+    glide(target);
+  };
+
+  const glide = (target) => {
     const from = { ...view.current };
     const t0 = performance.now();
     const step = (t) => {
@@ -60,6 +67,32 @@ export function Stage({ model, selected, onSelect, room, fitSignal, onReady, mar
       if (p < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
+  };
+
+  // For the keyboard: where the boxes are, the world point under the middle of the free gap,
+  // and bringing a box into that gap (the zoom stays; the view only moves if the box is out).
+  if (navRef) navRef.current = {
+    pos: () => byId.current,
+    centre: () => {
+      const r = roomRef.current;
+      const v = view.current;
+      return r ? { x: ((r.x0 + r.x1) / 2 - v.x) / v.k, y: ((r.y0 + r.y1) / 2 - v.y) / v.k } : { x: 0, y: 0 };
+    },
+    reveal: (id) => {
+      const n = byId.current.get(id);
+      const r = roomRef.current;
+      els.current.nodes.get(id)?.focus({ preventScroll: true });
+      if (!n || !r) return;
+      const v = view.current;
+      const m = 32;
+      const sx = n.x * v.k + v.x;
+      const sy = n.y * v.k + v.y;
+      const hw = (n.w * v.k) / 2;
+      const hh = (n.h * v.k) / 2;
+      if (sx - hw >= r.x0 + m && sx + hw <= r.x1 - m && sy - hh >= r.y0 + m && sy + hh <= r.y1 - m) return;
+      v.user = true;
+      glide({ k: v.k, x: (r.x0 + r.x1) / 2 - n.x * v.k, y: (r.y0 + r.y1) / 2 - n.y * v.k });
+    },
   };
 
   const draw = () => {
@@ -181,7 +214,7 @@ export function Stage({ model, selected, onSelect, room, fitSignal, onReady, mar
       svg.releasePointerCapture?.(e.pointerId);
       sim.current?.alphaTarget(0);
       if (d.moved) { view.current.user = true; return; }
-      onSelect(d.kind === "node" ? d.n.id : null);
+      onSelectRef.current(d.kind === "node" ? d.n.id : null);
     };
     const onDbl = (e) => {
       const g = e.target.closest?.("g.node");

@@ -6,6 +6,7 @@ import { typing } from "../shell/keys.js";
 import { catalogModel, lifecycle } from "./model.js";
 import { schemaModel, classModel, iriModel, rowsModel, drillQueries, drillable, crumb, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
 import { Stage } from "./stage.jsx";
+import { cycle, isArrow, nearest, neighbours } from "./nav.js";
 import { Help } from "./help.jsx";
 import { save, stageSvg } from "./export.js";
 import { ShaclPanel } from "./shacl-panel.jsx";
@@ -95,6 +96,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const [goto, setGoto] = useState(null);
   const deckRef = useRef(null);
   const filterRef = useRef(null);
+  const navRef = useRef(null);
+  const anchorRef = useRef(null);
   const toastTimer = useRef(null);
 
   // Every toast, and every query's outcome, stays in the log (newest first).
@@ -416,6 +419,28 @@ export default function GraphApp({ chrome, theme, openInText }) {
       if (e.key === "?" || (e.key === "/" && e.shiftKey)) { help ? closeHelp() : setHelp(true); return; }
       if (e.key === "Enter" && selectedNode) { e.preventDefault(); drillInto(selectedNode); return; }
       if (e.key === "Backspace" && trail.length) { e.preventDefault(); goTo(trail.length - 1); return; }
+      // Arrows and Tab move the selection on the stage; inside a panel they keep their usual job.
+      const onStage = !e.target.closest?.(".k-dock, .k-deck, .k-card, .k-top, .k-help, .k-goto");
+      const nav = navRef.current;
+      if (nav && onStage && !help && isArrow(e.key)) {
+        e.preventDefault();
+        const pos = nav.pos();
+        const next = nearest([...pos.values()], pos.get(selected), e.key, nav.centre());
+        if (next) { anchorRef.current = null; setSelected(next); nav.reveal(next); }
+        return;
+      }
+      if (nav && onStage && !help && e.key === "Tab" && selected) {
+        const pos = nav.pos();
+        let a = anchorRef.current;
+        if (!pos.has(a) || (a !== selected && !neighbours(pos, model.edges, a).includes(selected))) a = selected;
+        const step = e.shiftKey ? -1 : 1;
+        let next = cycle(pos, model.edges, a, selected, step);
+        // A box with one neighbour: the walk moves on to go round that neighbour instead.
+        if (!next || next === selected) { const from = a; a = selected; next = cycle(pos, model.edges, a, from, step); }
+        anchorRef.current = a;
+        if (next) { e.preventDefault(); setSelected(next); nav.reveal(next); }
+        return;
+      }
       if (e.key === "f" || e.key === "F") { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); }
       else if (e.key === "l" || e.key === "L") setBare((b) => !b);
       else if (e.key === "0") setFitSignal((n) => n + 1);
@@ -424,7 +449,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [quick, runQuick, toggle, selectedNode, drillInto, trail.length, goTo, help, closeHelp]);
+  }, [quick, runQuick, toggle, selectedNode, drillInto, trail.length, goTo, help, closeHelp, selected, model]);
 
   const findIri = useCallback(async (text) => {
     const iri = text.trim().replace(/^<|>$/g, "");
@@ -544,7 +569,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
 
   return (
     <div className={"kframe" + (bare ? " bare" : "")} data-theme-name={theme}>
-      <Stage model={model} selected={selected} onSelect={select} room={room} fitSignal={fitSignal} marks={marks}/>
+      <Stage model={model} selected={selected} onSelect={(id) => { anchorRef.current = null; select(id); }} room={room} fitSignal={fitSignal} marks={marks} navRef={navRef}/>
       <div className="k-veil"/>
       {lost && (
         <div className="k-banner" role="alert">
