@@ -300,8 +300,10 @@
 
 /* The trail below the catalog: where you are, and the way back. */
 .k-trail { position: absolute; z-index: 12; top: 44px; left: calc(var(--deck-l, 40px) + 4px); display: flex; align-items: center; gap: 2px;
-  max-width: calc(100vw - var(--deck-l, 40px) - var(--deck-r, 40px) - 16px); overflow: hidden;
+  max-width: calc(100vw - var(--deck-l, 40px) - var(--deck-r, 40px) - 16px); overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
   background: var(--panel); border: 1px solid var(--border); padding: 2px 6px; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); font-size: 10px; }
+.k-trail::-webkit-scrollbar { display: none; }
+.k-trail > button, .k-trail > .sep { flex: none; }
 .k-trail button { background: none; border: 0; color: var(--label); font: inherit; padding: 2px 4px; cursor: pointer; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .k-trail button:hover { color: var(--fg); background: var(--well); }
 .k-trail button.on { color: var(--accent); }

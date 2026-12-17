@@ -350,6 +350,15 @@ export default function GraphApp({ chrome, theme, openInText }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [levelKey]);
   useEffect(() => { if (drill.error) say(drill.error, "bad"); }, [drill.error, say]);
+  // A long trail scrolls: the level you are on stays in view (on a phone, mostly the last).
+  const trailRef = useRef(null);
+  useLayoutEffect(() => {
+    const nav = trailRef.current;
+    const on = nav?.querySelector("button.on");
+    if (!nav || !on) return;
+    const right = on.offsetLeft + on.offsetWidth + 8 - nav.clientWidth;
+    nav.scrollLeft = right > nav.scrollLeft ? right : Math.min(nav.scrollLeft, Math.max(0, on.offsetLeft - 8));
+  }, [trail]);
   // The address follows the trail (replaced, not pushed: Backspace is the way back).
   useEffect(() => {
     const search = trailToSearch(location.search, trail);
@@ -1140,7 +1149,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
       <div className="k-deck" ref={deckRef}>{PANELS.filter((p) => p.edge === "deck").map(panel)}</div>
 
       {(trail.length > 0 || model.section) && (
-        <nav className="k-trail" aria-label="where you are">
+        <nav className="k-trail" aria-label="where you are" ref={trailRef}>
           <button onClick={() => goTo(0)} title="back to every graph">catalog</button>
           {trail.map((l, i) => (
             <React.Fragment key={i}>
