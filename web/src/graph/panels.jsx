@@ -338,6 +338,9 @@ const ROLE = { graph: "graph", class: "class", pred: "predicate", iri: "term", l
 export function DrillCard({ n, level, graph, links, words, rules, onDrill, quick, running, onRun, openInText, toast, hidden, onFlags, onExpand, isExpanded, onPick, onPickIri, verdict = null }) {
   const name = n.iri || n.value;
   const closer = level && ((n.role === "class") || (n.role === "iri" && n.id !== "c"));
+  // A long list of what the shapes ask opens in place for this box (not for the next one).
+  const [allRulesOf, setAllRulesOf] = useState(null);
+  const allRules = allRulesOf === n.id;
   return (
     <>
       <h4><span>{ROLE[n.role] || n.kind}</span><span className="num">{n.val || ""}</span></h4>
@@ -356,8 +359,12 @@ export function DrillCard({ n, level, graph, links, words, rules, onDrill, quick
       {rules?.length > 0 && (
         <div className="rules" title="the constraints the lens's shapes put here (SHACL)">
           <div className="dim">the shapes ask</div>
-          {rules.slice(0, 8).map((r) => <p key={r}>{r}</p>)}
-          {rules.length > 8 && <p className="dim">… {rules.length - 8} more</p>}
+          {(allRules ? rules : rules.slice(0, 8)).map((r) => <p key={r}>{r}</p>)}
+          {rules.length > 8 && (
+            <button className="lnk" onClick={() => setAllRulesOf(allRules ? null : n.id)} title={allRules ? "back to the first eight" : "every constraint the lens's shapes put here"}>
+              {allRules ? "fewer" : `all ${rules.length}`}
+            </button>
+          )}
         </div>
       )}
       <dl className="kv">
