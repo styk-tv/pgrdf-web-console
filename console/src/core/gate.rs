@@ -175,6 +175,8 @@ pub struct DiffRowsAsk {
     pub side: Option<String>,
     pub predicate: Option<String>,
     pub class: Option<String>,
+    /// Only the rows inside blank-node structures (`component=only`).
+    pub components_only: bool,
     pub page: u64,
 }
 
@@ -187,6 +189,8 @@ pub struct DiffRowsPage {
     pub side: Option<String>,
     pub predicate: Option<String>,
     pub class: Option<String>,
+    /// `only` when the rows are only those inside blank-node structures; None for all rows.
+    pub component: Option<&'static str>,
     pub page: u64,
     pub page_rows: u32,
     pub rows: Vec<Value>,
@@ -1052,6 +1056,7 @@ impl Core {
                 side: side_code,
                 predicate: predicate.map(str::to_string),
                 class: class.map(str::to_string),
+                components_only: ask.components_only,
             };
             let got = self
                 .engine
@@ -1071,6 +1076,7 @@ impl Core {
                 side: side.map(str::to_string),
                 predicate: predicate.map(str::to_string),
                 class: class.map(str::to_string),
+                component: ask.components_only.then_some("only"),
                 page,
                 page_rows: DIFF_PAGE_ROWS,
                 rows: got

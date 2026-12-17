@@ -560,6 +560,13 @@ select coalesce(json_agg(row_to_json(c)), '[]'::json) from pgrdf.shacl_capabilit
             }
             None => "null::text",
         };
+        // Only the rows of blank-node structures: filtered before the page is cut, so the
+        // offset counts pages of the filtered set. The engine's own order is kept (`g.n`).
+        let only = if filter.components_only {
+            "\n                 where g.component is not null"
+        } else {
+            ""
+        };
         // The rows first: the diff loads the engine, so its budget setting can be read after.
         let sql = format!(
             "/* console:diff-rows */
@@ -567,7 +574,7 @@ select json_build_object(
   'rows', (select coalesce(json_agg(json_build_object('side', d.side, 'subject', d.subject,
              'predicate', d.predicate, 'object', d.object, 'component', d.component) order by d.n), '[]'::json)
            from (select * from pgrdf.graph_diff({a}::bigint, {b}::bigint, {side}, {predicate}, {class})
-                 with ordinality g(side, subject, predicate, object, component, n)
+                 with ordinality g(side, subject, predicate, object, component, n){only}
                  order by g.n offset {offset} limit {limit}) d),
   'diff_max_rows', current_setting('pgrdf.diff_max_rows', true));"
         );
@@ -990,6 +997,7 @@ mod tests {
             side: Some("+"),
             predicate: Some("urn:p'x".into()),
             class: None,
+            components_only: false,
         };
         let page = emissions(&b, Posture::Full)
             .diff_rows(3, 4, &f, 400, 201, &o())
@@ -1007,6 +1015,30 @@ mod tests {
         ] {
             assert!(sql.contains(part), "{part} missing from {sql}");
         }
+        assert!(!sql.contains("component is not null"), "{sql}");
+    }
+
+    #[tokio::test]
+    async fn a_diff_page_of_blank_node_structures_filters_before_the_page_is_cut() {
+        let b = FakeBackend::new([value(r#"{"rows":[],"diff_max_rows":"5000000"}"#)]);
+        let f = DiffFilter {
+            side: Some("-"),
+            components_only: true,
+            ..DiffFilter::default()
+        };
+        emissions(&b, Posture::Full)
+            .diff_rows(3, 4, &f, 200, 201, &o())
+            .await
+            .unwrap();
+        let sql = &b.sent()[0];
+        let filter = sql
+            .find("where g.component is not null")
+            .unwrap_or_else(|| panic!("no component filter in {sql}"));
+        let cut = sql.find("order by g.n offset 200 limit 201").unwrap();
+        assert!(filter < cut, "the filter comes before offset/limit: {sql}");
+        assert!(
+            sql.contains("pgrdf.graph_diff(3::bigint, 4::bigint, '-', null::text, null::text)")
+        );
     }
 
     #[tokio::test]

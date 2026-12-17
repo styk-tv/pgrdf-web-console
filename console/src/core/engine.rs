@@ -103,6 +103,8 @@ pub struct DiffFilter {
     pub side: Option<&'static str>,
     pub predicate: Option<String>,
     pub class: Option<String>,
+    /// Only the rows inside blank-node structures (`component` not null).
+    pub components_only: bool,
 }
 
 #[async_trait]

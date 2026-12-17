@@ -2244,6 +2244,111 @@ async fn diff_rows_narrow_by_side_predicate_and_class_as_asked() {
     );
 }
 
+/// 900 rows in the engine's order: every third one inside a blank-node structure (300 in
+/// all), the sides alternating.
+fn diff_bench_with_structures() -> FakeEngine {
+    let e = bench();
+    e.set(|s| {
+        s.diff_rows = Ok((0..900)
+            .map(|i| {
+                row_of(json!({
+                    "side": if i % 2 == 0 { "-" } else { "+" },
+                    "subject": if i % 3 == 0 { format!("_:c{i:03}") } else { format!("<urn:s{i:03}>") },
+                    "predicate": "<urn:p>",
+                    "object": "\"x\"",
+                    "component": if i % 3 == 0 { json!(format!("digest{}", i / 30)) } else { json!(null) },
+                }))
+            })
+            .collect());
+    });
+    e
+}
+
+#[tokio::test]
+async fn diff_rows_can_be_only_those_inside_blank_node_structures_paged_on_their_own() {
+    let e = diff_bench_with_structures();
+    let a = app(options(&e));
+    let base = "/api/graphs/diff/rows?a=urn:g&b=urn:h";
+    // All rows: the structures are mixed in with the ground triples.
+    let all = get(&a, base).await.json();
+    let rows = all["data"]["rows"].as_array().unwrap();
+    assert_eq!(
+        rows.iter().filter(|r| !r["component"].is_null()).count(),
+        67
+    );
+    assert_eq!(all["data"]["component"], json!(null));
+    // Only the structures: 300 rows, so a full first page and a second of 100.
+    let p0 = get(&a, &format!("{base}&component=only")).await.json();
+    let d = &p0["data"];
+    assert_eq!(d["component"], json!("only"));
+    assert_eq!(d["rows"].as_array().unwrap().len(), 200);
+    assert!(
+        d["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["component"].is_string()),
+        "every row is inside a structure"
+    );
+    assert_eq!(d["rows"][0]["subject"], json!("_:c000"));
+    assert_eq!(
+        d["rows"][1]["subject"],
+        json!("_:c003"),
+        "the engine's order is kept"
+    );
+    assert_eq!(d["next_page"], json!(1), "pages of the filtered rows");
+    let p1 = get(&a, &format!("{base}&component=only&page=1"))
+        .await
+        .json();
+    assert_eq!(p1["data"]["rows"].as_array().unwrap().len(), 100);
+    assert_eq!(p1["data"]["next_page"], json!(null));
+    // With a side: removed rows inside structures are every sixth row, 150 of them.
+    let removed = get(&a, &format!("{base}&component=only&side=removed"))
+        .await
+        .json();
+    assert_eq!(removed["data"]["rows"].as_array().unwrap().len(), 150);
+    assert_eq!(removed["data"]["next_page"], json!(null));
+    assert!(
+        removed["data"]["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["side"] == json!("removed") && r["component"].is_string())
+    );
+    let calls = e.calls(|c| c.diff_rows.clone());
+    let flags: Vec<(bool, u64, u32)> = calls
+        .iter()
+        .map(|c| (c.2.components_only, c.3, c.4))
+        .collect();
+    assert_eq!(
+        flags,
+        [
+            (false, 0, 201),
+            (true, 0, 201),
+            (true, 200, 201),
+            (true, 0, 201)
+        ],
+        "the engine is asked for the filtered set and cuts the page itself"
+    );
+    assert_eq!(calls[3].2.side, Some("-"));
+    // Anything but 'only' is refused before the engine is asked.
+    for v in ["all", "yes", "true", "ONLY"] {
+        let r = get(&a, &format!("{base}&component={v}")).await;
+        assert_eq!(
+            (r.status, r.json()["policy"].clone()),
+            (StatusCode::BAD_REQUEST, json!("invalid argument")),
+            "component={v}"
+        );
+    }
+    assert_eq!(e.calls(|c| c.diff_rows.len()), 4);
+    let empty = get(&a, &format!("{base}&component=")).await.json();
+    assert_eq!(
+        empty["data"]["component"],
+        json!(null),
+        "empty means every row"
+    );
+}
+
 #[tokio::test]
 async fn diff_rows_refuse_a_bad_side_or_page_with_400_and_an_unknown_graph_by_name() {
     let e = diff_bench();

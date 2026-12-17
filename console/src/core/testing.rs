@@ -596,6 +596,9 @@ impl Engine for FakeEngine {
                         .side
                         .is_none_or(|x| r.get("side").and_then(Value::as_str) == Some(x))
                 })
+                .filter(|r| {
+                    !filter.components_only || r.get("component").is_some_and(|c| !c.is_null())
+                })
                 .skip(offset as usize)
                 .take(limit as usize)
                 .collect(),

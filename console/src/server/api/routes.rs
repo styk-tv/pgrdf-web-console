@@ -1040,6 +1040,19 @@ pub async fn handle(State(api): State<Arc<Api>>, req: Request) -> Response {
                     }
                 },
             };
+            let components_only = match query
+                .get("component")
+                .map(String::as_str)
+                .filter(|s| !s.is_empty())
+            {
+                None => false,
+                Some("only") => true,
+                Some(other) => {
+                    return api.invalid(&format!(
+                        "component is 'only' (just the rows inside blank-node structures), or left out for every row, got '{other}'"
+                    ));
+                }
+            };
             let opt = |k: &str| query.get(k).filter(|s| !s.is_empty()).cloned();
             let ask = DiffAsk {
                 a: a.clone(),
@@ -1048,6 +1061,7 @@ pub async fn handle(State(api): State<Arc<Api>>, req: Request) -> Response {
                     side,
                     predicate: opt("predicate"),
                     class: opt("class"),
+                    components_only,
                     page,
                 },
             };
