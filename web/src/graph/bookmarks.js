@@ -31,12 +31,15 @@ export function suggestName(crumbs, selectedLabel) {
   return selectedLabel ? `${selectedLabel} · ${where}` : where;
 }
 
+// The levels a place can be on (drawn rows are data, not a place).
+const LEVELS = new Set(["schema", "class", "iri", "diff"]);
+
 // Only well-formed entries survive a read.
 export function cleanBookmarks(raw) {
   if (!Array.isArray(raw)) return [];
   return raw
     .filter((b) => b && typeof b === "object" && typeof b.id === "string" && typeof b.name === "string" && Array.isArray(b.trail))
-    .map((b) => ({ id: b.id, name: b.name, trail: b.trail.filter((l) => l && typeof l === "object" && typeof l.kind === "string"), selected: typeof b.selected === "string" ? b.selected : null, lens: typeof b.lens === "string" ? b.lens : null, at: Number(b.at) || 0 }))
+    .map((b) => ({ id: b.id, name: b.name, trail: b.trail.filter((l) => l && typeof l === "object" && LEVELS.has(l.kind)), selected: typeof b.selected === "string" ? b.selected : null, lens: typeof b.lens === "string" ? b.lens : null, at: Number(b.at) || 0 }))
     .slice(0, MAX_BOOKMARKS);
 }
 
@@ -46,4 +49,31 @@ export function readBookmarks(store = globalThis.localStorage) {
 
 export function writeBookmarks(list, store = globalThis.localStorage) {
   try { store?.setItem(BOOKMARKS_KEY, JSON.stringify(cleanBookmarks(list))); return true; } catch { return false; }
+}
+
+// A file of places, to keep or to carry to another browser.
+export const PLACES_FILE = "pgrdf-console-places";
+export function exportBookmarks(list, now = new Date()) {
+  return JSON.stringify({ kind: PLACES_FILE, version: 1, saved: now.toISOString(), places: cleanBookmarks(list) }, null, 2);
+}
+
+/**
+ * Places read from such a file (or a bare list) join the ones here: the same place (trail and
+ * selection) is replaced by the file's, and an id already used by another place gets a new one.
+ */
+export function importBookmarks(list, text, now = Date.now()) {
+  let raw;
+  try { raw = JSON.parse(text); } catch { return { list, added: 0, error: "not a JSON file" }; }
+  const places = cleanBookmarks(Array.isArray(raw) ? raw : raw?.kind === PLACES_FILE ? raw.places : null);
+  if (!places.length) return { list, added: 0, updated: 0, error: "no places in this file" };
+  let out = list;
+  let added = 0;
+  let updated = 0;
+  for (const b of [...places].reverse()) {
+    const same = (x) => sameTrail(x.trail, b.trail) && (x.selected || null) === b.selected;
+    const clash = out.some((x) => x.id === b.id && !same(x));
+    if (out.some(same)) updated += 1; else added += 1;
+    out = addBookmark(out, { ...b, id: clash ? undefined : b.id }, b.at || now);
+  }
+  return { list: out, added, updated, error: null };
 }

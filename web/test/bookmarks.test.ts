@@ -53,3 +53,25 @@ test("bookmarks round-trip, keep at most the cap, and junk is dropped", () => {
   const full = { getItem: () => null, setItem: () => { throw new Error("quota"); } };
   assert.equal(writeBookmarks(l, full), false);
 });
+
+test("places travel as a file: exported, read back, merged without duplicates", async () => {
+  const { exportBookmarks, importBookmarks, addBookmark, PLACES_FILE } = await import("../src/graph/bookmarks.js");
+  const here = addBookmark([], { name: "prov", trail: [{ kind: "schema", graph: "urn:g" }], selected: "class:urn:c" }, 1);
+  const text = exportBookmarks(here, new Date(0));
+  assert.equal(JSON.parse(text).kind, PLACES_FILE);
+  // Read into an empty browser: the same place comes back.
+  const back = importBookmarks([], text);
+  assert.equal(back.added, 1);
+  assert.deepEqual(back.list.map((b: { name: string; selected: string }) => [b.name, b.selected]), [["prov", "class:urn:c"]]);
+  // Read again where it already is: still one place, counted as updated, not added.
+  const again = importBookmarks(back.list, text);
+  assert.equal(again.list.length, 1);
+  assert.deepEqual([again.added, again.updated], [0, 1]);
+  // A bare list works too; junk does not, and says so.
+  assert.equal(importBookmarks([], JSON.stringify(JSON.parse(text).places)).added, 1);
+  assert.equal(importBookmarks(here, "{").error, "not a JSON file");
+  assert.equal(importBookmarks(here, '{"kind":"other"}').error, "no places in this file");
+  // A trail level that is not a place (drawn rows) is dropped on the way in.
+  const rows = JSON.stringify([{ id: "x", name: "r", trail: [{ kind: "schema", graph: "urn:g" }, { kind: "rows" }], at: 2 }]);
+  assert.deepEqual(importBookmarks([], rows).list[0].trail, [{ kind: "schema", graph: "urn:g" }]);
+});

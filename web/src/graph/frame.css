@@ -387,6 +387,7 @@
 /* ─── places ─── */
 .kframe .k-save { display: flex; gap: 4px; margin-bottom: 6px; }
 .kframe .k-save .field { flex: 1; min-width: 0; }
+.kframe .k-file { display: flex; gap: 10px; margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--border); }
 
 /* ─── predicates ─── */
 .kframe .k-preds-note { margin: 4px 0 6px; }

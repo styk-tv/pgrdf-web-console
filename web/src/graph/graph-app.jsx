@@ -18,7 +18,7 @@ import { ViewPanel } from "./view-panel.jsx";
 import { PlacesPanel } from "./places-panel.jsx";
 import { PredsPanel } from "./preds-panel.jsx";
 import { DEFAULT_FLAGS, flagger, readFlags, writeFlags } from "./flags.js";
-import { addBookmark, isHere, readBookmarks, removeBookmark, renameBookmark, suggestName, writeBookmarks } from "./bookmarks.js";
+import { addBookmark, exportBookmarks, importBookmarks, isHere, readBookmarks, removeBookmark, renameBookmark, suggestName, writeBookmarks } from "./bookmarks.js";
 import { SPACING, TONES, readPrefs, readTone, writePrefs, writeTone } from "./prefs.js";
 import { forSelection } from "../lib/queries.js";
 import { badgeText } from "../lib/shacl.js";
@@ -102,9 +102,12 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const [help, setHelp] = useState(() => { try { return !localStorage.getItem("pgrdf.help.seen"); } catch { return false; } });
   const closeHelp = useCallback(() => { setHelp(false); try { localStorage.setItem("pgrdf.help.seen", "1"); } catch { /* private mode */ } }, []);
   // Arriving from the text workbench, the graph it had selected (?graph=) is selected here.
+  // Below the catalog, a shared link or a reload carries the selection too (?sel=).
   const [selected, setSelected] = useState(() => {
-    const g = new URLSearchParams(location.search).get("graph");
-    return g && !trailFromSearch(location.search).length ? `g:${g}` : null;
+    const params = new URLSearchParams(location.search);
+    const g = params.get("graph");
+    if (trailFromSearch(location.search).length) return params.get("sel") || null;
+    return g ? `g:${g}` : null;
   });
   const [toast, setToast] = useState(null);
   const [sparql, setSparql] = useState("SELECT ?g ?s ?p ?o WHERE { GRAPH ?g { ?s ?p ?o } } LIMIT 25");
@@ -463,6 +466,15 @@ export default function GraphApp({ chrome, theme, openInText }) {
     note(`went to ${b.name}`);
   }, [note]);
 
+  // ?sel= follows the selection below the catalog (on the catalog, ?graph= says it).
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const want = trail.length && selected ? selected : null;
+    if ((params.get("sel") || null) === want) return;
+    want ? params.set("sel", want) : params.delete("sel");
+    const q = params.toString();
+    history.replaceState(history.state, "", `${location.pathname}${q ? `?${q}` : ""}${location.hash}`);
+  }, [selected, trail.length]);
   // ?graph= follows the graph in focus, so switching to the workbench (X) opens the same one.
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -840,7 +852,14 @@ export default function GraphApp({ chrome, theme, openInText }) {
         pathOf={(b) => ["catalog", ...b.trail.map(crumb)].join(" › ")}
         onSave={saveHere} onGo={goPlace}
         onRename={(id, n) => setPlaces(renameBookmark(places, id, n))}
-        onRemove={(id) => setPlaces(removeBookmark(places, id))}/>,
+        onRemove={(id) => setPlaces(removeBookmark(places, id))}
+        onExport={() => { save(exportBookmarks(places), "pgrdf-places.json", "application/json"); note(`saved ${places.length} place${places.length === 1 ? "" : "s"} as a file`); }}
+        onImport={(text) => {
+          const r = importBookmarks(places, text);
+          if (r.error) { say(`could not read places: ${r.error}`, "bad"); return; }
+          setPlaces(r.list);
+          say(`${r.added} new place${r.added === 1 ? "" : "s"}${r.updated ? ` · ${r.updated} already here, updated` : ""}`, "ok");
+        }}/>,
     },
     view: { num: `${prefs.spacing.toFixed(1)}× · ${tone}`, body: <ViewPanel prefs={prefs} setPrefs={setPrefs} tones={TONES[theme]} tone={tone} onTone={(t) => { writeTone(theme, t); setToneTick((n) => n + 1); }}/> },
     log: { num: log.length ? (log.some((x) => x.kind === "bad") ? `${log.filter((x) => x.kind === "bad").length} bad` : log.length) : null, bad: log.some((x) => x.kind === "bad"),

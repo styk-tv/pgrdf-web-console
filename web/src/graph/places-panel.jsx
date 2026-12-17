@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 
 // Places of interest: save where you are (b), go back with one click, rename, put away.
 
@@ -10,8 +10,9 @@ const ago = (at) => {
   return `${Math.round(s / 86400)} d`;
 };
 
-export function PlacesPanel({ list, isHere, pathOf, suggested, canSave, whyNot, onSave, onGo, onRename, onRemove }) {
+export function PlacesPanel({ list, isHere, pathOf, suggested, canSave, whyNot, onSave, onGo, onRename, onRemove, onExport, onImport }) {
   const [name, setName] = useState("");
+  const file = useRef(null);
   const [editing, setEditing] = useState(null);
   const [draft, setDraft] = useState("");
   const save = () => { if (!canSave) return; onSave(name.trim() || suggested); setName(""); };
@@ -45,6 +46,13 @@ export function PlacesPanel({ list, isHere, pathOf, suggested, canSave, whyNot, 
           </div>
         </div>
       ))}
+      {/* Places as a file: to keep, or to carry to another browser. */}
+      <div className="k-file">
+        <button className="lnk" disabled={!list.length} title={list.length ? "save your places as a JSON file" : "no places to save yet"} onClick={onExport}>export</button>
+        <button className="lnk" title="add the places from a file saved here or in another browser" onClick={() => file.current?.click()}>import…</button>
+        <input ref={file} type="file" accept="application/json,.json" hidden
+          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void f.text().then(onImport); }}/>
+      </div>
     </>
   );
 }
