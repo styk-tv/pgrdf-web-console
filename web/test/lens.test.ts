@@ -137,3 +137,22 @@ test('the line says when the lens judges the level', async () => {
   assert.equal(lensJudges({ kind: 'schema' }, m, targets), null);
   assert.equal(lensJudges({ kind: 'class', cls: `${FOAF}Person` }, m, new Set()), null);
 });
+
+test('drawn rows: a link is dashed when the shapes ask its predicate of its subject', async () => {
+  const { rowsModel } = await import('../src/graph/drill.js');
+  const links = new Map([[`${FOAF}Person ${FOAF}name`, ['minCount 1']], [`urn:bob ${FOAF}age`, ['maxCount 1']]]);
+  const cols = [{ v: 's' }, { v: 'p' }, { v: 'o' }];
+  const rows = [
+    ['urn:alice', T, `${FOAF}Person`],
+    ['urn:alice', `${FOAF}name`, 'Alice'],
+    ['urn:carol', `${FOAF}name`, 'Carol'],
+    ['urn:bob', `${FOAF}age`, '40'],
+  ];
+  const m = rowsModel(cols, rows, 'test');
+  const marked = lensEdges(m, links);
+  const by = (from: string, p: string) => m.edges.find((e: any) => e.from === `t:${from}` && e.p === p)?.id;
+  assert.deepEqual(marked.get(by('urn:alice', `${FOAF}name`)), ['foaf:name: minCount 1'], 'alice is a Person by her own rdf:type row');
+  assert.equal(marked.has(by('urn:carol', `${FOAF}name`)), false, 'carol has no type in these rows: not claimed');
+  assert.deepEqual(marked.get(by('urn:bob', `${FOAF}age`)), ['foaf:age: maxCount 1'], 'bob is a node target by name');
+  assert.equal(marked.size, 2);
+});

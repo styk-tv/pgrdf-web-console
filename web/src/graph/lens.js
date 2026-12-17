@@ -3,11 +3,27 @@ import { shortTerm } from "./model.js";
 
 const RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 
-/** On a class map: the links from a targeted class along a constrained predicate. Map edge id → lines. */
+/**
+ * The lines a lens dashes. On a class map: the links from a targeted class along a constrained
+ * predicate. On drawn rows: a link whose predicate the shapes ask of its subject — by name
+ * (a node target), or by a class the rows themselves give it (its rdf:type rows drawn here).
+ * Map edge id → lines.
+ */
 export function lensEdges(model, links) {
   const out = new Map();
   if (!links?.size) return out;
+  const typesOf = new Map();
   for (const e of model.edges) {
+    if (e.p !== RDF_TYPE || !e.from?.startsWith("t:") || !e.to?.startsWith("t:")) continue;
+    typesOf.set(e.from, [...(typesOf.get(e.from) || []), e.to.slice(2)]);
+  }
+  for (const e of model.edges) {
+    if (e.from?.startsWith("t:") && typeof e.p === "string" && e.p) {
+      const keys = [e.from.slice(2), ...(typesOf.get(e.from) || [])];
+      const lines = [...new Set(keys.flatMap((k) => links.get(`${k} ${e.p}`) || []))].map((l) => `${shortTerm(e.p)}: ${l}`);
+      if (lines.length) out.set(e.id, lines);
+      continue;
+    }
     if (!e.from?.startsWith("class:") || !e.to?.startsWith("class:") || e.kind === "sub" || e.kind === "inst") continue;
     const cls = e.from.slice("class:".length);
     const lines = (e.ps || (e.p ? [e.p] : [])).flatMap((p) => (links.get(`${cls} ${p}`) || []).map((l) => `${shortTerm(p)}: ${l}`));
