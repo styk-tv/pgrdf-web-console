@@ -1101,7 +1101,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
               ))}
             </div>
           )}
-          <TopClasses iri={g.iri} onClass={(cls, count) => { setSelected(null); setTrail([{ kind: "schema", graph: g.iri }, { kind: "class", graph: g.iri, cls, count }]); }}/>
+          <TopClasses key={g.iri} iri={g.iri} asserted={g.asserted} onClass={(cls, count) => { setSelected(null); setTrail([{ kind: "schema", graph: g.iri }, { kind: "class", graph: g.iri, cls, count }]); }}/>
           <History iri={g.iri} key={g.iri}/>
           <div className="acts">
             {quick.slice(0, 4).map((q, i) => (

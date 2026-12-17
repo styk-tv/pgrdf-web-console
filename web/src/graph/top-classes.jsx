@@ -7,9 +7,20 @@ import { heldClasses } from "./drill.js";
 // It reads only what the server holds (a glance never computes a summary), a moment after the
 // selection settles, so walking the catalog with the arrows asks for nothing on the way.
 const SETTLE_MS = 250;
+// Above this many triples, reading the classes is said to take a while.
+const BIG = 5_000_000;
 
-export function TopClasses({ iri, onClass }) {
+export function TopClasses({ iri, asserted = 0, onClass }) {
   const [held, setHeld] = useState(null);
+  const [reading, setReading] = useState({ busy: false, error: null });
+  // Reads (and the server keeps) the class summary now: the same read the schema level makes.
+  const readNow = async () => {
+    setReading({ busy: true, error: null });
+    const o = await API.shape(iri, "classes");
+    if (o?.outcome !== "result") { setReading({ busy: false, error: LIB.outcomeLine(o) }); return; }
+    setReading({ busy: false, error: null });
+    setHeld(heldClasses({ state: "cached", classes: { rows: o.data.rows, computed_at: o.data.computed_at } }));
+  };
   useEffect(() => {
     setHeld(null);
     const ac = new AbortController();
@@ -23,7 +34,16 @@ export function TopClasses({ iri, onClass }) {
   if (!held.rows.length) {
     return (
       <div className="links k-bigcls">
-        <div className="dim">{held.state === "computing" ? "its summary is being computed now" : "classes: not summarized yet · explore reads them"}</div>
+        {held.state === "computing" ? <div className="dim">its summary is being computed now</div> : (
+          <div className="dim">
+            classes: not summarized yet ·{" "}
+            <button className="lnk" disabled={reading.busy} onClick={() => void readNow()}
+              title={`read this graph's classes now (the server keeps them)${asserted > BIG ? `\n⚠ ${LIB.compactCount(asserted)} triples: this may take a while` : ""}`}>
+              {reading.busy ? "reading…" : asserted > BIG ? "read them (a big graph)" : "read them"}
+            </button>
+          </div>
+        )}
+        {reading.error && <div className="badc">{reading.error}</div>}
       </div>
     );
   }
