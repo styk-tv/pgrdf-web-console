@@ -42,6 +42,7 @@ export function PlacesPanel({ list, isHere, pathOf, suggested, canSave, whyNot, 
           </div>
           <small>{pathOf(b)}</small>
           {b.line && <small className="dim" title="what this level held when it was saved">{b.line}</small>}
+          {b.lens && <small className="dim" title={`${b.lens}\ngoing there puts this SHACL lens on (its shapes read afresh)`}>with the lens of {b.lens.replace(/^.*[/#:]/, "") || b.lens}</small>}
           <div className="acts">
             <button className="lnk" title="rename this place" onClick={(e) => { e.stopPropagation(); setDraft(b.name); setEditing(b.id); }}>rename</button>
             <button className="lnk" title="forget this place" onClick={(e) => { e.stopPropagation(); onRemove(b.id); }}>remove</button>

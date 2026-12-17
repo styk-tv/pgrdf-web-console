@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { pressable } from "./press.js";
 import * as API from "../lib/api.js";
 import * as LIB from "../lib/lib.js";
-import { appliesFrom, applyQueries, badgesFrom, constrainedLinks, LAYERS, layersFrom, namedTargets, resultsFrom, shapeQueries } from "../lib/shacl.js";
+import { appliesFrom, applyQueries, LAYERS, layersFrom, lensFromRead, resultsFrom, shapeQueries } from "../lib/shacl.js";
 import { namespaceOf, localName } from "./model.js";
 
 // The SHACL layers of the graph in focus: what its shapes target, how many values they allow,
@@ -121,11 +121,10 @@ function ShaclBody({ graphIri, graphs, readOnly, onPickGraph, onPickShape, onFoc
 
   const targeted = read.shapes.filter((s) => s.targets?.length).length;
   // What the lens marks: the classes and the named nodes the shapes target.
-  const classTargets = new Set(read.shapes.filter((s) => !s.deactivated).flatMap(namedTargets));
+  const made = lensFromRead(read, graphIri);
+  const classTargets = made.targets;
   const lensOn = lens?.shapes === graphIri;
-  const badges = badgesFrom(read);
-  const links = constrainedLinks(read);
-  const lensOf = () => ({ shapes: graphIri, targets: classTargets, badges, links, failing: null });
+  const lensOf = () => made;
   const readApplies = async () => {
     const q = applyQueries(read);
     if (!q.classes && !q.nodes) return;
@@ -147,7 +146,7 @@ function ShaclBody({ graphIri, graphs, readOnly, onPickGraph, onPickShape, onFoc
     const results = resultsFrom(o);
     setJudged({ verdict: o.data?.verdict, results, data: dataGraph });
     // The failing nodes join the lens, so they show red wherever they are drawn.
-    onLens?.({ shapes: graphIri, targets: classTargets, badges, links, failing: new Set(results.map((r) => r.focus).filter(isIri)) });
+    onLens?.({ ...made, failing: new Set(results.map((r) => r.focus).filter(isIri)) });
     toast?.(`validated ${short(dataGraph)}: ${o.data?.verdict ?? `${results.length} results`}`, results.length ? "bad" : "ok");
   };
 

@@ -27,7 +27,7 @@ import { DEFAULT_FLAGS, flagger, readFlags, writeFlags } from "./flags.js";
 import { addBookmark, exportBookmarks, importBookmarks, isHere, readBookmarks, removeBookmark, renameBookmark, suggestName, writeBookmarks } from "./bookmarks.js";
 import { SPACING, TONES, readPrefs, readTone, writePrefs, writeTone } from "./prefs.js";
 import { forSelection } from "../lib/queries.js";
-import { badgeText } from "../lib/shacl.js";
+import { badgeText, layersFrom, lensFromRead, shapeQueries } from "../lib/shacl.js";
 import { CallsPanel, DoorPanel, DrillCard, GraphsPanel, LogPanel, McpPanel, QueriesPanel, QueryPanel, ResultsPanel } from "./panels.jsx";
 import "./frame.css";
 
@@ -533,9 +533,9 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const cantSave = level?.kind === "rows" ? "drawn rows live only in this tab: bookmark the level they came from" : null;
   const saveHere = useCallback((name) => {
     if (cantSave) { say(cantSave, "bad"); return; }
-    setPlaces(addBookmark(places, { name: name || placeName, trail, selected, line: whereText }));
-    say(`saved place: ${name || placeName}`, "ok");
-  }, [cantSave, places, placeName, trail, selected, setPlaces, say, whereText]);
+    setPlaces(addBookmark(places, { name: name || placeName, trail, selected, line: whereText, lens: lens?.shapes || null }));
+    say(`saved place: ${name || placeName}${lens ? " (with its lens)" : ""}`, "ok");
+  }, [cantSave, places, placeName, trail, selected, setPlaces, say, whereText, lens]);
   // ─── expand in place ───
   const expandTerms = useCallback(async (iris) => {
     if (level?.kind !== "iri") { say("expanding works on a term's links: explore a term first (↵)"); return; }
@@ -601,12 +601,24 @@ export default function GraphApp({ chrome, theme, openInText }) {
     });
   }, [levelKey]);
 
+  // A place saved with a lens puts it on again: its shapes are read afresh (they may have changed).
+  const lensFor = useCallback(async (shapes) => {
+    const qs = shapeQueries(shapes);
+    if (!qs.length) return;
+    const answers = await Promise.all(qs.map((q) => API.call("query", { query: q.sparql, limit_rows: q.limit })));
+    const bad = answers.find((o) => o?.outcome !== "result");
+    if (bad || answers.some((o) => !o)) { say(`the lens of this place could not be read: ${bad ? LIB.outcomeLine(bad) : "the request was dropped"}`, "bad"); return; }
+    const made = lensFromRead(layersFrom(...answers), shapes);
+    if (!made.targets.size) { say(`${LIB.shortenMiddle(shapes, 40)} targets nothing now: no lens`, "bad"); return; }
+    setLens({ ...made, at: Date.now() });
+  }, [say]);
   const goPlace = useCallback((b) => {
     setTrail(b.trail);
     setSelected(b.selected);
+    if (b.lens && b.lens !== lens?.shapes) void lensFor(b.lens);
     if (innerWidth < 760) setSolo(null);
-    note(`went to ${b.name}`);
-  }, [note]);
+    note(`went to ${b.name}${b.lens ? " (with its lens)" : ""}`);
+  }, [note, lens, lensFor]);
 
   // ?sel= follows the selection below the catalog (on the catalog, ?graph= says it).
   useEffect(() => {

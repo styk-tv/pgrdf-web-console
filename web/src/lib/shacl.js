@@ -470,3 +470,14 @@ export function appliesFrom(classAnswer, nodeAnswer, skip = null) {
   add(nodeAnswer, 'nodes');
   return [...by.values()].sort((a, b) => b.classes + b.nodes - (a.classes + a.nodes) || a.g.localeCompare(b.g)).slice(0, 30);
 }
+
+/** A lens from one shapes graph's reads: what it marks (named targets), its badges and its constrained links. */
+export function lensFromRead(read, shapesGraph) {
+  return {
+    shapes: shapesGraph,
+    targets: new Set((read?.shapes || []).filter((s) => !s.deactivated).flatMap(namedTargets)),
+    badges: badgesFrom(read || {}),
+    links: constrainedLinks(read || {}),
+    failing: null,
+  };
+}

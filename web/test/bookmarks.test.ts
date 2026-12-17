@@ -83,3 +83,11 @@ test("a place keeps what its level held when saved; old places have no line", ()
   assert.equal(cleanBookmarks([{ id: "a", name: "old", trail: [] }])[0].line, null);
   assert.equal(cleanBookmarks([{ id: "a", name: "odd", trail: [], line: 7 }])[0].line, null, "only text is a line");
 });
+
+test('a place keeps the lens it was saved with (its shapes graph), through a clean', async () => {
+  const { addBookmark, cleanBookmarks } = await import('../src/graph/bookmarks.js');
+  const list = addBookmark([], { name: 'alice', trail: [{ kind: 'schema', graph: 'urn:g' }], lens: 'urn:shapes' }, 1000);
+  assert.equal(list[0].lens, 'urn:shapes');
+  assert.equal(cleanBookmarks(JSON.parse(JSON.stringify(list)))[0].lens, 'urn:shapes');
+  assert.equal(addBookmark([], { name: 'x', trail: [] }, 1000)[0].lens, null);
+});
