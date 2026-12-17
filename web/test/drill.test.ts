@@ -593,3 +593,26 @@ test("classLinked: a line to another class counts, a self-loop or a line to a no
   assert.equal(classLinked(model, "c"), false, "a self-loop and an instance are not another class");
   assert.equal(classLinked(null, "a"), false, "no model, no link");
 });
+
+test("withInstances on a graph's lists: the instances take a lane of their own and no list box overlaps another", async () => {
+  const { withInstances } = await import("../src/graph/drill.js");
+  const classes = Array.from({ length: 30 }, (_, i) => [`http://ex.org/C${i}`, 1000 - i]);
+  const preds = Array.from({ length: 20 }, (_, i) => [`http://ex.org/p${i}`, 500 - i]);
+  const base = schemaModel({ iri: "http://ex.org/g" }, classes, preds);
+  const inst = Array.from({ length: 12 }, (_, i) => ({ s: `http://ex.org/i${i}` }));
+  const opened = new Map([["http://ex.org/C3", inst], ["http://ex.org/C20", inst.slice(0, 5).map((r) => ({ s: `${r.s}b` }))]]);
+  const m = withInstances(base, opened);
+  const spotted = m.nodes.filter((n) => n.tx != null);
+  assert.equal(spotted.filter((n) => n.role === "iri").length, 17, "every instance drawn beside its class has a spot");
+  for (const [x, y] of [["tx", "ty"], ["ux", "uy"]]) {
+    for (let a = 0; a < spotted.length; a++) for (let b = a + 1; b < spotted.length; b++) {
+      const p = spotted[a], q = spotted[b];
+      const clash = Math.abs(p[x] - q[x]) < (p.w + q.w) / 2 && Math.abs(p[y] - q[y]) < (p.h + q.h) / 2;
+      assert.ok(!clash, `${x}/${y}: ${p.id} at ${p[x]},${p[y]} overlaps ${q.id} at ${q[x]},${q[y]}`);
+    }
+  }
+  const c3 = m.nodes.find((n) => n.id === "class:http://ex.org/C3");
+  const i0 = m.nodes.find((n) => n.id === "t:http://ex.org/i0");
+  assert.ok(Math.abs(i0.tx) > Math.abs(c3.tx), "the lane lies outward of the class, away from the graph");
+  assert.ok(Math.abs(i0.uy) > Math.abs(c3.uy), "stacked, the instances sit just beyond the class's row");
+});

@@ -519,8 +519,9 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
     const s = forceSimulation(nodes)
       .force("link", forceLink(links).id((d) => d.id)
         .distance((l) => sp * (l.target.kind === "graph" ? 12 + (l.target.w + l.source.w) / 4 : 30 + Math.sqrt(l.target.open ? l.target.count : 1) * 22))
-        // A box with a spot of its own (a list) is held by its spot, not pulled round its hub.
-        .strength((l) => (l.target.tx != null ? 0.02 : l.target.kind === "graph" ? 1 : 0.6)))
+        // A box with a spot of its own (a list) is held by its spot, not pulled round its hub;
+        // a line between two such boxes does not pull at all (it bent the far columns inward).
+        .strength((l) => (l.target.tx != null ? (l.source.tx != null ? 0 : 0.02) : l.target.kind === "graph" ? 1 : 0.6)))
       .force("near", forceManyBody().strength((d) => (d.kind === "graph" && d.tx == null ? -30 * sp : 0)).distanceMax(160 * sp))
       .force("far", forceManyBody().strength((d) => (d.kind === "graph" || d.tx != null ? 0 : (-120 - Math.sqrt(d.open ? d.count : 1) * 60) * sp)).distanceMax(1100 * sp))
       .force("collide", forceCollide((d) => (d.tx != null ? 12 : d.kind === "graph" ? Math.max(d.w * 0.42, 24) + 3 * sp : d.w * 0.45 + 8 * sp)).strength(0.85).iterations(2))

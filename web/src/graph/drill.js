@@ -378,6 +378,7 @@ export function withInstances(base, opened) {
   for (const [cls, rows] of opened) {
     const c = nodes.find((n) => n.role === "class" && n.iri === cls);
     if (!c) continue;
+    const fresh = [];
     let drawn = 0;
     for (const r of rows || []) {
       if (drawn >= INSTANCES_BESIDE) break;
@@ -391,6 +392,7 @@ export function withInstances(base, opened) {
           : { id, kind: "graph", role: "blank", value: s, label: `_:${s.slice(0, 8)}${s.length > 8 ? "…" : ""}`, sub: `a ${short(cls)}`, val: "", w: 0, h: 30, state: "blank" };
         nodes.push(n);
         byId.set(id, n);
+        fresh.push(n);
       }
       const eid = `inst:${id}>${c.id}`;
       if (!edgeIds.has(eid) && id !== c.id) { edgeIds.add(eid); edges.push({ id: eid, from: id, to: c.id, kind: "inst", p: `${NS.rdf}type`, title: `a ${short(cls)}` }); }
@@ -399,11 +401,33 @@ export function withInstances(base, opened) {
     c.expanded = true;
     c.beside = drawn;
     c.besideMore = (rows || []).length > INSTANCES_BESIDE;
+    if (c.tx != null && fresh.length) besideInList(nodes, c, fresh);
   }
   sizeNodes(nodes);
   let h = 5381;
   for (const ch of [...opened.keys()].join("|")) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0;
   return { ...base, key: `${base.key}:i${opened.size}.${h.toString(36)}`, nodes, edges };
+}
+
+// A class in a graph's lists opens its instances in a lane of their own: the list boxes beyond
+// it move out by one column (side by side) or by the instances' rows (stacked), and the
+// instances take the room made, so nothing has to push the list apart.
+const BESIDE_ROW = LIST_ROW;
+function besideInList(nodes, c, fresh) {
+  const sx = Math.sign(c.tx) || -1, sy = Math.sign(c.uy) || -1;
+  const band = Math.ceil(fresh.length / 2) * BESIDE_ROW + 6;
+  for (const n of nodes) {
+    if (n.tx == null || n === c || fresh.includes(n)) continue;
+    if (Math.sign(n.tx) === sx && Math.abs(n.tx) > Math.abs(c.tx) + 1) n.tx += sx * LIST_COL;
+    if (Math.sign(n.uy) === sy && Math.abs(n.uy) > Math.abs(c.uy) + 1) n.uy += sy * band;
+  }
+  const rows = fresh.length;
+  fresh.forEach((n, j) => {
+    n.tx = c.tx + sx * LIST_COL;
+    n.ty = c.ty + (j - (rows - 1) / 2) * BESIDE_ROW;
+    n.ux = ((j % 2) - 0.5) * LIST_COL;
+    n.uy = c.uy + sy * (LIST_ROW / 2 + 6 + (Math.floor(j / 2) + 0.5) * BESIDE_ROW);
+  });
 }
 
 // One class and the instances read for it.
