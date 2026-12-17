@@ -25,6 +25,21 @@ test('a term says its links out and in from the true counts, and what is hidden'
   assert.deepEqual(last, { text: '1 predicate hidden (1 link)', flags: true }, 'the hidden part leads to the predicates panel');
 });
 
+test('the class map says the links its flags fold, as a way to the predicates panel', async () => {
+  const { classMapModel } = await import('../src/graph/drill.js');
+  const { flagger, DEFAULT_FLAGS } = await import('../src/graph/flags.js');
+  const RDFS = 'http://www.w3.org/2000/01/rdf-schema#';
+  const part = { links: [['urn:slot', `${RDFS}domain`, 'urn:type', 2], ['urn:slot', 'urn:uses', 'urn:type', 3]], declared: [], subclass: [], truncated: [] };
+  const m = classMapModel({ iri: 'urn:g' }, part, [['urn:slot', 2], ['urn:type', 2]], flagger(DEFAULT_FLAGS));
+  assert.deepEqual(m.folded, { preds: [`${RDFS}domain`], links: 2 });
+  const level = { kind: 'schema', graph: 'urn:g' };
+  assert.equal(whereLine(level, m), 'class map · 2 classes · 1 link · 1 predicate folded (rdfs:domain)');
+  assert.deepEqual(whereParts(level, m).at(-1), { text: '1 predicate folded (rdfs:domain)', flags: true });
+  const all = classMapModel({ iri: 'urn:g' }, part, null, flagger({ preset: 'everything', overrides: {} }));
+  assert.equal(all.folded, null);
+  assert.equal(whereLine(level, all), 'class map · 2 classes · 1 link', 'both predicates join the one pair');
+});
+
 test('a class says how many of its instances are drawn', () => {
   const m = classModel('urn:g', 'urn:C', 60, [{ s: 'urn:a' }, { s: 'urn:b' }]);
   assert.equal(whereLine({ kind: 'class', graph: 'urn:g', cls: 'urn:C', count: 60 }, m), 'class · 2 of 60 instances');

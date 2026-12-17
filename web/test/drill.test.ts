@@ -333,6 +333,14 @@ test('the class map: a class with instances but no class-to-class link still get
   assert.ok(full.left > 0);
 });
 
+test('the class map lists its link predicates for the predicates panel, most links first', async () => {
+  const { mapPredList } = await import('../src/graph/drill.js');
+  const RDFS = 'http://www.w3.org/2000/01/rdf-schema#';
+  const part = { links: [['urn:A', 'urn:p', 'urn:B', 3], ['urn:A', `${RDFS}domain`, 'urn:B', 2], ['urn:C', 'urn:p', 'urn:B', 4], ['urn:A', 'urn:q', 'b0', 9]] };
+  assert.deepEqual(mapPredList(part), [{ p: 'urn:p', dir: 'out', n: 7 }, { p: `${RDFS}domain`, dir: 'out', n: 2 }]);
+  assert.deepEqual(mapPredList(null), []);
+});
+
 test('two graphs compared: sides, the boxes that changed, and the trail in the address', async () => {
   const { diffModel, diffBindings, ntTerm, trailToSearch, trailFromSearch, crumb } = await import('../src/graph/drill.js');
   const m = diffModel({

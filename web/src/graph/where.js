@@ -1,6 +1,6 @@
 // Where am I: one quiet line under the trail that says what this level holds, counted from
 // the drawing itself (no query). Empty while the level is being read; the box says so.
-import { compactCount } from "../lib/lib.js";
+import { abbreviate, compactCount } from "../lib/lib.js";
 
 const plural = (n, one, many = `${one}s`) => `${compactCount(n)} ${n === 1 ? one : many}`;
 const count = (nodes, ...roles) => nodes.filter((n) => roles.includes(n.role)).length;
@@ -18,6 +18,8 @@ export function whereParts(level, model, view = "map") {
       const links = model.edges.filter((e) => e.kind !== "inst" && e.from.startsWith("class:") && e.to.startsWith("class:")).length;
       parts.push("class map", plural(classes, "class", "classes"), plural(links, "link"));
       if (model.left > 0) parts.push(`${compactCount(model.left)} more not drawn`);
+      const f = model.folded?.preds;
+      if (f?.length) parts.push({ text: `${plural(f.length, "predicate")} folded${f.length === 1 ? ` (${abbreviate(f[0])})` : ""}`, flags: true });
     } else {
       parts.push("two lists", plural(classes, "class", "classes"), plural(count(nodes, "pred"), "predicate"));
     }
@@ -52,6 +54,8 @@ export function whereParts(level, model, view = "map") {
       parts.push("A ↔ B", `${what.join(" and ") || "the counts"} ${p + c === 1 ? "differs" : "differ"}`);
       if (count(nodes, "dblank")) parts.push("blank-node structures differ");
       if (model.left > 0) parts.push(`${compactCount(model.left)} more not drawn`);
+      const f = model.folded?.preds;
+      if (f?.length) parts.push({ text: `${plural(f.length, "predicate")} folded${f.length === 1 ? ` (${abbreviate(f[0])})` : ""}`, flags: true });
     }
   }
   return parts;

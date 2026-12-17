@@ -212,10 +212,11 @@ export function classMapModel(graph, part, counts = null, flag = null) {
     bump(degree, from);
     bump(degree, to);
   };
+  const folded = new Map();
   for (const r of part?.links || []) {
     const [a, p, b, n] = r;
     const st = flag ? flag(p, "out") : "show";
-    if (st === "hide" || st === "fold") continue;
+    if (st === "hide" || st === "fold") { if (isIri(a) && isIri(b)) bump(folded, p, Number(n) || 0); continue; }
     add(a, b, "uses", p, Number(n) || 0);
   }
   for (const [p, dom, rng] of part?.declared || []) {
@@ -258,7 +259,19 @@ export function classMapModel(graph, part, counts = null, flag = null) {
   return {
     key: `map:${g.iri}:${nodes.length}:${edges.length}:${flag?.sig || ""}`, nodes, edges,
     left: all.length - kept.size, truncated: part?.truncated || [],
+    // Links between classes the flags leave out (W3C vocabulary in the data preset): said on the line.
+    folded: folded.size ? { preds: [...folded.keys()], links: [...folded.values()].reduce((x, y) => x + y, 0) } : null,
   };
+}
+
+/** The predicates linking classes on a class map (the summary's links part), most links first: for the predicates panel. */
+export function mapPredList(part) {
+  const by = new Map();
+  for (const [a, p, b, n] of part?.links || []) {
+    if (!isIri(a) || !isIri(b) || typeof p !== "string") continue;
+    by.set(p, (by.get(p) || 0) + (Number(n) || 0));
+  }
+  return [...by].map(([p, n]) => ({ p, dir: "out", n })).sort((x, y) => y.n - x.n);
 }
 
 /**

@@ -5,7 +5,7 @@ import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
 import { typing } from "../shell/keys.js";
 import { catalogModel, graphsUnder, lifecycle, localName, namespaceOf, zoomPick } from "./model.js";
-import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQueries, nameHits, NAME_SCAN_MAX, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, settleFrontier, frontierOf, withInstances, INSTANCES_BESIDE, termWords, zoomPage, READING, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
+import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQueries, nameHits, NAME_SCAN_MAX, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, settleFrontier, frontierOf, withInstances, mapPredList, INSTANCES_BESIDE, termWords, zoomPage, READING, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { SECTION_HOPS, isolate, widen } from "./section.js";
 import { whereParts, inferredNote } from "./where.js";
@@ -448,6 +448,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const model = useMemo(() => isolate(fullModel, section), [fullModel, section]);
   const levelFailed = !!level && drill.for === levelKey && !!drill.error;
   const where = useMemo(() => (levelFailed ? [] : whereParts(level, fullModel, prefs.schemaView)), [level, fullModel, prefs.schemaView, levelFailed]);
+  // The class map is on the stage (its links part read): the predicates panel lists its links.
+  const onMap = level?.kind === "schema" && prefs.schemaView === "map" && drill.for === levelKey && !!drill.map && fullModel.left != null;
   const whereText = where.map((p) => (typeof p === "string" ? p : p.text)).join(" · ");
   // With a lens on, the line also says when its shapes judge what this level is about (not kept with places).
   const judged = where.length && lens ? lensJudges(level, fullModel, lens.targets) : null;
@@ -1082,10 +1084,16 @@ export default function GraphApp({ chrome, theme, openInText }) {
         onFocus={(g, iri) => { setSelected(null); setTrail([{ kind: "schema", graph: g }, { kind: "iri", graph: g, iri }]); }}/>,
     },
     preds: {
-      num: level?.kind === "iri" && model.hidden?.preds ? `${model.hidden.preds} hidden` : level?.kind === "iri" ? flags.preset : null,
-      body: <PredsPanel key={levelKey} flags={flags} onFlags={setFlags} hidden={model.hidden}
-        preds={level?.kind === "iri" && drill.for === levelKey && !drill.loading ? predList(drill) : null}
-        onPick={(p) => { const id = `h:${p.dir}:${p.p}`; if (nodeById.has(id)) { setSelected(id); if (phone) setSolo(null); } else say(`${LIB.abbreviate(p.p)} is not drawn: show it first`); }}/>,
+      num: level?.kind === "iri" && model.hidden?.preds ? `${model.hidden.preds} hidden`
+        : onMap && fullModel.folded ? `${fullModel.folded.preds.length} folded` : level?.kind === "iri" || onMap ? flags.preset : null,
+      body: <PredsPanel key={levelKey} flags={flags} onFlags={setFlags} of={onMap ? "map" : "term"}
+        hidden={onMap ? (fullModel.folded ? { preds: fullModel.folded.preds.length, links: fullModel.folded.links } : null) : model.hidden}
+        preds={level?.kind === "iri" && drill.for === levelKey && !drill.loading ? predList(drill) : onMap ? mapPredList(drill.map) : null}
+        onPick={(p) => {
+          // On the class map a predicate is a line, not a box: select a class it links.
+          const id = onMap ? model.edges.find((e) => e.ps?.includes(p.p))?.from : `h:${p.dir}:${p.p}`;
+          if (id && nodeById.has(id)) { setSelected(id); if (phone) setSolo(null); } else say(`${LIB.abbreviate(p.p)} is not drawn: show it first`);
+        }}/>,
     },
     places: {
       num: places.length || null,

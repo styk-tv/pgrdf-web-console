@@ -15,7 +15,7 @@ const TITLE = {
 // A term with more predicates than this gets a field to narrow the list.
 const FIND_FROM = 8;
 
-export function PredsPanel({ preds, flags, onFlags, onPick, hidden }) {
+export function PredsPanel({ preds, flags, onFlags, onPick, hidden, of = "term" }) {
   const [find, setFind] = useState("");
   if (!preds) return <div className="dim">Explore a term (↵ on a box, or i to go to an IRI) to choose which of its links are drawn.</div>;
   const set = (p, st) => {
@@ -47,7 +47,7 @@ export function PredsPanel({ preds, flags, onFlags, onPick, hidden }) {
         </div>
       </div>
       <div className="dim k-preds-note">
-        {hidden?.preds ? `${hidden.preds} hidden · ${LIB.fullCount(hidden.links)} links` : "nothing hidden"}
+        {hidden?.preds ? `${hidden.preds} ${of === "map" ? "left off the map" : "hidden"} · ${LIB.fullCount(hidden.links)} links` : "nothing hidden"}
         {overridden > 0 && <> · <button className="lnk" title="forget your choices for this graph; the preset decides again" onClick={() => onFlags({ ...flags, overrides: {} })}>reset {overridden}</button></>}
       </div>
       {preds.length > FIND_FROM && (
@@ -66,7 +66,7 @@ export function PredsPanel({ preds, flags, onFlags, onPick, hidden }) {
         return (
           <div key={`${p.dir}:${p.p}`} className={"row k-pred" + (st === "hide" ? " off" : "")}>
             <div className="t">
-              <button className="lnk name" title={`${p.p}\n${p.dir === "in" ? "links into" : "links out of"} the term · select its box`} onClick={() => onPick(p)}>
+              <button className="lnk name" title={`${p.p}\n${of === "map" ? "links between classes · select a class it links" : `${p.dir === "in" ? "links into" : "links out of"} the term · select its box`}`} onClick={() => onPick(p)}>
                 {p.dir === "in" ? "← " : ""}{LIB.abbreviate(p.p)}
               </button>
               {vocabOf(p.p) && <span className="dim">{vocabOf(p.p)}</span>}
