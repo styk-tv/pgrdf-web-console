@@ -211,6 +211,7 @@
 /* The knobs are short and always whole; the long lists give way. */
 .k-dock .k-panel[data-panel="view"] { flex-shrink: 0; }
 .k-dock .k-panel[data-panel="graphs"] { min-height: min(38vh, 320px); }
+.k-dock .k-panel[data-panel="places"] { min-height: min(32vh, 240px); }
 .k-deck .k-panel { width: auto; flex: 1 1 auto; min-width: 0; max-height: 46vh; }
 .k-deck .k-panel[data-panel="query"] { flex: 0 1 38%; }
 .k-tabs { display: flex; gap: 2px; margin-left: 8px; }
@@ -340,3 +341,7 @@
 .kframe.phone.solo .k-card { display: none; }
 .kframe.phone .k-trail { left: 44px; right: 44px; overflow-x: auto; scrollbar-width: none; }
 .kframe.phone .k-trail .hint { display: none; }
+
+/* ─── places ─── */
+.kframe .k-save { display: flex; gap: 4px; margin-bottom: 6px; }
+.kframe .k-save .field { flex: 1; min-width: 0; }

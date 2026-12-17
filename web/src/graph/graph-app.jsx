@@ -12,6 +12,8 @@ import { Help } from "./help.jsx";
 import { save, stageSvg } from "./export.js";
 import { ShaclPanel } from "./shacl-panel.jsx";
 import { ViewPanel } from "./view-panel.jsx";
+import { PlacesPanel } from "./places-panel.jsx";
+import { addBookmark, isHere, readBookmarks, removeBookmark, renameBookmark, suggestName, writeBookmarks } from "./bookmarks.js";
 import { SPACING, TONES, readPrefs, readTone, writePrefs, writeTone } from "./prefs.js";
 import { forSelection } from "../lib/queries.js";
 import { badgeText } from "../lib/shacl.js";
@@ -26,6 +28,7 @@ const PANELS = [
   { id: "queries", edge: "left", title: "quick queries", icon: "query" },
   { id: "shacl", edge: "left", title: "shacl layers", icon: "shield" },
   { id: "view", edge: "left", title: "view · spacing, motion, tone", icon: "sliders" },
+  { id: "places", edge: "right", title: "places", tip: "places of interest — b saves where you are, shift+b opens this", icon: "pin" },
   { id: "mcp", edge: "right", title: "mcp · agents", icon: "agents" },
   { id: "door", edge: "right", title: "door", icon: "door" },
   { id: "calls", edge: "right", title: "calls", icon: "list" },
@@ -33,7 +36,7 @@ const PANELS = [
   { id: "query", edge: "deck", title: "query", icon: "code" },
   { id: "results", edge: "deck", title: "results", icon: "table" },
 ];
-const DEFAULT_OPEN = { graphs: true, queries: true, shacl: false, view: false, mcp: true, door: false, calls: true, log: false, query: false, results: false };
+const DEFAULT_OPEN = { graphs: true, queries: true, shacl: false, view: false, places: false, mcp: true, door: false, calls: true, log: false, query: false, results: false };
 const PANEL_W = 272;
 const CARD_W = 310;
 
@@ -98,6 +101,9 @@ export default function GraphApp({ chrome, theme, openInText }) {
   // View preferences (spacing, motion, wheel, lines) and the theme's tone, kept in this browser.
   const [prefs, setPrefsState] = useState(readPrefs);
   const setPrefs = useCallback((p) => { setPrefsState(p); writePrefs(p); }, []);
+  // Places of interest, newest first.
+  const [places, setPlacesState] = useState(readBookmarks);
+  const setPlaces = useCallback((next) => { setPlacesState(next); writeBookmarks(next); }, []);
   const [toneTick, setToneTick] = useState(0);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const tone = useMemo(() => readTone(theme), [theme, toneTick]);
@@ -262,8 +268,10 @@ export default function GraphApp({ chrome, theme, openInText }) {
     const search = trailToSearch(location.search, trail);
     if (search !== location.search) history.replaceState(history.state, "", `${location.pathname}${search}${location.hash}`);
   }, [trail]);
-  // A new level is fitted to the window as it settles.
-  useEffect(() => { setFitSignal((n) => n + 1); }, [levelKey]);
+  // A new level is fitted to the window as it settles, unless it arrives with a selection (a
+  // bookmark): then the stage flies to that instead.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!selected) setFitSignal((n) => n + 1); }, [levelKey]);
 
   const keepOpen = selected?.startsWith("g:") ? selected.slice(2) : null;
   const graphRow = level ? graphs.find((g) => g.iri === level.graph) : null;
@@ -299,6 +307,21 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const selectedIri = !level && selectedNode?.kind === "graph" ? selectedNode.iri : null;
   // The graph everything else is about: the one explored, or the one selected.
   const focusGraph = level?.graph ?? selectedIri;
+
+  // ─── places of interest ───
+  const placeName = suggestName(trail.map(crumb), selectedNode ? (selectedNode.short || selectedNode.label) : null);
+  const cantSave = level?.kind === "rows" ? "drawn rows live only in this tab: bookmark the level they came from" : null;
+  const saveHere = useCallback((name) => {
+    if (cantSave) { say(cantSave, "bad"); return; }
+    setPlaces(addBookmark(places, { name: name || placeName, trail, selected }));
+    say(`saved place: ${name || placeName}`, "ok");
+  }, [cantSave, places, placeName, trail, selected, setPlaces, say]);
+  const goPlace = useCallback((b) => {
+    setTrail(b.trail);
+    setSelected(b.selected);
+    if (innerWidth < 760) setSolo(null);
+    note(`went to ${b.name}`);
+  }, [note]);
 
   // ?graph= follows the graph in focus, so switching to the workbench (X) opens the same one.
   useEffect(() => {
@@ -470,6 +493,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
       if (e.key === "Escape") { if (help) closeHelp(); else setSelected(null); return; }
       if (typing(e)) return;
       if (e.key === "i" || e.key === "I") { e.preventDefault(); setGoto((g) => g || { text: "" }); return; }
+      if (e.key === "B" || (e.key === "b" && e.shiftKey)) { e.preventDefault(); toggle("places"); return; }
+      if (e.key === "b") { e.preventDefault(); saveHere(); return; }
       if (e.key === "[" || e.key === "]") {
         const next = Math.round((prefs.spacing + (e.key === "]" ? SPACING.step : -SPACING.step)) * 10) / 10;
         if (next >= SPACING.min && next <= SPACING.max) { setPrefs({ ...prefs, spacing: next }); say(`spacing ${next.toFixed(1)}×`); }
@@ -511,7 +536,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [quick, runQuick, toggle, selectedNode, drillInto, trail.length, goTo, help, closeHelp, selected, model, prefs, setPrefs, say]);
+  }, [quick, runQuick, toggle, selectedNode, drillInto, trail.length, goTo, help, closeHelp, selected, model, prefs, setPrefs, say, saveHere]);
 
   const findIri = useCallback(async (text) => {
     const iri = text.trim().replace(/^<|>$/g, "");
@@ -554,6 +579,14 @@ export default function GraphApp({ chrome, theme, openInText }) {
         onPickShape={(iri) => { if (focusGraph) { setSelected(null); setTrail([{ kind: "schema", graph: focusGraph }, { kind: "iri", graph: focusGraph, iri }]); } }}
         onFocus={(g, iri) => { setSelected(null); setTrail([{ kind: "schema", graph: g }, { kind: "iri", graph: g, iri }]); }}/>,
     },
+    places: {
+      num: places.length || null,
+      body: <PlacesPanel list={places} isHere={(b) => isHere(b, trail, selected)} suggested={placeName} canSave={!cantSave} whyNot={cantSave}
+        pathOf={(b) => ["catalog", ...b.trail.map(crumb)].join(" › ")}
+        onSave={saveHere} onGo={goPlace}
+        onRename={(id, n) => setPlaces(renameBookmark(places, id, n))}
+        onRemove={(id) => setPlaces(removeBookmark(places, id))}/>,
+    },
     view: { num: `${prefs.spacing.toFixed(1)}× · ${tone}`, body: <ViewPanel prefs={prefs} setPrefs={setPrefs} tones={TONES[theme]} tone={tone} onTone={(t) => { writeTone(theme, t); setToneTick((n) => n + 1); }}/> },
     log: { num: log.length ? (log.some((x) => x.kind === "bad") ? `${log.filter((x) => x.kind === "bad").length} bad` : log.length) : null, bad: log.some((x) => x.kind === "bad"),
       body: <LogPanel log={log} onClear={() => setLog([])}/> },
@@ -577,7 +610,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     </Panel>
   );
   const railButton = (def) => (
-    <button key={def.id} className={"ico" + (shown(def.id) ? " on" : "")} title={def.title} onClick={() => {
+    <button key={def.id} className={"ico" + (shown(def.id) ? " on" : "")} title={def.tip || def.title} onClick={() => {
       // A side that is put away comes back with this panel open, rather than closing it unseen.
       if (middling && def.edge !== "deck" && side !== def.edge) toggle(def.id, true);
       else toggle(def.id);

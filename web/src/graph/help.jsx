@@ -15,6 +15,8 @@ const KEYS = [
   ["Tab · ⇧Tab", "walk round the selected box's neighbours"],
   ["↵", "go closer: graph → classes → instances → links"],
   ["⌫", "go back one level"],
+  ["b · ⇧B", "save this place · open your places"],
+  ["[ · ]", "boxes closer together · further apart"],
   ["Esc", "clear the selection, close this card"],
   ["?", "this card"],
 ];
@@ -22,8 +24,9 @@ const MOUSE = [
   ["click", "select a box; on a namespace, open or close it"],
   ["drag a box", "pin it where you drop it"],
   ["double-click", "unpin it"],
-  ["drag the stage", "move around"],
-  ["wheel", "zoom at the pointer"],
+  ["drag the stage", "move around; let go moving and it coasts"],
+  ["two fingers", "trackpad: move around · pinch: zoom"],
+  ["wheel", "mouse: zoom at the pointer (the view panel can change it)"],
 ];
 const LIGHTS = [
   ["cool", "ingested: loaded, not yet materialized"],

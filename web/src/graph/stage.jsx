@@ -340,7 +340,9 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, focu
       s.stop();
       s.alpha(0);
       draw(true);
-      if (!view.current.user) fit();
+      // Arriving with a selection (a bookmark, a shared link): fly to it rather than fit.
+      if (selectedRef.current && byId.current.has(selectedRef.current) && performance.now() - focusAt.current < 6000) frameSelected();
+      else if (!view.current.user) fit();
     }
     onReady?.(() => fit(true, 0.06));
     return () => { s.stop(); if (nodes.length) remember(); };
