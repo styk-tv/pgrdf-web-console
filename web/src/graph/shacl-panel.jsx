@@ -124,7 +124,9 @@ function ShaclBody({ graphIri, graphs, readOnly, onPickGraph, onPickShape, onFoc
   const made = lensFromRead(read, graphIri);
   const classTargets = made.targets;
   const lensOn = lens?.shapes === graphIri;
-  const lensOf = () => made;
+  // The lens carries where these shapes apply, once read, so the catalog can ring those graphs.
+  const appliesSet = (rows) => new Set(rows.map((r) => r.g));
+  const lensOf = () => ({ ...made, applies: applies.for === graphIri && applies.rows ? appliesSet(applies.rows) : null });
   const readApplies = async () => {
     const q = applyQueries(read);
     if (!q.classes && !q.nodes) return;
@@ -134,7 +136,9 @@ function ShaclBody({ graphIri, graphs, readOnly, onPickGraph, onPickShape, onFoc
     if ((q.classes && !c) || (q.nodes && !n)) { setApplies({ for: graphIri, error: "the request was dropped" }); return; }
     const bad = [c, n].find((o) => o && o.outcome !== "result");
     if (bad) { setApplies({ for: graphIri, error: LIB.outcomeLine(bad) }); return; }
-    setApplies({ for: graphIri, rows: appliesFrom(c?.data, n?.data, graphIri) });
+    const rows = appliesFrom(c?.data, n?.data, graphIri);
+    setApplies({ for: graphIri, rows });
+    if (lens?.shapes === graphIri) onLens?.({ ...lens, applies: appliesSet(rows) });
   };
   const validate = async () => {
     if (!armed) { setArmed(true); return; }

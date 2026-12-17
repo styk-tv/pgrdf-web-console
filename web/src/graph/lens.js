@@ -118,6 +118,7 @@ export function lensToJson(lens, at = Date.now()) {
     badges: [...(lens.badges || new Map())],
     links: [...(lens.links || new Map())],
     failing: lens.failing ? [...lens.failing] : null,
+    applies: lens.applies ? [...lens.applies] : null,
   };
 }
 
@@ -132,6 +133,7 @@ export function lensFromJson(j) {
     badges: new Map(pairs(j.badges)),
     links: new Map(pairs(j.links).filter(([, v]) => Array.isArray(v))),
     failing: Array.isArray(j.failing) ? new Set(j.failing) : null,
+    applies: Array.isArray(j.applies) ? new Set(j.applies.filter((g) => typeof g === "string")) : null,
   };
 }
 

@@ -112,7 +112,7 @@ test('a shape that targets a node by name: the term itself is marked and asked o
 test('the lens is kept for the tab and comes back the same', async () => {
   const { lensToJson, lensFromJson, readLens, writeLens } = await import('../src/graph/lens.js');
   const lens = { shapes: 'urn:shapes', at: 1000, targets: new Set([`${FOAF}Person`]), badges: new Map([[`${FOAF}Person`, { cardinality: 2 }]]),
-    links: new Map([[`${FOAF}Person ${FOAF}name`, ['minCount 1']]]), failing: null };
+    links: new Map([[`${FOAF}Person ${FOAF}name`, ['minCount 1']]]), failing: null, applies: new Set(['urn:g:data']) };
   const back = lensFromJson(JSON.parse(JSON.stringify(lensToJson(lens))));
   assert.deepEqual(back, lens);
   const box = new Map<string, string>();

@@ -481,9 +481,16 @@ export default function GraphApp({ chrome, theme, openInText }) {
     if (!lens) return null;
     const out = new Map();
     for (const n of model.nodes) {
+      // On the catalog, a folded namespace that holds a graph "where these apply" found: dashed, so the way in is in view.
+      if (n.id.startsWith("ns:")) {
+        if (!n.open && n.ns && lens.applies && [...lens.applies].some((g) => g.startsWith(n.ns))) out.set(n.id, "lens-path");
+        continue;
+      }
       if (!n.iri) continue;
       if (lens.failing?.has(n.iri)) out.set(n.id, "lens-fail");
       else if (lens.targets.has(n.iri)) out.set(n.id, "lens-target");
+      // On the catalog: the graphs "where these apply" found.
+      else if (n.id.startsWith("g:") && lens.applies?.has(n.iri)) out.set(n.id, "lens-target");
       else if (lensLinks?.hubs.has(n.id)) out.set(n.id, "lens-path");
     }
     return out;
