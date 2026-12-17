@@ -116,6 +116,9 @@
   display: inline; font-size: calc(10px / var(--k, 1)); paint-order: stroke; stroke: var(--bg); stroke-width: calc(4px / var(--k, 1)); stroke-linejoin: round;
 }
 .kframe .node:focus-visible rect.box { stroke: var(--accent); }
+/* "+ N more": a box that brings more when pressed reads as an action, not a term. */
+.kframe .node.k-more rect.box { stroke-dasharray: 4 3; }
+.kframe .node.k-more:hover rect.box { stroke: var(--accent); }
 .k-edge { fill: none; stroke-width: 1.2; stroke: rgba(var(--ink), 0.24); transition: stroke 0.25s, opacity 0.25s; }
 .k-edge.imports { stroke: var(--ask); stroke-opacity: 0.6; stroke-dasharray: 2 4; }
 /* The engine's record: which shapes judged a graph (in the verdict's colour), what it came from. */

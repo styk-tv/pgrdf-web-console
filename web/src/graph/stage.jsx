@@ -755,7 +755,7 @@ export function Stage({ model, place = "catalog", label = "the stage", selected,
               key={n.id}
               data-id={n.id}
               ref={(el) => (el ? els.current.nodes.set(n.id, el) : els.current.nodes.delete(n.id))}
-              className={`node k-${n.kind} s-${n.state || "none"}${n.id === selected ? " sel" : ""}${lit.has(n.id) ? " hl" : ""}${pinnedBox(byId.current.get(n.id)) ? " pinned" : ""}${marks?.get(n.id) ? ` ${marks.get(n.id)}` : ""}`}
+              className={`node k-${n.kind} s-${n.state || "none"}${n.role === "page" || n.role === "more" ? " k-more" : ""}${n.id === selected ? " sel" : ""}${lit.has(n.id) ? " hl" : ""}${pinnedBox(byId.current.get(n.id)) ? " pinned" : ""}${marks?.get(n.id) ? ` ${marks.get(n.id)}` : ""}`}
               tabIndex={n.id === tabStop ? 0 : -1}
               role="button"
               aria-label={spoken(n)}
