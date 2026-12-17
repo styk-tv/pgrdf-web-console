@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { pressable } from "./press.js";
 import * as API from "../lib/api.js";
 import * as LIB from "../lib/lib.js";
-import { badgesFrom, constrainedLinks, LAYERS, layersFrom, namedTargets, resultsFrom, shapeQueries } from "../lib/shacl.js";
+import { appliesFrom, applyQueries, badgesFrom, constrainedLinks, LAYERS, layersFrom, namedTargets, resultsFrom, shapeQueries } from "../lib/shacl.js";
 import { namespaceOf, localName } from "./model.js";
 
 // The SHACL layers of the graph in focus: what its shapes target, how many values they allow,
@@ -80,11 +80,14 @@ function ShaclBody({ graphIri, graphs, readOnly, onPickGraph, onPickShape, onFoc
   const [dataGraph, setDataGraph] = useState("");
   const [armed, setArmed] = useState(false);
   const [judged, setJudged] = useState(null);
+  // Where these shapes would judge something: read on demand (it looks in every graph).
+  const [applies, setApplies] = useState({ for: null });
 
   // The shapes are read when the panel is open and the focus changes.
   useEffect(() => {
     setArmed(false);
     setJudged(null);
+    setApplies({ for: null });
     if (!graphIri) return undefined;
     const qs = shapeQueries(graphIri);
     if (!qs.length) { setRead({ for: graphIri, error: "this name cannot be written in a SPARQL query" }); return undefined; }
@@ -122,6 +125,18 @@ function ShaclBody({ graphIri, graphs, readOnly, onPickGraph, onPickShape, onFoc
   const lensOn = lens?.shapes === graphIri;
   const badges = badgesFrom(read);
   const links = constrainedLinks(read);
+  const lensOf = () => ({ shapes: graphIri, targets: classTargets, badges, links, failing: null });
+  const readApplies = async () => {
+    const q = applyQueries(read);
+    if (!q.classes && !q.nodes) return;
+    setApplies({ for: graphIri, loading: true });
+    const run = (sparql) => (sparql ? API.call("query", { query: sparql, limit_rows: 31, timeout_s: 20 }) : Promise.resolve(null));
+    const [c, n] = await Promise.all([run(q.classes), run(q.nodes)]);
+    if ((q.classes && !c) || (q.nodes && !n)) { setApplies({ for: graphIri, error: "the request was dropped" }); return; }
+    const bad = [c, n].find((o) => o && o.outcome !== "result");
+    if (bad) { setApplies({ for: graphIri, error: LIB.outcomeLine(bad) }); return; }
+    setApplies({ for: graphIri, rows: appliesFrom(c?.data, n?.data, graphIri) });
+  };
   const validate = async () => {
     if (!armed) { setArmed(true); return; }
     setArmed(false);
@@ -142,10 +157,29 @@ function ShaclBody({ graphIri, graphs, readOnly, onPickGraph, onPickShape, onFoc
       <div className="acts" style={{ marginBottom: 4 }}>
         <button className={"btn" + (lensOn ? " primary" : "")} disabled={!classTargets.size}
           title={classTargets.size ? "mark the classes and nodes these shapes target wherever they appear on the stage" : "these shapes target no class and no named node (only subjects or objects of a predicate)"}
-          onClick={() => onLens?.(lensOn ? null : { shapes: graphIri, targets: classTargets, badges, links, failing: null })}>
+          onClick={() => onLens?.(lensOn ? null : lensOf())}>
           {lensOn ? "lens on" : "lens"} · {classTargets.size} target{classTargets.size === 1 ? "" : "s"}
         </button>
+        <button className="btn" disabled={!classTargets.size || (applies.for === graphIri && applies.loading)}
+          title="the graphs holding what these shapes target (instances of their classes, or their nodes): one read over every graph"
+          onClick={() => void readApplies()}>{applies.for === graphIri && applies.loading ? "looking…" : "where these apply"}</button>
       </div>
+      {applies.for === graphIri && applies.error && <div className="badc">{applies.error}</div>}
+      {applies.for === graphIri && applies.rows && (
+        <>
+          <div className="subh">where these apply · {applies.rows.length}{applies.rows.length >= 30 ? "+" : ""} graph{applies.rows.length === 1 ? "" : "s"}</div>
+          {!applies.rows.length && <div className="dim">No other graph holds what these shapes target: validating would judge nothing.</div>}
+          {applies.rows.map((r) => (
+            <div key={r.g} className="row click" title={`${r.g}\nopen it with the lens on`}
+              {...pressable(() => { if (!lensOn) onLens?.(lensOf()); onPickGraph(r.g); })}>
+              <div className="t">
+                <span className="name">{LIB.shortenMiddle(r.g, 34)}</span>
+                <span className="lab numf">{[r.classes ? `${LIB.compactCount(r.classes)} instance${r.classes === 1 ? "" : "s"}` : "", r.nodes ? `${r.nodes} node${r.nodes === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ")}</span>
+              </div>
+            </div>
+          ))}
+        </>
+      )}
       {read.capped && <div className="warnc">The reads were capped: some constraints may be missing.</div>}
       {read.incompleteLists?.length > 0 && <div className="warnc">{read.incompleteLists.length} list{read.incompleteLists.length === 1 ? "" : "s"} could not be read to the end.</div>}
       {LAYERS.filter((l) => l.key !== "results").map((layer) => {

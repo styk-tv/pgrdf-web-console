@@ -432,3 +432,41 @@ export function badgeText(counts) {
     .map((l) => `${LAYERS.find((x) => x.key === l.key).label}: ${counts[l.key]}`).join('\n');
   return { text: parts.length ? parts.join(' ') : 'target', title: title || 'targeted by a shape, with no constraints' };
 }
+
+// ── where they apply ────────────────────────────────────────────────────────
+
+/**
+ * Where a shapes graph's shapes would judge something: the graphs holding instances of the
+ * classes they target, or the nodes they target by name as subjects. One SELECT each (null
+ * when there is none), each row `?g ?n`; at most 60 targets of a kind.
+ */
+export function applyQueries({ shapes = [] } = {}) {
+  const of = (kind) => [...new Set(shapes.filter((s) => !s.deactivated).flatMap((s) => (s.targets || []).filter((t) => t.kind === kind).map((t) => t.value)))]
+    .filter((v) => sparqlSafe(v) && hasScheme(v)).slice(0, 60);
+  const classes = of('class');
+  const nodes = of('node');
+  // No FILTER on ?g: the engine cannot translate one on a graph variable (0.6.44); appliesFrom leaves the shapes graph out.
+  const q = (values, pattern) => `SELECT ?g (COUNT(DISTINCT ?s) AS ?n) WHERE { VALUES ${values} GRAPH ?g { ${pattern} } } GROUP BY ?g ORDER BY DESC(?n) LIMIT 31`;
+  return {
+    classes: classes.length ? q(`?c { ${classes.map((c) => `<${c}>`).join(' ')} }`, '?s a ?c') : null,
+    nodes: nodes.length ? q(`?s { ${nodes.map((c) => `<${c}>`).join(' ')} }`, '?s ?p ?o') : null,
+  };
+}
+
+/** The answers of applyQueries, merged: [{ g, classes, nodes }] by how much each graph holds; `skip` (the shapes graph) left out. */
+export function appliesFrom(classAnswer, nodeAnswer, skip = null) {
+  const by = new Map();
+  const add = (answer, key) => {
+    for (const r of rowsOf(answer)) {
+      const g = r.g ?? r[0];
+      const n = Number(r.n ?? r[1]) || 0;
+      if (typeof g !== 'string' || !g || g === skip) continue;
+      const e = by.get(g) ?? { g, classes: 0, nodes: 0 };
+      e[key] += n;
+      by.set(g, e);
+    }
+  };
+  add(classAnswer, 'classes');
+  add(nodeAnswer, 'nodes');
+  return [...by.values()].sort((a, b) => b.classes + b.nodes - (a.classes + a.nodes) || a.g.localeCompare(b.g)).slice(0, 30);
+}

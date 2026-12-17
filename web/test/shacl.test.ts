@@ -391,3 +391,22 @@ test('a badge reads as letters and counts, with the layer names in its tooltip',
   });
   assert.equal(badgeText({}).text, 'target');
 });
+
+test('where the shapes apply: one read per kind of target, the shapes graph left out', async () => {
+  const { applyQueries, appliesFrom } = await import('../src/lib/shacl.js');
+  const read = { shapes: [
+    { iri: 'urn:s:1', targets: [{ kind: 'class', value: 'urn:c:Person' }, { kind: 'node', value: 'urn:n:ada' }] },
+    { iri: 'urn:s:2', targets: [{ kind: 'class', value: 'urn:c:Person' }, { kind: 'subjectsOf', value: 'urn:p:knows' }] },
+    { iri: 'urn:s:3', deactivated: true, targets: [{ kind: 'class', value: 'urn:c:Off' }] },
+  ] };
+  const q = applyQueries(read);
+  assert.match(q.classes, /VALUES \?c \{ <urn:c:Person> \}/, 'each class once; a deactivated shape left out');
+  assert.doesNotMatch(q.classes, /FILTER/, 'no FILTER on a graph variable: the engine cannot translate it');
+  assert.match(q.nodes, /VALUES \?s \{ <urn:n:ada> \}/);
+  assert.equal(applyQueries({ shapes: [] }).classes, null);
+  assert.equal(applyQueries({ shapes: [{ iri: 'x', targets: [{ kind: 'class', value: 'bad iri>' }] }] }).classes, null, 'a name SPARQL cannot hold is left out');
+  const rows = appliesFrom({ rows: [{ g: 'urn:g:a', n: '3' }, { g: 'urn:g:b', n: '12' }] }, { rows: [{ g: 'urn:g:a', n: '1' }] });
+  assert.deepEqual(rows, [{ g: 'urn:g:b', classes: 12, nodes: 0 }, { g: 'urn:g:a', classes: 3, nodes: 1 }]);
+  assert.deepEqual(appliesFrom(null, null), []);
+  assert.deepEqual(appliesFrom({ rows: [{ g: 'urn:shapes', n: '2' }, { g: 'urn:g:a', n: '1' }] }, null, 'urn:shapes'), [{ g: 'urn:g:a', classes: 1, nodes: 0 }], 'the shapes graph itself left out');
+});
