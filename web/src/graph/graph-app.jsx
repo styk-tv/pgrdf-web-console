@@ -645,7 +645,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
       root?.style.setProperty("--deck-r", "40px");
       root?.style.setProperty("--deck-h", "8px");
       const x0 = bare ? 8 : 40, x1 = innerWidth - (bare ? 8 : 40);
-      setRoom({ x0, x1, wx0: x0, wx1: x1, y0: top, y1: innerHeight - 12 });
+      // On a phone the line under the trail may take two rows.
+      setRoom({ x0, x1, wx0: x0, wx1: x1, y0: top > 52 ? top + 12 : top, y1: innerHeight - 12 });
       return;
     }
     const l = bare ? 24 : leftOpen ? 36 + PANEL_W + 12 : 40;
