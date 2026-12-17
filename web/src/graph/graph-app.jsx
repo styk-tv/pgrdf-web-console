@@ -997,6 +997,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
         visited={visited.filter((v) => !isAt(v, trail))} nameOf={(v) => crumb(v.trail[v.trail.length - 1])}
         onVisit={(t) => { setSelected(null); setTrail(t); if (innerWidth < 760) setSolo(null); }}
         onSave={saveHere} onGo={goPlace}
+        onCopy={() => navigator.clipboard?.writeText(location.href).then(() => say("copied the address of this place", "ok"), () => say("the browser refused the clipboard", "bad"))}
         onRename={(id, n) => setPlaces(renameBookmark(places, id, n))}
         onRemove={(id) => setPlaces(removeBookmark(places, id))}
         onExport={() => { save(exportBookmarks(places), "pgrdf-places.json", "application/json"); note(`saved ${places.length} place${places.length === 1 ? "" : "s"} as a file`); }}

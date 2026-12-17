@@ -10,7 +10,7 @@ const ago = (at) => {
   return `${Math.round(s / 86400)} d`;
 };
 
-export function PlacesPanel({ list, isHere, pathOf, suggested, canSave, whyNot, onSave, onGo, onRename, onRemove, onExport, onImport, visited = [], nameOf, onVisit }) {
+export function PlacesPanel({ list, isHere, pathOf, suggested, canSave, whyNot, onSave, onGo, onRename, onRemove, onExport, onImport, onCopy, visited = [], nameOf, onVisit }) {
   const [name, setName] = useState("");
   const file = useRef(null);
   const [editing, setEditing] = useState(null);
@@ -60,6 +60,7 @@ export function PlacesPanel({ list, isHere, pathOf, suggested, canSave, whyNot, 
       )}
       {/* Places as a file: to keep, or to carry to another browser. */}
       <div className="k-file">
+        {onCopy && <button className="lnk" title="copy the address of the place on the stage: a link that opens it again in this console" onClick={onCopy}>copy address</button>}
         <button className="lnk" disabled={!list.length} title={list.length ? "save your places as a JSON file" : "no places to save yet"} onClick={onExport}>export</button>
         <button className="lnk" title="add the places from a file saved here or in another browser" onClick={() => file.current?.click()}>import…</button>
         <input ref={file} type="file" accept="application/json,.json" hidden
