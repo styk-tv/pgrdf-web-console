@@ -86,6 +86,25 @@ pub struct ClassMap {
     pub truncated: Vec<String>,
 }
 
+/// One page of the triples that differ between two graphs, and the engine's budget for them.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct DiffPage {
+    /// `side` ('-' only in a, '+' only in b), `subject`, `predicate`, `object` in N-Triples
+    /// form, and `component` (null for a ground triple).
+    pub rows: Vec<Row>,
+    /// `pgrdf.diff_max_rows` as the engine reads it, when it can be read.
+    pub diff_max_rows: Option<String>,
+}
+
+/// What `graph_diff` narrows to. Every field None: all of it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct DiffFilter {
+    /// `-` or `+`.
+    pub side: Option<&'static str>,
+    pub predicate: Option<String>,
+    pub class: Option<String>,
+}
+
 #[async_trait]
 pub trait Engine: Send + Sync {
     async fn identity(&self, o: &ReadOpts) -> Result<EngineIdentity, Failure>;
@@ -121,6 +140,29 @@ pub trait Engine: Send + Sync {
     async fn class_map(&self, iri: &str, limit: u32, o: &ReadOpts) -> Result<ClassMap, Failure>;
     async fn shacl_capability(&self, o: &ReadOpts) -> Result<Vec<Row>, Failure>;
     async fn diff_summary(&self, a: i64, b: i64, o: &ReadOpts) -> Result<Value, Failure>;
+    /// `limit` rows of the diff from `offset`, in the engine's order.
+    async fn diff_rows(
+        &self,
+        a: i64,
+        b: i64,
+        filter: &DiffFilter,
+        offset: u64,
+        limit: u32,
+        o: &ReadOpts,
+    ) -> Result<DiffPage, Failure>;
+    /// Who is inside a graph-level act right now (`graph_activity()`), with each graph's name.
+    async fn activity(&self, o: &ReadOpts) -> Result<Vec<Row>, Failure>;
+    /// `validate` in a READ ONLY transaction: the full report, and no act recorded. Answers
+    /// `{report, materialization, read_only}`, the data graph's materialization read in the
+    /// same snapshot as the validation.
+    async fn validate_read_only(
+        &self,
+        data: i64,
+        shapes: i64,
+        mode: &str,
+        strict: bool,
+        o: &ReadOpts,
+    ) -> Result<Value, Failure>;
     fn on_new_connection(&self, f: Arc<dyn Fn() + Send + Sync>);
     async fn close(&self);
 }

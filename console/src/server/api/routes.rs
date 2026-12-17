@@ -33,7 +33,9 @@ use super::feed_follower::{FeedSource, Follower};
 use super::relations_cache::RelationsCache;
 use super::summary_cache::SummaryCache;
 use crate::core::engine::ShapePart;
-use crate::core::gate::{ACTS_DEFAULT, ACTS_MAX, Core, key_of};
+use crate::core::gate::{
+    ACTS_DEFAULT, ACTS_MAX, Core, DIFF_MAX_PAGE, DiffRowsAsk, VALIDATE_MODES, key_of,
+};
 use crate::core::outcome::{Outcome, Refusal};
 
 /// Nothing larger than this goes to the UI unless the user asked for it.
@@ -45,6 +47,8 @@ pub struct Api {
     core: Arc<Core>,
     door: String,
     feed_interval_ms: u64,
+    /// How often, while somebody listens to events, the engine is asked who is acting.
+    activity_interval_ms: u64,
     shape_auto_max_triples: u64,
     cache: Mutex<SummaryCache>,
     relations: Mutex<RelationsCache>,
@@ -127,6 +131,7 @@ impl Api {
     pub fn new(
         core: Arc<Core>,
         feed_interval_ms: u64,
+        activity_interval_ms: u64,
         shape_auto_max_triples: u64,
         mcp: McpOptions,
     ) -> Arc<Self> {
@@ -135,6 +140,7 @@ impl Api {
             door: core.door().to_string(),
             core,
             feed_interval_ms,
+            activity_interval_ms,
             shape_auto_max_triples,
             cache: Mutex::new(SummaryCache::new(SUMMARY_GRAPHS)),
             relations: Mutex::new(RelationsCache::new()),
@@ -528,6 +534,29 @@ impl Api {
         self.send(&out, &[])
     }
 
+    async fn activity_route(self: Arc<Self>, ct: CancellationToken) -> Response {
+        let out = self
+            .core
+            .activity(&ct)
+            .await
+            .map(|rows| json!({"count": rows.len(), "busy": rows}));
+        self.send(&out, &[])
+    }
+
+    async fn diff_rows_route(self: Arc<Self>, q: DiffAsk, ct: CancellationToken) -> Response {
+        let out = self.core.diff_rows(&q.a, &q.b, &q.narrow, &ct).await;
+        self.send(&out, &[])
+    }
+
+    /// Validation that records nothing: the engine's report from a READ ONLY transaction.
+    async fn preview_route(self: Arc<Self>, q: PreviewAsk, ct: CancellationToken) -> Response {
+        let out = self
+            .core
+            .validate_preview(&q.data, &q.shapes, &q.mode, q.strict, &ct)
+            .await;
+        self.send(&out, &[])
+    }
+
     async fn diff_route(self: Arc<Self>, a: String, b: String, ct: CancellationToken) -> Response {
         let out = self.core.diff_summary(&a, &b, &ct).await;
         self.send(&out, &[])
@@ -560,6 +589,35 @@ impl Api {
                     }
                     tokio::select! {
                         _ = tokio::time::sleep(Duration::from_millis(api.feed_interval_ms)) => {}
+                        _ = stop.cancelled() => break,
+                    }
+                }
+            });
+            let api = self.clone();
+            let stop = l.1.clone().expect("just set");
+            tokio::spawn(async move {
+                // Who is acting, told only when that changes. A read that fails changes nothing.
+                let mut last: Option<String> = None;
+                loop {
+                    // Under a child token: when the last listener leaves, the door stops the
+                    // statement properly instead of dropping it on a pooled connection.
+                    let read = api.core.activity(&stop.child_token()).await;
+                    if stop.is_cancelled() {
+                        break;
+                    }
+                    if let Some(rows) = read.data() {
+                        let sig = activity_signature(rows);
+                        let changed = match &last {
+                            Some(prev) => *prev != sig,
+                            None => !rows.is_empty(),
+                        };
+                        if changed {
+                            api.broadcast("activity", json!({"busy": rows}));
+                        }
+                        last = Some(sig);
+                    }
+                    tokio::select! {
+                        _ = tokio::time::sleep(Duration::from_millis(api.activity_interval_ms)) => {}
                         _ = stop.cancelled() => break,
                     }
                 }
@@ -601,6 +659,21 @@ impl Api {
     }
 }
 
+/// What makes one set of activity rows the same as another: who is in which act on which
+/// graph since when. The rows come sorted by the engine (by start, then pid).
+fn activity_signature(rows: &[Value]) -> String {
+    let keys: Vec<String> = rows
+        .iter()
+        .map(|r| {
+            format!(
+                "{}|{}|{}|{}|{}",
+                r["pid"], r["graph_id"], r["act"], r["started"], r["part"]
+            )
+        })
+        .collect();
+    keys.join("\n")
+}
+
 /// Says, for as long as it lives, that a shape part of this graph is being computed.
 struct Computing<'a>(&'a Api, i64);
 
@@ -626,6 +699,21 @@ impl Drop for Computing<'_> {
             }
         }
     }
+}
+
+/// A diff page as asked for, checked.
+struct DiffAsk {
+    a: String,
+    b: String,
+    narrow: DiffRowsAsk,
+}
+
+/// A preview validation as asked for, checked.
+struct PreviewAsk {
+    data: String,
+    shapes: String,
+    mode: String,
+    strict: bool,
 }
 
 struct Listening(Arc<Api>);
@@ -684,8 +772,10 @@ fn methods(path: &str) -> Option<&'static [&'static str]> {
         | "/api/graphs/acts"
         | "/api/graphs/relations"
         | "/api/graphs/diff"
-        | "/api/engine/shacl-capability" => &["GET"],
-        "/api/graphs/shape" | "/api/mcp/exposure" => &["POST"],
+        | "/api/engine/shacl-capability"
+        | "/api/graphs/activity"
+        | "/api/graphs/diff/rows" => &["GET"],
+        "/api/graphs/shape" | "/api/mcp/exposure" | "/api/validate/preview" => &["POST"],
         _ => return None,
     })
 }
@@ -914,6 +1004,106 @@ pub async fn handle(State(api): State<Arc<Api>>, req: Request) -> Response {
             .await
         }
         "/api/graphs/relations" => run(Box::pin(api.clone().relations_route(ct.clone()))).await,
+        "/api/graphs/activity" => run(Box::pin(api.clone().activity_route(ct.clone()))).await,
+        "/api/graphs/diff/rows" => {
+            let (Some(a), Some(b)) = (
+                query.get("a").filter(|s| !s.is_empty()),
+                query.get("b").filter(|s| !s.is_empty()),
+            ) else {
+                return api.missing(if query.get("a").is_none_or(|s| s.is_empty()) {
+                    "a"
+                } else {
+                    "b"
+                });
+            };
+            let side = match query
+                .get("side")
+                .map(String::as_str)
+                .filter(|s| !s.is_empty())
+            {
+                None => None,
+                Some(s @ ("added" | "removed")) => Some(s.to_string()),
+                Some(other) => {
+                    return api.invalid(&format!(
+                        "side is 'added' (only in b) or 'removed' (only in a), or left out for both, got '{other}'"
+                    ));
+                }
+            };
+            let page = match query.get("page").filter(|s| !s.is_empty()) {
+                None => 0,
+                Some(p) => match p.parse::<u64>() {
+                    Ok(n) if n <= DIFF_MAX_PAGE => n,
+                    _ => {
+                        return api.invalid(&format!(
+                            "page is a whole number from 0 to {DIFF_MAX_PAGE} (the engine's diff budget, pgrdf.diff_max_rows), got '{p}'"
+                        ));
+                    }
+                },
+            };
+            let opt = |k: &str| query.get(k).filter(|s| !s.is_empty()).cloned();
+            let ask = DiffAsk {
+                a: a.clone(),
+                b: b.clone(),
+                narrow: DiffRowsAsk {
+                    side,
+                    predicate: opt("predicate"),
+                    class: opt("class"),
+                    page,
+                },
+            };
+            run(Box::pin(api.clone().diff_rows_route(ask, ct.clone()))).await
+        }
+        "/api/validate/preview" => {
+            let bytes = match axum::body::to_bytes(req.into_body(), BODY_CEILING_BYTES).await {
+                Ok(b) => b,
+                Err(_) => {
+                    return refuse(
+                        StatusCode::PAYLOAD_TOO_LARGE,
+                        &door,
+                        "request size",
+                        &format!(
+                            "the request body is larger than {BODY_CEILING_BYTES} bytes, the most this server takes in one request"
+                        ),
+                        None,
+                    );
+                }
+            };
+            let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+            let text = |k: &str| {
+                body.get(k)
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+            };
+            let (Some(data), Some(shapes)) = (text("data"), text("shapes")) else {
+                return api.invalid(
+                    "the body must be JSON of the form { \"data\": \"<graph IRI>\", \"shapes\": \"<graph IRI>\", \"mode\": \"native|sparql|pgrdf\" }",
+                );
+            };
+            let mode = match body.get("mode") {
+                None | Some(Value::Null) => "native",
+                Some(Value::String(m)) if VALIDATE_MODES.contains(&m.as_str()) => m.as_str(),
+                Some(other) => {
+                    return api.invalid(&format!(
+                        "mode is one of {}, got {other}",
+                        VALIDATE_MODES.join(", ")
+                    ));
+                }
+            };
+            let strict = match body.get("strict") {
+                None | Some(Value::Null) => true,
+                Some(Value::Bool(b)) => *b,
+                Some(other) => {
+                    return api.invalid(&format!("strict is true or false, got {other}"));
+                }
+            };
+            let ask = PreviewAsk {
+                data: data.to_string(),
+                shapes: shapes.to_string(),
+                mode: mode.to_string(),
+                strict,
+            };
+            run(Box::pin(api.clone().preview_route(ask, ct.clone()))).await
+        }
         "/api/engine/shacl-capability" => {
             run(Box::pin(api.clone().capability_route(ct.clone()))).await
         }

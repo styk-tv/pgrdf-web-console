@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::config::{CoreConfig, Posture};
 use super::door::RunOpts;
-use super::engine::{ClassMap, Engine, Row, ShapePart, Triple};
+use super::engine::{ClassMap, DiffFilter, Engine, Row, ShapePart, Triple};
 use super::outcome::{Failure, Outcome, PolicyRefusal, answer};
 use super::toolkit::{Capability, Toolkit};
 
@@ -33,6 +33,8 @@ mod budget {
     pub const CLASS_MAP: u64 = 30_000;
     pub const CAPABILITY: u64 = 5_000;
     pub const DIFF: u64 = 60_000;
+    pub const ACTIVITY: u64 = 2_000;
+    pub const VALIDATE: u64 = 120_000;
 }
 const SAMPLE_TRIPLES: u32 = 10;
 /// A sampled term is shown, not stored: it is cut so that a sample is small whatever the graph holds.
@@ -48,6 +50,18 @@ const ACT_DETAIL_BYTES: usize = 4096;
 pub const CLASS_MAP_LINKS: u32 = 200;
 /// The most predicates and classes a diff summary lists, largest change first.
 pub const DIFF_LIST_MAX: usize = 500;
+/// Rows of a diff per page.
+pub const DIFF_PAGE_ROWS: u32 = 200;
+/// pgRDF's default `diff_max_rows` (LIB 0.6.44 §10): a diff larger than this is refused by the
+/// engine with 54000, so no page starts beyond it.
+pub const DIFF_MAX_ROWS_DEFAULT: u64 = 5_000_000;
+pub const DIFF_MAX_PAGE: u64 = DIFF_MAX_ROWS_DEFAULT / DIFF_PAGE_ROWS as u64 - 1;
+/// A term of a diff row is shown whole up to this many characters, then cut.
+const DIFF_TERM_CHARS: usize = 2048;
+/// The validation modes pgRDF 0.6.44 offers.
+pub const VALIDATE_MODES: [&str; 3] = ["native", "sparql", "pgrdf"];
+/// The most validation results a preview sends; the count says how many there were.
+pub const PREVIEW_RESULTS_MAX: usize = 500;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CoreInfo {
@@ -152,6 +166,33 @@ pub struct ActHead {
     pub graph_id: i64,
     pub iri: String,
     pub last_act_id: Option<i64>,
+}
+
+/// Which page of a diff, narrowed how.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct DiffRowsAsk {
+    /// `added`, `removed`, or None for both.
+    pub side: Option<String>,
+    pub predicate: Option<String>,
+    pub class: Option<String>,
+    pub page: u64,
+}
+
+/// One page of the triples that differ between two graphs.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DiffRowsPage {
+    pub a_iri: String,
+    pub b_iri: String,
+    /// `added` (only in b), `removed` (only in a), or None for both.
+    pub side: Option<String>,
+    pub predicate: Option<String>,
+    pub class: Option<String>,
+    pub page: u64,
+    pub page_rows: u32,
+    pub rows: Vec<Value>,
+    /// The next page, when there is more.
+    pub next_page: Option<u64>,
+    pub diff_max_rows: Option<u64>,
 }
 
 /// One graph's relations to other graphs, as its act record holds them.
@@ -353,6 +394,58 @@ fn relation_of(r: &Row) -> Option<Value> {
         }
     }
     Some(v)
+}
+
+/// A term cut to `DIFF_TERM_CHARS`, and whether it was.
+fn cut_term(v: Option<&Value>) -> (Value, bool) {
+    match v.and_then(Value::as_str) {
+        Some(t) if t.chars().count() > DIFF_TERM_CHARS => {
+            let mut c: String = t.chars().take(DIFF_TERM_CHARS - 1).collect();
+            c.push('…');
+            (json!(c), true)
+        }
+        _ => (v.cloned().unwrap_or(Value::Null), false),
+    }
+}
+
+/// A row of `graph_diff` as the UI reads it: the side by name, long terms cut.
+fn shown_diff_row(r: &Row) -> Value {
+    let side = match r.get("side").and_then(Value::as_str) {
+        Some("+") => "added",
+        Some("-") => "removed",
+        _ => "unknown",
+    };
+    let (s, cs) = cut_term(r.get("subject"));
+    let (p, cp) = cut_term(r.get("predicate"));
+    let (o, co) = cut_term(r.get("object"));
+    let mut v = json!({"side": side, "subject": s, "predicate": p, "object": o,
+                       "component": r.get("component").cloned().unwrap_or(Value::Null)});
+    if cs || cp || co {
+        v["cut"] = json!(true);
+    }
+    v
+}
+
+/// An activity row as the UI reads it: the act, the graph, who PostgreSQL verified and who
+/// the client said it was.
+fn shown_activity(r: &Row) -> Value {
+    let pick = |keys: &[&str]| {
+        Value::Object(
+            keys.iter()
+                .map(|k| (k.to_string(), r.get(*k).cloned().unwrap_or(Value::Null)))
+                .collect(),
+        )
+    };
+    json!({
+        "pid": r.get("pid"),
+        "graph_id": r.get("graph_id"),
+        "graph_iri": r.get("graph_iri"),
+        "act": r.get("act"),
+        "started": r.get("started"),
+        "part": r.get("part"),
+        "verified": pick(&["session_role", "acting_role"]),
+        "declared": pick(&["application_name", "requester", "workspace", "agent", "thread", "on_behalf_of", "harness"]),
+    })
 }
 
 /// Largest change first, at most `DIFF_LIST_MAX`, saying how many were left out.
@@ -913,6 +1006,170 @@ impl Core {
                 }
             }
             Ok(FeedRead { cursor: next, acts })
+        }
+        .await;
+        answer(self.door(), r)
+    }
+
+    /// One page of the triples that differ from graph `a` to graph `b`, narrowed by side
+    /// (`added`, `removed`), predicate and class as the engine does.
+    pub async fn diff_rows(
+        &self,
+        a: &str,
+        b: &str,
+        ask: &DiffRowsAsk,
+        ct: &CancellationToken,
+    ) -> Outcome<DiffRowsPage> {
+        let (side, predicate, class, page) = (
+            ask.side.as_deref(),
+            ask.predicate.as_deref(),
+            ask.class.as_deref(),
+            ask.page,
+        );
+        let r = async {
+            let side_code = match side {
+                None => None,
+                Some("added") => Some("+"),
+                Some("removed") => Some("-"),
+                Some(other) => {
+                    return Err(PolicyRefusal::new(
+                        format!("side is 'added' or 'removed', got '{other}'"),
+                        "invalid argument",
+                    )
+                    .into());
+                }
+            };
+            if page > DIFF_MAX_PAGE {
+                return Err(PolicyRefusal::new(
+                    format!("page {page} starts past the engine's diff budget of {DIFF_MAX_ROWS_DEFAULT} rows ({DIFF_PAGE_ROWS} a page, so the last page is {DIFF_MAX_PAGE})"),
+                    "invalid argument",
+                )
+                .into());
+            }
+            let (ia, ib) = tokio::join!(self.graph_id_of(a, ct), self.graph_id_of(b, ct));
+            let (ia, ib) = (ia?, ib?);
+            let filter = DiffFilter {
+                side: side_code,
+                predicate: predicate.map(str::to_string),
+                class: class.map(str::to_string),
+            };
+            let got = self
+                .engine
+                .diff_rows(
+                    ia,
+                    ib,
+                    &filter,
+                    page * DIFF_PAGE_ROWS as u64,
+                    DIFF_PAGE_ROWS + 1,
+                    &RunOpts::new(budget::DIFF, ct),
+                )
+                .await?;
+            let more = got.rows.len() > DIFF_PAGE_ROWS as usize;
+            Ok(DiffRowsPage {
+                a_iri: a.to_string(),
+                b_iri: b.to_string(),
+                side: side.map(str::to_string),
+                predicate: predicate.map(str::to_string),
+                class: class.map(str::to_string),
+                page,
+                page_rows: DIFF_PAGE_ROWS,
+                rows: got
+                    .rows
+                    .iter()
+                    .take(DIFF_PAGE_ROWS as usize)
+                    .map(shown_diff_row)
+                    .collect(),
+                next_page: (more && page < DIFF_MAX_PAGE).then_some(page + 1),
+                diff_max_rows: got.diff_max_rows.and_then(|v| v.parse().ok()),
+            })
+        }
+        .await;
+        answer(self.door(), r)
+    }
+
+    /// Who is inside a graph-level act right now. Empty when nothing runs, and also on an
+    /// engine that was not preloaded (`shared_preload_libraries`), which cannot tell.
+    pub async fn activity(&self, ct: &CancellationToken) -> Outcome<Vec<Value>> {
+        let r = async {
+            self.pass(ct, true).await?;
+            let rows = self
+                .engine
+                .activity(&RunOpts::new(budget::ACTIVITY, ct))
+                .await?;
+            Ok(rows.iter().map(shown_activity).collect())
+        }
+        .await;
+        answer(self.door(), r)
+    }
+
+    /// Validates `data` against `shapes` in a READ ONLY transaction: the engine's full
+    /// report, and nothing recorded. The answer says so, with the data graph's
+    /// materialization as the validation saw it.
+    pub async fn validate_preview(
+        &self,
+        data: &str,
+        shapes: &str,
+        mode: &str,
+        strict: bool,
+        ct: &CancellationToken,
+    ) -> Outcome<Value> {
+        let r = async {
+            if !VALIDATE_MODES.contains(&mode) {
+                return Err(PolicyRefusal::new(
+                    format!("a validation mode is one of {}, got '{mode}'", VALIDATE_MODES.join(", ")),
+                    "invalid argument",
+                )
+                .into());
+            }
+            let (id, is) = tokio::join!(self.graph_id_of(data, ct), self.graph_id_of(shapes, ct));
+            let (id, is) = (id?, is?);
+            let got = self
+                .engine
+                .validate_read_only(id, is, mode, strict, &RunOpts::new(budget::VALIDATE, ct))
+                .await
+                .map_err(|f| match &f {
+                    Failure::Db(e) if e.code.as_deref() == Some("25006") => PolicyRefusal::new(
+                        format!(
+                            "this validation needs to write, and a preview runs read-only, so it stopped and nothing was written (SQLSTATE 25006: {}). pgRDF #170: a read that walks a p* path can store new terms in the dictionary.",
+                            e.message
+                        ),
+                        "read-only preview",
+                    )
+                    .cure("validate for the record (pgrdf_validate), which may write")
+                    .into(),
+                    _ => f,
+                })?;
+            // What makes this a preview is checked, not assumed: the transaction was read-only
+            // and the engine says it recorded nothing.
+            let read_only = got.get("read_only").and_then(Value::as_str) == Some("on");
+            let mut report = got.get("report").cloned().unwrap_or(Value::Null);
+            let recorded = report.get("act_recorded").and_then(Value::as_bool);
+            if !read_only || recorded != Some(false) || !report.is_object() {
+                return Err(Failure::Db(super::outcome::DbError {
+                    code: None,
+                    message: format!(
+                        "the preview could not show that nothing was recorded: transaction_read_only was {}, act_recorded was {}",
+                        got.get("read_only").map(Value::to_string).unwrap_or_else(|| "absent".into()),
+                        report.get("act_recorded").map(Value::to_string).unwrap_or_else(|| "absent".into())
+                    ),
+                    ..Default::default()
+                }));
+            }
+            let total = report.get("results").and_then(Value::as_array).map_or(0, Vec::len);
+            if let Some(list) = report.get_mut("results").and_then(Value::as_array_mut) {
+                list.truncate(PREVIEW_RESULTS_MAX);
+            }
+            report["results_total"] = json!(total);
+            report["results_omitted"] = json!(total.saturating_sub(PREVIEW_RESULTS_MAX));
+            Ok(json!({
+                "data_iri": data,
+                "shapes_iri": shapes,
+                "mode": mode,
+                "strict": strict,
+                "recorded": false,
+                "materialization": got.get("materialization").cloned().unwrap_or(Value::Null),
+                "report": report,
+            }))
         }
         .await;
         answer(self.door(), r)

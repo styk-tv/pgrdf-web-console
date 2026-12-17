@@ -12,8 +12,8 @@ use serde_json::{Map, Value};
 use super::config::Posture;
 use super::door::{Door, Vars};
 use super::engine::{
-    ClassMap, Engine, EngineIdentity, FeedRow, ListAnswer, ReadOpts, Row, RowAnswer, ShapePart,
-    Triple,
+    ClassMap, DiffFilter, DiffPage, Engine, EngineIdentity, FeedRow, ListAnswer, ReadOpts, Row,
+    RowAnswer, ShapePart, Triple,
 };
 use super::outcome::{DbError, Failure};
 
@@ -532,6 +532,79 @@ select coalesce(json_agg(row_to_json(c)), '[]'::json) from pgrdf.shacl_capabilit
         self.door.run(&sql, &[], o).await
     }
 
+    async fn diff_rows(
+        &self,
+        a: i64,
+        b: i64,
+        filter: &DiffFilter,
+        offset: u64,
+        limit: u32,
+        o: &ReadOpts,
+    ) -> Result<DiffPage, Failure> {
+        let side = filter
+            .side
+            .map(|s| format!("'{s}'"))
+            .unwrap_or_else(|| "null::text".into());
+        let mut vars: Vec<(&str, &str)> = vec![];
+        let predicate = match &filter.predicate {
+            Some(p) => {
+                vars.push(("predicate", p));
+                ":'predicate'::text"
+            }
+            None => "null::text",
+        };
+        let class = match &filter.class {
+            Some(c) => {
+                vars.push(("class", c));
+                ":'class'::text"
+            }
+            None => "null::text",
+        };
+        // The rows first: the diff loads the engine, so its budget setting can be read after.
+        let sql = format!(
+            "/* console:diff-rows */
+select json_build_object(
+  'rows', (select coalesce(json_agg(json_build_object('side', d.side, 'subject', d.subject,
+             'predicate', d.predicate, 'object', d.object, 'component', d.component) order by d.n), '[]'::json)
+           from (select * from pgrdf.graph_diff({a}::bigint, {b}::bigint, {side}, {predicate}, {class})
+                 with ordinality g(side, subject, predicate, object, component, n)
+                 order by g.n offset {offset} limit {limit}) d),
+  'diff_max_rows', current_setting('pgrdf.diff_max_rows', true));"
+        );
+        shaped("diff-rows", self.door.run(&sql, &vars, o).await?)
+    }
+
+    async fn activity(&self, o: &ReadOpts) -> Result<Vec<Row>, Failure> {
+        let sql = "/* console:activity */
+select coalesce(json_agg(to_jsonb(a) || jsonb_build_object('graph_iri', pgrdf.graph_iri(a.graph_id))
+                         order by a.started, a.pid), '[]'::json)
+from pgrdf.graph_activity() a;";
+        shaped("activity", self.door.run(sql, &[], o).await?)
+    }
+
+    async fn validate_read_only(
+        &self,
+        data: i64,
+        shapes: i64,
+        mode: &str,
+        strict: bool,
+        o: &ReadOpts,
+    ) -> Result<Value, Failure> {
+        // One batch is one transaction, and this one is READ ONLY: pgRDF answers in full and
+        // records no act ("the transaction is read-only"); anything that would write fails
+        // with 25006 and rolls back. The materialization is read in the same statement, so
+        // it is what the validation saw.
+        let sql = format!(
+            "/* console:validate-preview */
+set transaction read only;
+select json_build_object(
+  'materialization', (select g.materialization from pgrdf.graph_inventory({data}::bigint) g),
+  'report', pgrdf.validate({data}::bigint, {shapes}::bigint, :'mode', {strict}),
+  'read_only', current_setting('transaction_read_only'));"
+        );
+        self.door.run(&sql, &[("mode", mode)], o).await
+    }
+
     fn on_new_connection(&self, f: Arc<dyn Fn() + Send + Sync>) {
         self.door.on_new_connection(f);
     }
@@ -906,6 +979,74 @@ mod tests {
             .unwrap();
         assert_eq!(v["ground"]["added"], json!(1));
         assert!(b.sent()[0].contains("pgrdf.graph_diff_summary(3::bigint, 4::bigint)"));
+    }
+
+    #[tokio::test]
+    async fn a_diff_page_is_graph_diff_in_its_own_order_cut_by_offset_and_limit() {
+        let b = FakeBackend::new([value(
+            r#"{"rows":[{"side":"+","subject":"<urn:s>","predicate":"<urn:p>","object":"<urn:o>","component":null}],"diff_max_rows":"5000000"}"#,
+        )]);
+        let f = DiffFilter {
+            side: Some("+"),
+            predicate: Some("urn:p'x".into()),
+            class: None,
+        };
+        let page = emissions(&b, Posture::Full)
+            .diff_rows(3, 4, &f, 400, 201, &o())
+            .await
+            .unwrap();
+        assert_eq!(page.rows.len(), 1);
+        assert_eq!(page.diff_max_rows.as_deref(), Some("5000000"));
+        let sql = &b.sent()[0];
+        for part in [
+            "/* console:diff-rows */",
+            "pgrdf.graph_diff(3::bigint, 4::bigint, '+', 'urn:p''x'::text, null::text)",
+            "with ordinality",
+            "order by g.n offset 400 limit 201",
+            "current_setting('pgrdf.diff_max_rows', true)",
+        ] {
+            assert!(sql.contains(part), "{part} missing from {sql}");
+        }
+    }
+
+    #[tokio::test]
+    async fn activity_is_graph_activity_with_each_graphs_name() {
+        let b = FakeBackend::new([value(
+            r#"[{"pid":4,"graph_id":7,"graph_iri":"urn:g","act":"load"}]"#,
+        )]);
+        let rows = emissions(&b, Posture::Full).activity(&o()).await.unwrap();
+        assert_eq!(rows[0]["act"], json!("load"));
+        let sql = &b.sent()[0];
+        assert!(
+            sql.contains("from pgrdf.graph_activity() a")
+                && sql.contains("pgrdf.graph_iri(a.graph_id)"),
+            "{sql}"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_preview_validates_inside_a_read_only_transaction_and_reads_the_materialization_beside_it()
+     {
+        let b = FakeBackend::new([value(
+            r#"{"materialization":"current","report":{},"read_only":"on"}"#,
+        )]);
+        let v = emissions(&b, Posture::Full)
+            .validate_read_only(7, 8, "pgrdf", true, &o())
+            .await
+            .unwrap();
+        assert_eq!(v["read_only"], json!("on"));
+        let sql = &b.sent()[0];
+        let ro = sql.find("set transaction read only;").expect("read only");
+        let validate = sql
+            .find("pgrdf.validate(7::bigint, 8::bigint, 'pgrdf', true)")
+            .expect("validate");
+        assert!(ro < validate, "read-only before the validation: {sql}");
+        assert!(sql.contains("pgrdf.graph_inventory(7::bigint)"), "{sql}");
+        assert!(
+            sql.contains("current_setting('transaction_read_only')"),
+            "{sql}"
+        );
+        assert_eq!(b.sent().len(), 1, "one batch: one transaction");
     }
 
     use crate::core::testing::Step;

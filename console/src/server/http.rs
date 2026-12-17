@@ -42,6 +42,8 @@ pub struct ServerOptions {
     /// Host names answered to besides the loopback names, for use behind a local reverse proxy.
     pub allowed_hosts: Vec<String>,
     pub feed_interval_ms: u64,
+    /// How often, while somebody listens to events, the engine is asked who is acting.
+    pub activity_interval_ms: u64,
     pub shape_auto_max_triples: u64,
     /// Serve the UI from this folder instead of the files built into the binary.
     pub ui_dir: Option<PathBuf>,
@@ -334,6 +336,7 @@ pub fn app(opts: ServerOptions) -> Router {
     let api = Api::new(
         opts.core.clone(),
         opts.feed_interval_ms,
+        opts.activity_interval_ms,
         opts.shape_auto_max_triples,
         McpOptions {
             exposed: opts.mcp_exposed,

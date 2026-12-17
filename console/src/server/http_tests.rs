@@ -38,6 +38,7 @@ pub(super) fn options(e: &FakeEngine) -> ServerOptions {
         core: Core::new(config, Arc::new(e.clone())),
         allowed_hosts: vec!["console.local".into()],
         feed_interval_ms: 20,
+        activity_interval_ms: 20,
         shape_auto_max_triples: 2_000_000,
         ui_dir: None,
         auth: None,
@@ -2032,5 +2033,441 @@ async fn with_logins_on_a_write_from_either_face_declares_the_callers_subject_to
             s.contains("set local pgrdf.harness = 'pgrdf-web-console/"),
             "{s}"
         );
+    }
+}
+
+// ── activity, diff rows, preview validation ─────────────────────────────────
+
+fn row_of(v: Value) -> crate::core::engine::Row {
+    match v {
+        Value::Object(m) => m,
+        _ => unreachable!(),
+    }
+}
+
+fn busy(pid: i64, graph: i64, act: &str) -> crate::core::engine::Row {
+    row_of(json!({
+        "pid": pid, "graph_id": graph, "graph_iri": format!("urn:g{graph}"), "act": act,
+        "started": "2026-12-17T01:00:00+00:00", "part": "backend",
+        "session_role": "r", "acting_role": "r", "application_name": "app", "requester": null,
+        "workspace": null, "agent": "a", "thread": null, "on_behalf_of": null, "harness": "h/1"
+    }))
+}
+
+#[tokio::test]
+async fn the_activity_route_lists_who_is_inside_an_act_now() {
+    let e = bench();
+    e.set(|s| s.activity = Ok(vec![busy(41, 7, "validate")]));
+    let j = get(&app(options(&e)), "/api/graphs/activity").await.json();
+    assert_eq!(j["data"]["count"], json!(1));
+    let b = &j["data"]["busy"][0];
+    assert_eq!(
+        (
+            b["pid"].clone(),
+            b["graph_iri"].clone(),
+            b["act"].clone(),
+            b["part"].clone()
+        ),
+        (
+            json!(41),
+            json!("urn:g7"),
+            json!("validate"),
+            json!("backend")
+        )
+    );
+    assert_eq!(b["verified"]["acting_role"], json!("r"));
+    assert_eq!(b["declared"]["harness"], json!("h/1"));
+    e.set(|s| s.activity = Ok(vec![]));
+    let j = get(&app(options(&e)), "/api/graphs/activity").await.json();
+    assert_eq!(j["data"], json!({"count": 0, "busy": []}));
+}
+
+async fn read_events(body: &mut Body, for_ms: u64) -> String {
+    let mut seen = String::new();
+    let until = tokio::time::Instant::now() + Duration::from_millis(for_ms);
+    while tokio::time::Instant::now() < until {
+        if let Ok(Some(Ok(frame))) =
+            tokio::time::timeout(Duration::from_millis(30), body.frame()).await
+            && let Some(d) = frame.data_ref()
+        {
+            seen.push_str(&String::from_utf8_lossy(d));
+        }
+    }
+    seen
+}
+
+#[tokio::test]
+async fn the_activity_event_is_sent_when_the_set_changes_and_polled_only_while_somebody_listens() {
+    let e = bench();
+    e.set(|s| s.activity = Ok(vec![busy(41, 7, "load")]));
+    let a = app(options(&e));
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    assert_eq!(e.calls(|c| c.activity), 0, "nobody listens yet");
+    let req = Request::builder()
+        .uri("/api/events")
+        .header("host", "127.0.0.1")
+        .body(Body::empty())
+        .unwrap();
+    let mut body = a.clone().oneshot(req).await.unwrap().into_body();
+    let seen = read_events(&mut body, 200).await;
+    assert_eq!(
+        seen.matches("event: activity").count(),
+        1,
+        "the same set is told once: {seen}"
+    );
+    assert!(seen.contains(r#""act":"load""#), "{seen}");
+    assert!(e.calls(|c| c.activity) >= 3, "polled while listened to");
+
+    e.set(|s| s.activity = Ok(vec![]));
+    let seen = read_events(&mut body, 150).await;
+    assert_eq!(seen.matches("event: activity").count(), 1, "{seen}");
+    assert!(seen.contains(r#""busy":[]"#), "the act ended: {seen}");
+
+    e.set(|s| {
+        s.activity = Err(Failure::Db(DbError {
+            code: Some("42501".into()),
+            message: "denied".into(),
+            ..Default::default()
+        }))
+    });
+    let seen = read_events(&mut body, 120).await;
+    assert!(
+        !seen.contains("event: activity"),
+        "a failed read tells nothing: {seen}"
+    );
+
+    drop(body);
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let polls = e.calls(|c| c.activity);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(
+        e.calls(|c| c.activity),
+        polls,
+        "the polling stops once nobody listens"
+    );
+}
+
+#[tokio::test]
+async fn an_empty_activity_set_at_the_start_sends_nothing() {
+    let e = bench();
+    let a = app(options(&e));
+    let req = Request::builder()
+        .uri("/api/events")
+        .header("host", "127.0.0.1")
+        .body(Body::empty())
+        .unwrap();
+    let mut body = a.clone().oneshot(req).await.unwrap().into_body();
+    let seen = read_events(&mut body, 120).await;
+    assert!(e.calls(|c| c.activity) >= 2);
+    assert!(!seen.contains("event: activity"), "{seen}");
+}
+
+fn diff_bench() -> FakeEngine {
+    let e = bench();
+    e.set(|s| {
+        let mut rows: Vec<crate::core::engine::Row> = (0..150)
+            .map(|i| row_of(json!({"side": "-", "subject": format!("<urn:s{i:03}>"), "predicate": "<urn:p>", "object": "\"x\"", "component": null})))
+            .collect();
+        rows.extend((0..100).map(|i| {
+            row_of(json!({"side": "+", "subject": format!("<urn:t{i:03}>"), "predicate": "<urn:p>", "object": "y".repeat(if i == 0 { 3000 } else { 1 }), "component": null}))
+        }));
+        s.diff_rows = Ok(rows);
+    });
+    e
+}
+
+#[tokio::test]
+async fn diff_rows_come_in_pages_of_200_in_the_engines_order_with_the_side_named() {
+    let e = diff_bench();
+    let a = app(options(&e));
+    let j = get(&a, "/api/graphs/diff/rows?a=urn:g&b=urn:h")
+        .await
+        .json();
+    let d = &j["data"];
+    assert_eq!(
+        (
+            d["page"].clone(),
+            d["page_rows"].clone(),
+            d["next_page"].clone()
+        ),
+        (json!(0), json!(200), json!(1))
+    );
+    assert_eq!(d["rows"].as_array().unwrap().len(), 200);
+    assert_eq!(d["rows"][0]["side"], json!("removed"));
+    assert_eq!(d["rows"][150]["side"], json!("added"));
+    assert_eq!(
+        d["rows"][150]["cut"],
+        json!(true),
+        "a 3000-character term is cut"
+    );
+    assert_eq!(
+        d["rows"][150]["object"].as_str().unwrap().chars().count(),
+        2048
+    );
+    assert_eq!(d["diff_max_rows"], json!(5_000_000));
+    let p1 = get(&a, "/api/graphs/diff/rows?a=urn:g&b=urn:h&page=1")
+        .await
+        .json();
+    assert_eq!(p1["data"]["rows"].as_array().unwrap().len(), 50);
+    assert_eq!(p1["data"]["next_page"], json!(null));
+    let calls = e.calls(|c| c.diff_rows.clone());
+    assert_eq!(
+        (calls[0].0, calls[0].1, calls[0].3, calls[0].4),
+        (7, 8, 0, 201)
+    );
+    assert_eq!(calls[1].3, 200);
+}
+
+#[tokio::test]
+async fn diff_rows_narrow_by_side_predicate_and_class_as_asked() {
+    let e = diff_bench();
+    let a = app(options(&e));
+    let j = get(
+        &a,
+        "/api/graphs/diff/rows?a=urn:g&b=urn:h&side=added&predicate=urn:p&class=urn:C",
+    )
+    .await
+    .json();
+    assert_eq!(j["data"]["rows"].as_array().unwrap().len(), 100);
+    assert_eq!(
+        (
+            j["data"]["side"].clone(),
+            j["data"]["predicate"].clone(),
+            j["data"]["class"].clone()
+        ),
+        (json!("added"), json!("urn:p"), json!("urn:C"))
+    );
+    let f = &e.calls(|c| c.diff_rows.clone())[0].2;
+    assert_eq!(
+        (f.side, f.predicate.as_deref(), f.class.as_deref()),
+        (Some("+"), Some("urn:p"), Some("urn:C"))
+    );
+}
+
+#[tokio::test]
+async fn diff_rows_refuse_a_bad_side_or_page_with_400_and_an_unknown_graph_by_name() {
+    let e = diff_bench();
+    let a = app(options(&e));
+    for uri in [
+        "/api/graphs/diff/rows?a=urn:g&b=urn:h&side=both",
+        "/api/graphs/diff/rows?a=urn:g&b=urn:h&side=%2B",
+        "/api/graphs/diff/rows?a=urn:g&b=urn:h&page=-1",
+        "/api/graphs/diff/rows?a=urn:g&b=urn:h&page=two",
+        "/api/graphs/diff/rows?a=urn:g&b=urn:h&page=25000",
+    ] {
+        let r = get(&a, uri).await;
+        assert_eq!(
+            (r.status, r.json()["policy"].clone()),
+            (StatusCode::BAD_REQUEST, json!("invalid argument")),
+            "{uri}"
+        );
+    }
+    let r = get(&a, "/api/graphs/diff/rows?a=urn:g&b=urn:h&page=24999").await;
+    assert_eq!(r.status, StatusCode::OK, "the last page the budget allows");
+    let r = get(&a, "/api/graphs/diff/rows?b=urn:h").await;
+    assert_eq!(
+        (r.status, r.json()["message"].clone()),
+        (
+            StatusCode::BAD_REQUEST,
+            json!("the 'a' query parameter is required")
+        )
+    );
+    let r = get(&a, "/api/graphs/diff/rows?a=urn:nope&b=urn:h").await;
+    assert_eq!(
+        (r.status, r.json()["policy"].clone()),
+        (StatusCode::OK, json!("unknown graph"))
+    );
+    assert!(r.json()["message"].as_str().unwrap().contains("<urn:nope>"));
+    assert_eq!(
+        e.calls(|c| c.diff_rows.len()),
+        1,
+        "only the valid last page reached the engine"
+    );
+}
+
+#[tokio::test]
+async fn a_diff_larger_than_the_engines_budget_is_the_engines_refusal() {
+    let e = diff_bench();
+    e.set(|s| {
+        s.diff_rows = Err(Failure::Db(DbError {
+            code: Some("54000".into()),
+            message: "graph_diff: more than pgrdf.diff_max_rows".into(),
+            ..Default::default()
+        }))
+    });
+    let j = get(&app(options(&e)), "/api/graphs/diff/rows?a=urn:g&b=urn:h")
+        .await
+        .json();
+    assert_eq!(
+        (j["outcome"].clone(), j["sqlstate"].clone()),
+        (json!("refusal"), json!("54000"))
+    );
+}
+
+async fn preview(a: &Router, body: &str) -> Reply {
+    post_body(a, "/api/validate/preview", body).await
+}
+
+#[tokio::test]
+async fn a_preview_validates_read_only_records_nothing_and_says_what_the_inferences_were() {
+    let e = bench();
+    e.set(|s| {
+        let results: Vec<Value> = (0..520).map(|i| json!({"focusNode": format!("urn:n{i}"), "resultSeverity": "sh:Violation"})).collect();
+        s.validate = Ok(json!({
+            "materialization": "stale", "read_only": "on",
+            "report": {"conforms": false, "results": results, "mode": "pgrdf", "data_graph_id": 7, "shapes_graph_id": 8,
+                       "act_recorded": false, "act_id": null, "act_reason": "the transaction is read-only"}
+        }));
+    });
+    let a = app(options(&e));
+    let r = preview(&a, r#"{"data":"urn:g","shapes":"urn:h","mode":"pgrdf"}"#).await;
+    assert_eq!(r.status, StatusCode::OK);
+    let d = &r.json()["data"];
+    assert_eq!(
+        (
+            d["recorded"].clone(),
+            d["materialization"].clone(),
+            d["mode"].clone(),
+            d["strict"].clone()
+        ),
+        (json!(false), json!("stale"), json!("pgrdf"), json!(true))
+    );
+    assert_eq!(d["report"]["conforms"], json!(false));
+    assert_eq!(
+        d["report"]["act_reason"],
+        json!("the transaction is read-only")
+    );
+    assert_eq!(d["report"]["results"].as_array().unwrap().len(), 500);
+    assert_eq!(
+        (
+            d["report"]["results_total"].clone(),
+            d["report"]["results_omitted"].clone()
+        ),
+        (json!(520), json!(20))
+    );
+    assert_eq!(
+        e.calls(|c| c.validate.clone()),
+        vec![(7, 8, "pgrdf".to_string(), true)]
+    );
+}
+
+#[tokio::test]
+async fn a_preview_defaults_to_the_engines_native_mode_and_strict() {
+    let e = bench();
+    let a = app(options(&e));
+    let r = preview(&a, r#"{"data":"urn:g","shapes":"urn:h"}"#).await;
+    assert_eq!(r.json()["data"]["mode"], json!("native"), "{}", r.body);
+    preview(
+        &a,
+        r#"{"data":"urn:g","shapes":"urn:h","mode":"sparql","strict":false}"#,
+    )
+    .await;
+    assert_eq!(
+        e.calls(|c| c.validate.clone())[1],
+        (7, 8, "sparql".to_string(), false)
+    );
+}
+
+#[tokio::test]
+async fn a_preview_that_cannot_show_it_recorded_nothing_is_a_fault_not_a_result() {
+    let e = bench();
+    for (ro, recorded) in [
+        ("off", json!(false)),
+        ("on", json!(true)),
+        ("on", json!(null)),
+    ] {
+        e.set(|s| s.validate = Ok(json!({"materialization": "current", "read_only": ro, "report": {"conforms": true, "results": [], "act_recorded": recorded}})));
+        let j = preview(&app(options(&e)), r#"{"data":"urn:g","shapes":"urn:h"}"#)
+            .await
+            .json();
+        assert_eq!(j["outcome"], json!("fault"), "{ro} {recorded}: {j}");
+        assert!(
+            j["message"]
+                .as_str()
+                .unwrap()
+                .contains("could not show that nothing was recorded")
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_preview_that_would_have_to_write_is_refused_and_says_nothing_was_written() {
+    let e = bench();
+    e.set(|s| {
+        s.validate = Err(Failure::Db(DbError {
+            code: Some("25006".into()),
+            message: "cannot execute INSERT in a read-only transaction".into(),
+            ..Default::default()
+        }))
+    });
+    let j = preview(
+        &app(options(&e)),
+        r#"{"data":"urn:g","shapes":"urn:h","mode":"pgrdf"}"#,
+    )
+    .await
+    .json();
+    assert_eq!(
+        (j["outcome"].clone(), j["policy"].clone()),
+        (json!("refusal"), json!("read-only preview"))
+    );
+    let m = j["message"].as_str().unwrap();
+    assert!(
+        m.contains("nothing was written") && m.contains("25006") && m.contains("#170"),
+        "{m}"
+    );
+}
+
+#[tokio::test]
+async fn a_preview_checks_its_body_itself_and_its_graphs_through_the_core() {
+    let e = bench();
+    let a = app(options(&e));
+    for body in [
+        "not json",
+        r#"{"data":"urn:g"}"#,
+        r#"{"data":"","shapes":"urn:h"}"#,
+        r#"{"data":"urn:g","shapes":"urn:h","mode":"fast"}"#,
+        r#"{"data":"urn:g","shapes":"urn:h","mode":1}"#,
+        r#"{"data":"urn:g","shapes":"urn:h","strict":"yes"}"#,
+    ] {
+        let r = preview(&a, body).await;
+        assert_eq!(
+            (r.status, r.json()["policy"].clone()),
+            (StatusCode::BAD_REQUEST, json!("invalid argument")),
+            "{body}"
+        );
+    }
+    let j = preview(&a, r#"{"data":"urn:g","shapes":"urn:nope"}"#)
+        .await
+        .json();
+    assert_eq!(j["policy"], json!("unknown graph"));
+    assert!(
+        e.calls(|c| c.validate.is_empty()),
+        "nothing reached the engine"
+    );
+    let r = get(&a, "/api/validate/preview").await;
+    assert_eq!(r.status, StatusCode::METHOD_NOT_ALLOWED);
+    let r = ask(
+        &a,
+        "POST",
+        "/api/validate/preview",
+        &[
+            ("content-type", "application/json"),
+            ("origin", "https://evil.example"),
+        ],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "from this origin only");
+}
+
+#[tokio::test]
+async fn with_logins_on_activity_diff_rows_and_the_preview_need_a_token() {
+    let o = app(oauth_options().await);
+    for (m, uri) in [
+        ("GET", "/api/graphs/activity"),
+        ("GET", "/api/graphs/diff/rows?a=urn:g&b=urn:h"),
+        ("POST", "/api/validate/preview"),
+    ] {
+        let r = ask(&o, m, uri, &[("content-type", "application/json")]).await;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{uri}");
     }
 }

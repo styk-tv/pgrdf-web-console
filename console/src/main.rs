@@ -110,6 +110,7 @@ async fn main() -> ExitCode {
         core: core.clone(),
         allowed_hosts: settings.allowed_hosts.clone(),
         feed_interval_ms: 2_000,
+        activity_interval_ms: 5_000,
         shape_auto_max_triples: settings.shape_auto_max_triples,
         ui_dir: settings.ui_dir.clone(),
         auth: auth.clone(),

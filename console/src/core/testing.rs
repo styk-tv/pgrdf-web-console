@@ -214,8 +214,8 @@ use std::collections::HashMap;
 use serde_json::{Value, json};
 
 use super::engine::{
-    ClassMap, Engine, EngineIdentity, FeedRow, ListAnswer, ReadOpts, Row, RowAnswer, ShapePart,
-    Triple,
+    ClassMap, DiffFilter, DiffPage, Engine, EngineIdentity, FeedRow, ListAnswer, ReadOpts, Row,
+    RowAnswer, ShapePart, Triple,
 };
 use super::outcome::Failure;
 
@@ -268,6 +268,9 @@ pub struct EngineCalls {
     pub class_map: Vec<(String, u32)>,
     pub shacl_capability: usize,
     pub diff: Vec<(i64, i64)>,
+    pub diff_rows: Vec<(i64, i64, DiffFilter, u64, u32)>,
+    pub activity: usize,
+    pub validate: Vec<(i64, i64, String, bool)>,
     pub closed: usize,
 }
 
@@ -311,6 +314,11 @@ pub struct EngineState {
     pub class_map: Result<ClassMap, Failure>,
     pub shacl_capability: Result<Vec<Row>, Failure>,
     pub diff: Result<Value, Failure>,
+    /// Every differing triple, in the engine's order; a page is cut from it.
+    pub diff_rows: Result<Vec<Row>, Failure>,
+    pub diff_max_rows: Option<String>,
+    pub activity: Result<Vec<Row>, Failure>,
+    pub validate: Result<Value, Failure>,
 }
 
 impl Default for EngineState {
@@ -333,6 +341,14 @@ impl Default for EngineState {
             class_map: Ok(ClassMap::default()),
             shacl_capability: Ok(vec![]),
             diff: Ok(json!({})),
+            diff_rows: Ok(vec![]),
+            diff_max_rows: Some("5000000".into()),
+            activity: Ok(vec![]),
+            validate: Ok(json!({
+                "materialization": "current", "read_only": "on",
+                "report": {"conforms": true, "results": [], "mode": "native",
+                           "act_recorded": false, "act_id": null, "act_reason": "the transaction is read-only"}
+            })),
         }
     }
 }
@@ -555,6 +571,55 @@ impl Engine for FakeEngine {
     async fn diff_summary(&self, a: i64, b: i64, _o: &ReadOpts) -> Result<Value, Failure> {
         self.calls.lock().unwrap().diff.push((a, b));
         self.state.lock().unwrap().diff.clone()
+    }
+    async fn diff_rows(
+        &self,
+        a: i64,
+        b: i64,
+        filter: &DiffFilter,
+        offset: u64,
+        limit: u32,
+        _o: &ReadOpts,
+    ) -> Result<DiffPage, Failure> {
+        self.calls
+            .lock()
+            .unwrap()
+            .diff_rows
+            .push((a, b, filter.clone(), offset, limit));
+        let s = self.state.lock().unwrap();
+        let rows = s.diff_rows.clone()?;
+        Ok(DiffPage {
+            rows: rows
+                .into_iter()
+                .filter(|r| {
+                    filter
+                        .side
+                        .is_none_or(|x| r.get("side").and_then(Value::as_str) == Some(x))
+                })
+                .skip(offset as usize)
+                .take(limit as usize)
+                .collect(),
+            diff_max_rows: s.diff_max_rows.clone(),
+        })
+    }
+    async fn activity(&self, _o: &ReadOpts) -> Result<Vec<Row>, Failure> {
+        self.calls.lock().unwrap().activity += 1;
+        self.state.lock().unwrap().activity.clone()
+    }
+    async fn validate_read_only(
+        &self,
+        data: i64,
+        shapes: i64,
+        mode: &str,
+        strict: bool,
+        _o: &ReadOpts,
+    ) -> Result<Value, Failure> {
+        self.calls
+            .lock()
+            .unwrap()
+            .validate
+            .push((data, shapes, mode.to_string(), strict));
+        self.state.lock().unwrap().validate.clone()
     }
     fn on_new_connection(&self, f: Arc<dyn Fn() + Send + Sync>) {
         self.listeners.lock().unwrap().push(f);
