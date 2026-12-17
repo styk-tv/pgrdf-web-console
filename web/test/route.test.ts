@@ -239,3 +239,20 @@ test('labels that would overlap a shown label or a box are left out', () => {
   );
   assert.deepEqual([...keep], ['a', 'c']);
 });
+
+test("far out, colliding hub names keep the door, then the selection's, then the biggest", async () => {
+  const { farLabels } = await import("../src/graph/route.js");
+  const hub = (id: string, x: number, y: number, count: number, kind = "ns") => ({ id, kind, x, y, w: 100, h: 34, short: "urn:something:long", count });
+  const door = hub("door", 0, 0, 0, "door");
+  const big = hub("big", 10, 5, 40);
+  const small = hub("small", 20, 8, 3);
+  const apart = hub("apart", 0, 5000, 1);
+  let keep = farLabels([small, big, door, apart], 0.2);
+  assert.deepEqual([...keep].sort(), ["apart", "door"]);
+  keep = farLabels([small, big, apart], 0.2);
+  assert.ok(keep.has("big") && !keep.has("small"));
+  keep = farLabels([small, big, apart], 0.2, new Set(["small"]));
+  assert.ok(keep.has("small") && !keep.has("big"));
+  // Close in, the same names no longer collide.
+  assert.equal(farLabels([hub("a", 0, 0, 1), hub("b", 0, 60, 1)], 1).size, 2);
+});

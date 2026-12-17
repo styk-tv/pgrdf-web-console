@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef } from "react";
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from "d3-force";
-import { declutter, labelAt, labelBox, rounded, routeAll } from "./route.js";
+import { declutter, farLabels, labelAt, labelBox, rounded, routeAll } from "./route.js";
 import { forceBoxes } from "./forces.js";
 import { readPlace, writePlace } from "./places.js";
 import { coastStep, flight, frameFocus, nearestNeighbours, pinchView, releaseVelocity, wheelIntent, zoomAbout } from "./camera.js";
@@ -67,6 +67,7 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, focu
       if (level) w.classList.add(level);
       lod.current = level;
     }
+    hubNames(level, v.k);
     const grid = gridRef.current;
     if (grid) {
       let s = 32;
@@ -82,6 +83,36 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, focu
       dotRef.current?.setAttribute("r", (0.9 / v.k).toFixed(3));
       grid.setAttribute("patternTransform", t);
     }
+  };
+
+  // Far out, hub names keep a fixed size on screen and would collide: the less important ones
+  // are hidden. Panning moves them all alike, so only a zoom step or a move of the boxes asks
+  // again.
+  const litRef = useRef(new Set());
+  const far = useRef({ k: 0, dirty: false, hidden: new Set() });
+  const hubNames = (level, k) => {
+    const f = far.current;
+    if (level !== "lod-far") {
+      if (f.hidden.size) {
+        for (const id of f.hidden) els.current.nodes.get(id)?.querySelector("text.label")?.removeAttribute("visibility");
+        f.hidden.clear();
+      }
+      f.k = 0;
+      return;
+    }
+    if (!f.dirty && f.k && Math.abs(k - f.k) / k < 0.03) return;
+    f.k = k;
+    f.dirty = false;
+    const hubs = [...byId.current.values()].filter((n) => n.kind !== "graph");
+    const keep = farLabels(hubs, k, litRef.current);
+    const hidden = new Set();
+    for (const n of hubs) {
+      const t = els.current.nodes.get(n.id)?.querySelector("text.label");
+      if (!t) continue;
+      if (keep.has(n.id)) t.removeAttribute("visibility");
+      else { t.setAttribute("visibility", "hidden"); hidden.add(n.id); }
+    }
+    f.hidden = hidden;
   };
 
   // The glow at the edge a push travels toward: strong pushes glow brighter, then it fades.
@@ -198,6 +229,8 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, focu
   // default search budget (a few ms); once they rest, one thorough pass.
   const draw = (settled = false) => {
     const pos = byId.current;
+    far.current.dirty = true;
+    if (lod.current === "lod-far") hubNames("lod-far", view.current.k);
     for (const [id, el] of els.current.nodes) {
       const n = pos.get(id);
       if (n) el.setAttribute("transform", `translate(${(n.x - n.w / 2).toFixed(1)},${(n.y - n.h / 2).toFixed(1)})`);
@@ -468,6 +501,8 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, focu
 
   // What the selection lights: the box, its edges and the boxes at their other ends.
   const lit = new Set();
+  litRef.current = lit;
+  far.current.dirty = true;
   if (selected) {
     lit.add(selected);
     for (const e of model.edges) {

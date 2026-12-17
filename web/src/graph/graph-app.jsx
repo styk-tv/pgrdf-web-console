@@ -87,6 +87,14 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const [running, setRunning] = useState(false);
   const [fitSignal, setFitSignal] = useState(0);
   const [room, setRoom] = useState(null);
+  // A phone-sized window: panels lie over the stage one at a time (the solo panel), and the
+  // choices kept for a wide window are left alone.
+  const [phone, setPhone] = useState(() => innerWidth < 760);
+  const [solo, setSolo] = useState(null);
+  // A middling window (a tablet, a small laptop window): one side dock at a time, the side
+  // last used, so the stage keeps a useful gap.
+  const [middling, setMiddling] = useState(() => innerWidth >= 760 && innerWidth < 1280);
+  const [side, setSide] = useState("left");
   // View preferences (spacing, motion, wheel, lines) and the theme's tone, kept in this browser.
   const [prefs, setPrefsState] = useState(readPrefs);
   const setPrefs = useCallback((p) => { setPrefsState(p); writePrefs(p); }, []);
@@ -316,17 +324,34 @@ export default function GraphApp({ chrome, theme, openInText }) {
 
   // ─── panels and the room they leave the stage ───
   const toggle = useCallback((id, force) => {
+    if (innerWidth < 760) { setSolo((cur) => (force === false ? (cur === id ? null : cur) : force ? id : cur === id ? null : id)); return; }
+    const edge = PANELS.find((p) => p.id === id)?.edge;
+    if (force === true && edge && edge !== "deck" && innerWidth < 1280) setSide(edge);
     setOpen((cur) => {
       const next = { ...cur, [id]: force ?? !cur[id] };
       try { localStorage.setItem("pgrdf.graph.panels", JSON.stringify(next)); } catch { /* private mode */ }
       return next;
     });
   }, []);
-  const leftOpen = PANELS.some((p) => p.edge === "left" && open[p.id]);
-  const rightOpen = PANELS.some((p) => p.edge === "right" && open[p.id]);
+  const sideShown = (edge) => !middling || edge === "deck" || edge === side;
+  const leftOpen = sideShown("left") && PANELS.some((p) => p.edge === "left" && open[p.id]);
+  const rightOpen = sideShown("right") && PANELS.some((p) => p.edge === "right" && open[p.id]);
   const deckOpen = PANELS.some((p) => p.edge === "deck" && open[p.id]);
 
   const measure = useCallback(() => {
+    const small = innerWidth < 760;
+    setPhone(small);
+    setMiddling(!small && innerWidth < 1280);
+    if (small) {
+      // The panels lie over the stage: the room is the whole window between the rails.
+      const root = document.querySelector(".kframe");
+      root?.style.setProperty("--deck-l", "40px");
+      root?.style.setProperty("--deck-r", "40px");
+      root?.style.setProperty("--deck-h", "8px");
+      const x0 = bare ? 8 : 40, x1 = innerWidth - (bare ? 8 : 40);
+      setRoom({ x0, x1, wx0: x0, wx1: x1, y0: 52, y1: innerHeight - 12 });
+      return;
+    }
     const l = bare ? 24 : leftOpen ? 36 + PANEL_W + 12 : 40;
     const r = bare ? 24 : rightOpen ? 36 + PANEL_W + 12 : 40;
     const deckH = bare || !deckOpen ? 0 : (deckRef.current?.getBoundingClientRect().height || 0);
@@ -518,7 +543,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
   // ─── panels' bodies ───
   const queryPanel = QueryPanel({ tab: queryTab, setTab: setQueryTab, sparql, setSparql, onRun: (t) => void runQuery(t), running, sql });
   const bodies = {
-    graphs: { num: graphs.length || null, body: <GraphsPanel graphs={graphs} selectedIri={focusGraph} onPick={pickIri} filterRef={filterRef}/> },
+    graphs: { num: graphs.length || null, body: <GraphsPanel graphs={graphs} selectedIri={focusGraph} onPick={(iri) => { pickIri(iri); if (phone) setSolo(null); }} filterRef={filterRef}/> },
     queries: { num: quick.length ? quick.length : null, body: <QueriesPanel graphIri={focusGraph} classIri={focusClass} termIri={focusTerm} items={quick} onRun={runQuick} running={running}/> },
     mcp: { num: mcp && !mcp.error ? (mcp.exposed ? `${mcp.agents?.length ?? 0} seen` : "off") : null, bad: mcp && !mcp.exposed, body: <McpPanel mcp={mcp} onSwitch={switchMcp} switching={switching} toast={say}/> },
     door: { num: door?.engine ? `pgRDF ${door.engine.version}` : null, body: <DoorPanel door={door} totals={totals}/> },
@@ -537,19 +562,26 @@ export default function GraphApp({ chrome, theme, openInText }) {
     results: {
       num: result ? (result.error ? "error" : `${result.count} row${result.count === 1 ? "" : "s"} · ${result.ms} ms${result.capped ? " · capped" : ""}`) : null,
       bad: !!result?.error,
-      body: <ResultsPanel result={result} onPickIri={pickIri} onDraw={() => {
+      body: <ResultsPanel result={result} onPickIri={(iri) => { pickIri(iri); if (phone) setSolo(null); }} onDraw={() => {
+        if (phone) setSolo(null);
         setPinned({ cols: result.cols, rows: result.rows });
         push({ kind: "rows", graph: focusGraph ?? null, label: result.label || "query" });
       }}/>,
     },
   };
-  const panel = (def) => open[def.id] && (
+  const edgeOf = (id) => PANELS.find((p) => p.id === id)?.edge;
+  const shown = (id) => (phone ? solo === id : open[id] && sideShown(edgeOf(id)));
+  const panel = (def) => shown(def.id) && (
     <Panel key={def.id} def={def} num={bodies[def.id].num} numBad={bodies[def.id].bad} tabs={bodies[def.id].tabs} onFold={() => toggle(def.id, false)}>
       {bodies[def.id].body}
     </Panel>
   );
   const railButton = (def) => (
-    <button key={def.id} className={"ico" + (open[def.id] ? " on" : "")} title={def.title} onClick={() => toggle(def.id)}>
+    <button key={def.id} className={"ico" + (shown(def.id) ? " on" : "")} title={def.title} onClick={() => {
+      // A side that is put away comes back with this panel open, rather than closing it unseen.
+      if (middling && def.edge !== "deck" && side !== def.edge) toggle(def.id, true);
+      else toggle(def.id);
+    }}>
       <Icon name={def.icon}/>
       {def.id === "mcp" && mcp?.totals?.active_5m ? <span className="badge">{mcp.totals.active_5m}</span> : null}
     </button>
@@ -619,7 +651,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
   })();
 
   return (
-    <div className={"kframe" + (bare ? " bare" : "")} data-theme-name={theme}>
+    <div className={"kframe" + (bare ? " bare" : "") + (phone ? " phone" : "") + (phone && solo ? " solo" : "")} data-theme-name={theme}>
       <Stage model={model} place={levelKey || "catalog"} selected={selected} onSelect={(id) => { anchorRef.current = null; select(id); }} room={room} fitSignal={fitSignal} marks={marks} badges={badges} navRef={navRef}
         prefs={prefs}
         focusRoom={room && selectedNode && !bare ? (narrowRoom ? { ...room, y1: room.y1 - sheetH - 12 } : { ...room, x1: room.x1 - CARD_W - 20 }) : room}/>
@@ -656,7 +688,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
         </span>
         <span className="k-end">
           <button className="ico" title="Fit to the window (0)" onClick={() => setFitSignal((n) => n + 1)}><Icon name="fit"/></button>
-          <button className="ico" title="Save the stage as an SVG file" onClick={() => {
+          <button className="ico opt" title="Save the stage as an SVG file" onClick={() => {
             const text = stageSvg(document.querySelector(".k-stage"));
             if (!text) { say("nothing on the stage to save", "bad"); return; }
             const what = (level ? crumb(level) : "catalog").replace(/[^\w.-]+/g, "-").replace(/^-|-$/g, "");

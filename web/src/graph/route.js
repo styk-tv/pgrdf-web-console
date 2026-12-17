@@ -934,3 +934,19 @@ export function declutter(labels, boxes) {
   }
   return keep;
 }
+
+// Far out, hub names are drawn at a fixed size on screen, so they collide. Keep the door, then
+// the selection's neighbours (`first`), then the hubs holding the most graphs; hide a name that
+// would sit on one already kept. Boxes are in world units at zoom k (11 px monospace, ~6.6 px
+// a character on screen).
+export function farLabels(hubs, k, first = new Set()) {
+  const rank = (n) => (n.kind === "door" ? 3 : first.has(n.id) ? 2 : 1) * 1e9 + (n.count || 0);
+  const labels = [...hubs].sort((a, b) => rank(b) - rank(a)).map((n) => {
+    const x0 = n.x - n.w / 2 + 20;
+    const y = n.y - 2;
+    // The door's name is upper case and spaced out: wider per character.
+    const w = ((n.short || "").length * (n.kind === "door" ? 8.4 : 6.6)) / k;
+    return { id: n.id, box: { x0: x0 - 3 / k, y0: y - 12 / k, x1: x0 + w + 3 / k, y1: y + 4 / k } };
+  });
+  return declutter(labels, []);
+}
