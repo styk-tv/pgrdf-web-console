@@ -9,7 +9,7 @@ import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQu
 import { Stage } from "./stage.jsx";
 import { SECTION_HOPS, isolate, widen } from "./section.js";
 import { whereParts } from "./where.js";
-import { lensEdges, lensHubs, lensRules, nextMark } from "./lens.js";
+import { lensEdges, lensHubs, lensRules, nextMark, readLens, writeLens } from "./lens.js";
 import { cardBelow, sheetHeight } from "./room.js";
 import { describe, isAt, readVisited, remember, writeVisited } from "./visited.js";
 import { IMPORTS_LIMIT, importsFrom, importsQueries } from "./imports.js";
@@ -159,7 +159,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const [pinned, setPinned] = useState(null);
   // The SHACL lens: a shapes graph's targets (and, after a validation, its failing nodes)
   // marked on whatever level is on the stage.
-  const [lens, setLens] = useState(null);
+  const [lens, setLens] = useState(() => readLens());
+  useEffect(() => { writeLens(lens); }, [lens]);
   // "Go to an IRI" (key i): where it lives, then explore it there.
   const [goto, setGoto] = useState(null);
   // The field as it is now: an answer that comes back after Esc, or after the text changed, is dropped.
@@ -1018,7 +1019,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     door: { num: door?.engine ? `pgRDF ${door.engine.version}` : null, body: <DoorPanel door={door} totals={totals}/> },
     shacl: {
       num: focusGraph ? LIB.shortenMiddle(focusGraph.replace(/^.*[/#:]/, ""), 18) : null,
-      body: <ShaclPanel graphIri={focusGraph} graphs={graphs} readOnly={door?.posture === "read-only"} toast={say} lens={lens} onLens={setLens}
+      body: <ShaclPanel graphIri={focusGraph} graphs={graphs} readOnly={door?.posture === "read-only"} toast={say} lens={lens} onLens={(l) => setLens(l ? { ...l, at: Date.now() } : null)}
         onPickGraph={pickIri}
         onPickShape={(iri) => { if (focusGraph) { setSelected(null); setTrail([{ kind: "schema", graph: focusGraph }, { kind: "iri", graph: focusGraph, iri }]); } }}
         onFocus={(g, iri) => { setSelected(null); setTrail([{ kind: "schema", graph: g }, { kind: "iri", graph: g, iri }]); }}/>,
@@ -1385,7 +1386,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
         </div>
       )}
       {lens && (
-        <div className="k-lens" title={lens.shapes}>
+        <div className="k-lens" title={`${lens.shapes}${lens.at ? `\nread at ${new Date(lens.at).toLocaleTimeString()} (kept for this tab; the SHACL panel reads it again)` : ""}`}>
           <span className="led ask"/><span>lens<span className="iri"> · {LIB.shortenMiddle(lens.shapes, 34)}</span> · {lens.targets.size} target{lens.targets.size === 1 ? "" : "s"}</span>
           {lens.failing?.size ? <span className="badc"> · {lens.failing.size} failing</span> : null}
           {lensMarks && <span className="dim"> · {lensMarks.size ? "" : "0 on the stage"}</span>}

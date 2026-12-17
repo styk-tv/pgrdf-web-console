@@ -108,3 +108,20 @@ test('a shape that targets a node by name: the term itself is marked and asked o
   assert.deepEqual(lensRules(m.nodes.find((n: any) => n.id === 'c'), m, links), ['foaf:name: minCount 1']);
   assert.deepEqual(lensRules({ id: 'x', role: 'iri', iri: 'urn:ada' }, { nodes: [], edges: [] }, links), ['foaf:name: minCount 1'], 'a term box elsewhere');
 });
+
+test('the lens is kept for the tab and comes back the same', async () => {
+  const { lensToJson, lensFromJson, readLens, writeLens } = await import('../src/graph/lens.js');
+  const lens = { shapes: 'urn:shapes', at: 1000, targets: new Set([`${FOAF}Person`]), badges: new Map([[`${FOAF}Person`, { cardinality: 2 }]]),
+    links: new Map([[`${FOAF}Person ${FOAF}name`, ['minCount 1']]]), failing: null };
+  const back = lensFromJson(JSON.parse(JSON.stringify(lensToJson(lens))));
+  assert.deepEqual(back, lens);
+  const box = new Map<string, string>();
+  const store = { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => { box.set(k, v); }, removeItem: (k: string) => { box.delete(k); } };
+  writeLens(lens, store);
+  assert.deepEqual(readLens(store), lens);
+  writeLens(null, store);
+  assert.equal(readLens(store), null, 'taking the lens off forgets it');
+  assert.equal(lensFromJson({ shapes: 3 }), null);
+  store.setItem('pgrdf.lens', '{not json');
+  assert.equal(readLens(store), null);
+});

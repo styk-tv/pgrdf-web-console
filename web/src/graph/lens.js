@@ -87,3 +87,46 @@ export function nextMark(ids, current, back = false) {
   if (at < 0) return back ? ids[ids.length - 1] : ids[0];
   return ids[(at + (back ? -1 : 1) + ids.length) % ids.length];
 }
+
+// ─── kept for the tab ───
+// The lens survives a reload in this browser tab (sessionStorage), with when it was read.
+const LENS_KEY = "pgrdf.lens";
+
+/** What the tab keeps of a lens: plain arrays for its sets and maps. */
+export function lensToJson(lens, at = Date.now()) {
+  if (!lens?.shapes) return null;
+  return {
+    shapes: lens.shapes,
+    at: lens.at ?? at,
+    targets: [...(lens.targets || [])],
+    badges: [...(lens.badges || new Map())],
+    links: [...(lens.links || new Map())],
+    failing: lens.failing ? [...lens.failing] : null,
+  };
+}
+
+/** A lens again from what the tab kept; null for anything that is not one. */
+export function lensFromJson(j) {
+  if (!j || typeof j.shapes !== "string" || !Array.isArray(j.targets)) return null;
+  const pairs = (x) => (Array.isArray(x) ? x.filter((p) => Array.isArray(p) && p.length === 2 && typeof p[0] === "string") : []);
+  return {
+    shapes: j.shapes,
+    at: Number.isFinite(j.at) ? j.at : null,
+    targets: new Set(j.targets.filter((t) => typeof t === "string")),
+    badges: new Map(pairs(j.badges)),
+    links: new Map(pairs(j.links).filter(([, v]) => Array.isArray(v))),
+    failing: Array.isArray(j.failing) ? new Set(j.failing) : null,
+  };
+}
+
+export function readLens(store = globalThis.sessionStorage) {
+  try { return lensFromJson(JSON.parse(store?.getItem(LENS_KEY) || "null")); } catch { return null; }
+}
+
+export function writeLens(lens, store = globalThis.sessionStorage) {
+  try {
+    const j = lensToJson(lens);
+    if (j) store?.setItem(LENS_KEY, JSON.stringify(j));
+    else store?.removeItem(LENS_KEY);
+  } catch { /* not kept: the lens still works on this page */ }
+}
