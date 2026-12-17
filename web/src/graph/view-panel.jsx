@@ -43,7 +43,7 @@ export function ViewPanel({ prefs, setPrefs, tones, tone, onTone, onUnpin, onRel
       <div className="k-checks">
         <Check on={prefs.labels} onFlip={(v) => set("labels", v)} title="the predicate on each drawn row's line, when zoomed in">edge names</Check>
         <Check on={prefs.imports} onFlip={(v) => set("imports", v)} title="the dashed owl:imports lines between graphs on the catalog">owl:imports lines</Check>
-        <Check on={prefs.zoomOpens} onFlip={(v) => set("zoomOpens", v)} title="on the catalog, zooming in on a closed namespace opens it; zooming far out closes the ones it opened">open namespaces as you zoom</Check>
+        <Check on={prefs.zoomOpens} onFlip={(v) => set("zoomOpens", v)} title="zooming in brings more: on the catalog a closed namespace opens (zooming far out closes the ones it opened); inside a class its next page of instances is read">bring more as you zoom in</Check>
         <Check on={prefs.minimap} onFlip={(v) => set("minimap", v)} title="a small map of the whole drawing in the corner while part of it is out of sight (⇧M)">overview map</Check>
         <Check on={prefs.verdicts} onFlip={(v) => set("verdicts", v)} title="the engine's record on the catalog: which shapes judged each graph (green conforms, red fails), and what a graph was carved, copied or moved from">verdict lines</Check>
         <Check on={prefs.grid} onFlip={(v) => set("grid", v)} title="a quiet dotted ground that travels with the world">dotted ground</Check>

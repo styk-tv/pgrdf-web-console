@@ -325,6 +325,17 @@ export function withInstances(base, opened) {
 }
 
 // One class and the instances read for it.
+/**
+ * Zoom brings more: after a zoom in (near, k ≥ 0.9) the "+ N more" page box closest to the
+ * middle of the view, if it is within 160 screen px of it and not already being read.
+ */
+export function zoomPage(nodes, pos, centre, k) {
+  if (k < 0.9 || !centre) return false;
+  const page = nodes.find((n) => n.role === "page" && n.state !== "reading");
+  const p = page && pos?.get(page.id);
+  return !!p && Math.hypot(p.x - centre.x, p.y - centre.y) * k < 160;
+}
+
 export function classModel(graph, cls, count, rows, note = "", { more = false, paging = false } = {}) {
   const shown = rows || [];
   const center = {

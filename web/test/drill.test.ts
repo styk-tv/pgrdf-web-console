@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 // @ts-expect-error — the UI is plain JavaScript with no type declarations
-import { classModel, crumb, drillable, drillQueries, iriModel, isIri, PER_HUB, schemaModel } from '../src/graph/drill.js';
+import { classModel, crumb, drillable, drillQueries, iriModel, isIri, PER_HUB, schemaModel, zoomPage } from '../src/graph/drill.js';
 
 const G = 'urn:ds41f:predict:390';
 
@@ -502,4 +502,16 @@ test("a box's own words are read with one small query: only the word predicates,
 
 test('a class count reads distinct subjects in the one graph', () => {
   assert.equal(drillQueries.classCount('urn:g', 'urn:C'), 'SELECT (COUNT(DISTINCT ?s) AS ?n) WHERE { GRAPH <urn:g> { ?s a <urn:C> } }');
+});
+
+test('zooming in near the "+ N more" box of a class reads its next page; far out, far off or already reading does not', () => {
+  const m = classModel('urn:g', 'urn:C', 60, Array.from({ length: 40 }, (_, i) => ({ s: `urn:i${i}` })));
+  const pos = new Map([['page', { x: 100, y: 100 }]]);
+  assert.equal(zoomPage(m.nodes, pos, { x: 120, y: 90 }, 1), true, 'near and close to the middle');
+  assert.equal(zoomPage(m.nodes, pos, { x: 120, y: 90 }, 0.6), false, 'not zoomed in enough');
+  assert.equal(zoomPage(m.nodes, pos, { x: 400, y: 400 }, 1), false, 'too far from the middle');
+  const reading = classModel('urn:g', 'urn:C', 60, Array.from({ length: 40 }, (_, i) => ({ s: `urn:i${i}` })), '', { paging: true });
+  assert.equal(zoomPage(reading.nodes, pos, { x: 120, y: 90 }, 1), false, 'already being read');
+  const all = classModel('urn:g', 'urn:C', 2, [{ s: 'urn:a' }, { s: 'urn:b' }]);
+  assert.equal(zoomPage(all.nodes, pos, { x: 100, y: 100 }, 1), false, 'no page box: nothing more');
 });

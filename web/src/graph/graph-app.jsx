@@ -4,7 +4,7 @@ import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
 import { typing } from "../shell/keys.js";
 import { catalogModel, graphsUnder, lifecycle, localName, namespaceOf, zoomPick } from "./model.js";
-import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQueries, nameHits, NAME_SCAN_MAX, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, settleFrontier, frontierOf, withInstances, INSTANCES_BESIDE, termWords, READING, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
+import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQueries, nameHits, NAME_SCAN_MAX, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, settleFrontier, frontierOf, withInstances, INSTANCES_BESIDE, termWords, zoomPage, READING, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { SECTION_HOPS, isolate, widen } from "./section.js";
 import { whereParts } from "./where.js";
@@ -774,7 +774,10 @@ export default function GraphApp({ chrome, theme, openInText }) {
   // closes again the ones that opened this way (never one you opened or closed yourself).
   const [autoOpen, setAutoOpen] = useState(() => new Set());
   const onSettle = useCallback(({ k, centre, pos }) => {
-    if (level || !prefs.zoomOpens) return;
+    if (!prefs.zoomOpens) return;
+    // Inside a class, zooming in on its "+ N more" box reads the next page beside the others.
+    if (level?.kind === "class" && !pages.reading && zoomPage(model.nodes, pos, centre, k)) { void nextPage(); return; }
+    if (level) return;
     const pick = zoomPick(model.nodes, pos, centre, k, closed);
     if (pick.open) {
       setOpened((s) => new Set(s).add(pick.open));
@@ -787,7 +790,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
       setOpened((s) => { const next = new Set(s); for (const ns of shut) next.delete(ns); return next; });
       setAutoOpen((s) => { const next = new Set(s); for (const ns of shut) next.delete(ns); return next; });
     }
-  }, [level, prefs.zoomOpens, model, closed, autoOpen, selected, note]);
+  }, [level, prefs.zoomOpens, model, closed, autoOpen, selected, note, pages.reading, nextPage]);
   const select = useCallback((id, mods = {}) => {
     // Two graphs on the catalog: ⇧click the second (or "compare…" then a click) shows their difference.
     const from = compareFrom || (mods.shift && selected?.startsWith("g:") ? selected.slice(2) : null);
