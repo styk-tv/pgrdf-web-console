@@ -18,7 +18,8 @@ Needs **pgRDF 0.6.42 or later**. The console reads the engine's public SQL surfa
     `owl:imports`; green and red lines are the engine's validation verdicts.
   - Select a graph to see its counts, inferences, verdict, history and its biggest classes
     (read on the spot when no summary is held yet); select a namespace to list its graphs,
-    biggest first. `↵` goes closer: its class map (or its class and predicate lists, key `m`),
+    biggest first. `↵` goes closer: its class map (or its class and predicate lists, key `m`:
+    up to 60 of each in columns, biggest first),
     then a class's instances (40 at a time; `↵` on "+ N more", or zooming in on it, reads the
     next page), then one term's links in and out. `⌫` goes back. A line under the trail says
     what the level holds; its "hidden" or "folded" count opens the predicates panel. A class
