@@ -1161,7 +1161,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
 
   return (
     <div className={"kframe" + (bare ? " bare" : "") + (phone ? " phone" : "") + (phone && solo ? " solo" : "")} data-theme-name={theme}>
-      <Stage model={model} place={(levelKey || "catalog") + (model.key.startsWith("map:") ? "|map" : "")} selected={selected} onSelect={(id, mods) => { anchorRef.current = null; select(id, mods); }} room={room} mini={prefs.minimap && !bare && !phone} fitSignal={fitSignal} marks={marks} badges={badges} navRef={navRef}
+      <Stage model={model} label={level ? crumb(level) : "every graph"} place={(levelKey || "catalog") + (model.key.startsWith("map:") ? "|map" : "")} selected={selected} onSelect={(id, mods) => { anchorRef.current = null; select(id, mods); }} room={room} mini={prefs.minimap && !bare && !phone} fitSignal={fitSignal} marks={marks} badges={badges} navRef={navRef}
         prefs={prefs}
         onSettle={onSettle}
         onDouble={(id) => {

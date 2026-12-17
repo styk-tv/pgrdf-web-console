@@ -22,7 +22,12 @@ const session = () => { try { return globalThis.sessionStorage ?? null; } catch 
 
 const lerp = (a, b, t) => a + (b - a) * t;
 
-export function Stage({ model, place = "catalog", selected, onSelect, onDouble, onSettle, room, focusRoom, fitSignal, onReady, marks, badges, navRef, mini = false, prefs = DEFAULTS }) {
+// What a screen reader says a box is: its kind, its whole name, and what is written under it.
+const KIND_WORD = { door: "centre", ns: "namespace", graph: "graph" };
+const ROLE_WORD = { class: "class", pred: "predicate", iri: "term", lit: "literal", blank: "blank node", hub: "group", more: "more links", page: "more instances", graph: "graph" };
+const spoken = (n) => [ROLE_WORD[n.role] || KIND_WORD[n.kind] || "box", n.iri || n.value || n.label, n.sub, n.val].filter(Boolean).join(", ");
+
+export function Stage({ model, place = "catalog", label = "the stage", selected, onSelect, onDouble, onSettle, room, focusRoom, fitSignal, onReady, marks, badges, navRef, mini = false, prefs = DEFAULTS }) {
   const lastPlace = useRef(null);
   const svgRef = useRef(null);
   const worldRef = useRef(null);
@@ -662,7 +667,7 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
   }
 
   return (
-    <svg ref={svgRef} className="k-stage" aria-label="graphs">
+    <svg ref={svgRef} className="k-stage" role="group" aria-label={`${label}: ${model.nodes.length} box${model.nodes.length === 1 ? "" : "es"}`}>
       <defs>
         <marker id="k-arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
           <path d="M1,1 L7,4 L1,7" className="k-arrow"/>
@@ -711,6 +716,9 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
               ref={(el) => (el ? els.current.nodes.set(n.id, el) : els.current.nodes.delete(n.id))}
               className={`node k-${n.kind} s-${n.state || "none"}${n.id === selected ? " sel" : ""}${lit.has(n.id) ? " hl" : ""}${pinnedBox(byId.current.get(n.id)) ? " pinned" : ""}${marks?.get(n.id) ? ` ${marks.get(n.id)}` : ""}`}
               tabIndex={n.id === tabStop ? 0 : -1}
+              role="button"
+              aria-label={spoken(n)}
+              aria-current={n.id === selected ? "true" : undefined}
             >
               {/* The whole name (or literal), what the box says under it, and its count: a cut label is never a dead end. */}
               <title>{[n.iri || n.value || n.label, [n.sub, n.val].filter(Boolean).join(" · "), badges?.get(n.id)?.title].filter(Boolean).join("\n")}</title>
