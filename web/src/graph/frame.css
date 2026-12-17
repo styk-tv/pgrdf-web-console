@@ -266,6 +266,7 @@
 .kframe table.t td { padding: 2px 6px 2px 0; white-space: nowrap; max-width: 420px; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px dotted rgba(var(--ink), 0.08); }
 .kframe table.t td.iri { color: var(--cool); cursor: pointer; }
 .kframe table.t td.iri:hover { text-decoration: underline; }
+.kframe table.t td.iri.here::before { content: "●"; color: var(--accent); font-size: 7px; margin-right: 4px; vertical-align: 1px; }
 .kframe table.t td.lit { color: var(--fg); }
 .kframe table.t td.n { color: var(--dim); text-align: right; width: 1%; }
 .kframe table.t th button.k-sort { background: none; border: 0; padding: 0; font: inherit; color: inherit; letter-spacing: inherit; cursor: pointer; }

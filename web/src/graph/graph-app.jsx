@@ -454,6 +454,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
     return out;
   }, [lens, model]);
   const selectedNode = selected ? nodeById.get(selected) : null;
+  // The terms drawn on the stage now (the results deck marks them).
+  const stageIris = useMemo(() => new Set(model.nodes.map((n) => n.iri).filter(Boolean)), [model]);
   // A selected class or term that is not the centre: its own words, read once (a moment after
   // the selection settles, so walking with the arrows asks for little) and kept for this tab.
   const wordsCache = useRef(new Map());
@@ -983,7 +985,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     results: {
       num: result ? (result.error ? "error" : `${result.count} row${result.count === 1 ? "" : "s"} · ${result.ms} ms${result.capped ? " · capped" : ""}`) : null,
       bad: !!result?.error,
-      body: <ResultsPanel result={result} onPickIri={(iri) => { pickIri(iri); if (phone) setSolo(null); }} onDraw={(rows) => {
+      body: <ResultsPanel result={result} onStage={stageIris} onPickIri={(iri) => { pickIri(iri); if (phone) setSolo(null); }} onDraw={(rows) => {
         if (phone) setSolo(null);
         setPinned({ cols: result.cols, rows: rows || result.rows });
         push({ kind: "rows", graph: focusGraph ?? null, label: result.label || "query" });

@@ -220,7 +220,7 @@ export function QueryPanel({ tab, setTab, sparql, setSparql, onRun, running, sql
   };
 }
 
-export function ResultsPanel({ result, onPickIri, onDraw }) {
+export function ResultsPanel({ result, onPickIri, onDraw, onStage = null }) {
   // Sorting and narrowing look again at the rows held; a new answer starts in its own order.
   const [order, setOrder] = useState({ for: null, col: -1, dir: 1, text: "" });
   const o = order.for === result ? order : { for: result, col: -1, dir: 1, text: "" };
@@ -259,7 +259,7 @@ export function ResultsPanel({ result, onPickIri, onDraw }) {
             <td className="n">{at + 1}</td>
             {r.map((v, j) => (
               result.cols[j].type === "iri"
-                ? <td key={j} className="iri" title={v} onClick={() => onPickIri(v)}>{LIB.abbreviate(v)}</td>
+                ? <td key={j} className={"iri" + (onStage?.has(v) ? " here" : "")} title={`${v}\n${onStage?.has(v) ? "on the stage: click to select it" : "click to look it up"}`} onClick={() => onPickIri(v)}>{LIB.abbreviate(v)}</td>
                 : <td key={j} className="lit" title={v}>{v}</td>
             ))}
           </tr>
