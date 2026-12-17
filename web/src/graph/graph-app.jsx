@@ -627,7 +627,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     // Another place, or the lens put on or off meanwhile: this answer is no longer wanted.
     if (my !== lensAct.current) return;
     const bad = answers.find((o) => o?.outcome !== "result");
-    if (bad || answers.some((o) => !o)) { say(`the lens of this place could not be read: ${bad ? LIB.outcomeLine(bad) : "the request was dropped"}`, "bad"); return; }
+    if (bad || answers.some((o) => !o)) { say(`the lens of ${LIB.shortenMiddle(shapes, 40)} could not be read: ${bad ? LIB.outcomeLine(bad) : "the request was dropped"}`, "bad"); return; }
     const made = lensFromRead(layersFrom(...answers), shapes);
     if (!made.targets.size) { say(`${LIB.shortenMiddle(shapes, 40)} targets nothing now: no lens`, "bad"); return; }
     setLens({ ...made, at: Date.now() });
@@ -1214,7 +1214,9 @@ export default function GraphApp({ chrome, theme, openInText }) {
             <dt>verdict</dt>
             <dd>{v
               ? <><span className={v.state === "bad" ? "badc" : v.state === "ok" ? "okc" : ""}>{verdictWords(v)}</span>
-                  {v.other_iri && <> · against <button className="lnk" title={`${v.other_iri}\nselect the shapes graph`} onClick={() => pickGraph(v.other_iri)}>{localName(v.other_iri, namespaceOf(v.other_iri))}</button></>}
+                  {v.other_iri && <> · against <button className="lnk" title={`${v.other_iri}\nselect the shapes graph`} onClick={() => pickGraph(v.other_iri)}>{localName(v.other_iri, namespaceOf(v.other_iri))}</button>
+                    {" · "}<button className="lnk" title={`read the shapes of ${v.other_iri}, put that lens on and open this graph's class map: what they target and ask, here (reads only)`}
+                      onClick={() => { void lensFor(v.other_iri); setSelected(null); setTrail([{ kind: "schema", graph: g.iri }]); }}>with its lens ⟶</button></>}
                   <span className="dim"> · {ago(v.at)}{v.materialization ? ` · inferences ${v.materialization}` : ""}</span></>
               : g.state === "validated"
                 ? <span className="warnc" title="the console's own ledger says validated, but the engine holds no validate act for this graph">validated, by the console's ledger only</span>
