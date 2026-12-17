@@ -1386,14 +1386,14 @@ export default function GraphApp({ chrome, theme, openInText }) {
       )}
       {lens && (
         <div className="k-lens" title={lens.shapes}>
-          <span className="led ask"/>lens · {LIB.shortenMiddle(lens.shapes, 34)} · {lens.targets.size} target{lens.targets.size === 1 ? "" : "s"}
+          <span className="led ask"/><span>lens<span className="iri"> · {LIB.shortenMiddle(lens.shapes, 34)}</span> · {lens.targets.size} target{lens.targets.size === 1 ? "" : "s"}</span>
           {lens.failing?.size ? <span className="badc"> · {lens.failing.size} failing</span> : null}
           {lensMarks && <span className="dim"> · {lensMarks.size ? "" : "0 on the stage"}</span>}
           {lensMarks?.size > 0 && (
             <button className="lnk" title={"select the next one it marks and fly there (⇧-click: the one before)"}
               onClick={(e) => select(nextMark([...lensMarks.keys()], selected, e.shiftKey))}>{lensMarks.size} on the stage</button>
           )}
-          {lensLinks && lensLinks.edges.size + lensLinks.hubs.size > 0 && <span className="dim"> · {lensLinks.edges.size + lensLinks.hubs.size} constrained link{lensLinks.edges.size + lensLinks.hubs.size === 1 ? "" : "s"}</span>}
+          {lensLinks && lensLinks.edges.size + lensLinks.hubs.size > 0 && <span className="dim links"> · {lensLinks.edges.size + lensLinks.hubs.size} constrained link{lensLinks.edges.size + lensLinks.hubs.size === 1 ? "" : "s"}</span>}
           <button className="ico" title="take the lens off" onClick={() => setLens(null)}>×</button>
         </div>
       )}

@@ -374,6 +374,10 @@
 .k-lens { position: absolute; z-index: 12; top: 90px; left: calc(var(--deck-l, 40px) + 4px); display: flex; align-items: center; gap: 6px;
   background: var(--panel); border: 1px solid var(--border); padding: 2px 4px 2px 8px; font-size: 10px; color: var(--label); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 .k-lens .led { top: 0; }
+.k-lens > span, .k-lens > button { white-space: nowrap; }
+/* A phone keeps the pill to one line: the shapes graph is in its tooltip, the links count in the walk. */
+.kframe.phone .k-lens { max-width: calc(100vw - 88px); }
+.kframe.phone .k-lens .iri, .kframe.phone .k-lens .links { display: none; }
 .kframe.bare .k-lens { display: none; }
 
 .k-card .links { margin: 4px 0 2px; padding-top: 4px; border-top: 1px solid var(--border); font-size: 10px; line-height: 1.5; max-height: 168px; overflow: auto; }
