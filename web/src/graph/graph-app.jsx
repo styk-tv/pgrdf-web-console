@@ -162,6 +162,9 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const [lens, setLens] = useState(null);
   // "Go to an IRI" (key i): where it lives, then explore it there.
   const [goto, setGoto] = useState(null);
+  // The field as it is now: an answer that comes back after Esc, or after the text changed, is dropped.
+  const gotoRef = useRef(null);
+  gotoRef.current = goto;
   const deckRef = useRef(null);
   const filterRef = useRef(null);
   const navRef = useRef(null);
@@ -960,6 +963,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
       API.call("query", { query: q.labels, limit_rows: 50, timeout_s: 20 }),
       big ? Promise.resolve(null) : API.call("query", { query: q.iris, limit_rows: 50, timeout_s: 20 }),
     ]);
+    if (gotoRef.current?.text !== text) return;
     if (lab?.outcome !== "result") { setGoto({ text, error: lab ? LIB.outcomeLine(lab) : "the request was dropped" }); return; }
     const hits = nameHits(lab.data.rows, iri?.outcome === "result" ? iri.data.rows : []);
     setGoto({ text, graph: g, names: hits, at: -1, big, words });
@@ -972,6 +976,11 @@ export default function GraphApp({ chrome, theme, openInText }) {
     setTrail([{ kind: "schema", graph: goto.graph }, { kind: "iri", graph: goto.graph, iri: h.s }]);
   }, [goto]);
 
+  const goExplore = useCallback((g, iri) => {
+    setGoto(null);
+    setSelected(null);
+    setTrail([{ kind: "schema", graph: g }, { kind: "iri", graph: g, iri }]);
+  }, []);
   const findIri = useCallback(async (text) => {
     const iri = text.trim().replace(/^<|>$/g, "");
     if (!isIri(iri)) { void findName(text); return; }
@@ -981,15 +990,14 @@ export default function GraphApp({ chrome, theme, openInText }) {
       API.call("query", { query: q.out, limit_rows: 20 }),
       API.call("query", { query: q.in, limit_rows: 20 }),
     ]);
+    if (gotoRef.current?.text !== text) return;
     const bad = [out, inn].find((o) => o?.outcome !== "result");
     if (bad || !out || !inn) { setGoto({ text, error: bad ? LIB.outcomeLine(bad) : "the request was dropped" }); return; }
-    setGoto({ text, iri, where: whereFrom(out.data.rows, inn.data.rows, focusGraph) });
-  }, [focusGraph, findName]);
-  const goExplore = useCallback((g, iri) => {
-    setGoto(null);
-    setSelected(null);
-    setTrail([{ kind: "schema", graph: g }, { kind: "iri", graph: g, iri }]);
-  }, []);
+    const where = whereFrom(out.data.rows, inn.data.rows, focusGraph);
+    // One graph holds it: nothing to choose, so go there on this ↵.
+    if (where.length === 1) goExplore(where[0].g, iri);
+    else setGoto({ text, iri, where });
+  }, [focusGraph, findName, goExplore]);
 
   const switchMcp = useCallback(async (on) => {
     setSwitching(true);
