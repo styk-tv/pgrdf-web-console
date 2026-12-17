@@ -699,7 +699,8 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
       </g>
       <rect ref={glowRef} className="k-glow" data-skip="" width="100%" height="100%" fill="url(#k-glow-g)"/>
       {mini && room && (
-        <svg ref={miniRef} className="k-mini off" data-skip="" x={room.x0 + 10} y={room.y1 - MINI.h - 10} width={MINI.w} height={MINI.h}>
+        // In the free part of the room: above a card that lies along the bottom.
+        <svg ref={miniRef} className="k-mini off" data-skip="" x={room.x0 + 10} y={(focusRoom || room).y1 - MINI.h - 10} width={MINI.w} height={MINI.h}>
           <title>the whole drawing: click to fly there, drag to move the view (⇧M hides it)</title>
           <rect className="k-mini-bg" x={0.5} y={0.5} width={MINI.w - 1} height={MINI.h - 1} rx={3}/>
           <path ref={(el) => { miniPaths.current.hubs = el; }} className="k-mini-hubs"/>

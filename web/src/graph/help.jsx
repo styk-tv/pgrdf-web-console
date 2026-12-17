@@ -21,7 +21,7 @@ const KEYS = [
     ["m", "a graph's class map, or its two lists"],
     ["e · ⇧E", "a term's links: add them beside it · take them off"],
     ["h · ⇧H", "one more hop from every open term · back to one hop"],
-    ["o · ⇧O", "keep only the selection and what is near it (o again: wider) · show all"],
+    ["o · ⇧O", "keep only the selection and what is near it (o again on it: one hop wider) · show all"],
   ]],
   ["keep", [
     ["b · ⇧B", "save this place · open your places"],

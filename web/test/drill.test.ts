@@ -357,7 +357,24 @@ test('the subclass tree reads top-down: each class a row below its deepest super
   const sub = (from: string, to: string) => ({ from, to, kind: 'sub' });
   const l = subLayers([sub('b', 'a'), sub('c', 'b'), sub('c', 'a'), sub('d', 'a'), { from: 'x', to: 'a', kind: 'rel' }]);
   assert.deepEqual(Object.fromEntries(l), { a: 0, b: 1, c: 2, d: 1 });
-  // A cycle stops growing.
-  const cyc = subLayers([sub('p', 'q'), sub('q', 'p')]);
-  assert.ok(Math.max(...cyc.values()) <= MAX_LAYER);
+  // A cycle (equivalence) sits together near the top instead of sinking to the bottom row.
+  const cyc = subLayers([sub('p', 'q'), sub('q', 'p'), sub('q', 'r')]);
+  assert.ok(Math.max(...cyc.values()) <= 2, JSON.stringify([...cyc]));
+  // A long chain stops at the last row.
+  const chain = subLayers(Array.from({ length: 10 }, (_, i) => sub(`c${i + 1}`, `c${i}`)));
+  assert.equal(chain.get('c10'), MAX_LAYER);
+});
+
+test('a hop cut short settles only the terms its answers covered', async () => {
+  const { settleFrontier } = await import('../src/graph/drill.js');
+  const out = [{ x: 'a', p: 'p', o: 'o1' }, { x: 'b', p: 'p', o: 'o2' }, { x: 'c', p: 'p', o: 'o3' }];
+  const inn = [{ x: 'd', s: 's1', p: 'p' }];
+  // Out answer cut at 3 rows: a and b are named (c was last, may be partial); d only in the in answer.
+  const { split, cut } = settleFrontier(['a', 'b', 'c', 'd', 'e'], out, inn, 3);
+  assert.equal(cut, true);
+  assert.deepEqual([...split.keys()].sort(), ['a', 'b']);
+  // Nothing cut: every term is settled, the ones without links with nothing.
+  const whole = settleFrontier(['a', 'e'], out.slice(0, 1), [], 600);
+  assert.deepEqual([...whole.split.keys()].sort(), ['a', 'e']);
+  assert.deepEqual(whole.split.get('e'), { out: [], in: [] });
 });

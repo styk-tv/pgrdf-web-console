@@ -45,7 +45,8 @@ function Capability() {
   return (
     <>
       <div className="subh">
-        <button className="lnk" aria-expanded={open} onClick={() => setOpen((v) => !v)} title="the SHACL features this engine checks, as it reports them">
+        <button className="lnk" aria-expanded={open} title="the SHACL features this engine checks, as it reports them"
+          onClick={() => { if (open && cap?.error) setCap(null); setOpen((v) => !v); }}>
           {open ? "▾" : "▸"} what this engine enforces
         </button>
       </div>

@@ -203,21 +203,32 @@ export function classMapModel(graph, part, counts = null, flag = null) {
 
 /**
  * Rows of the subclass tree: a class with no superclass drawn is row 0, a subclass one row
- * below its deepest superclass. Only classes in the tree get a row; a cycle stops growing
- * at MAX_LAYER.
+ * below its deepest superclass. Only classes in the tree get a row. A link that closes a
+ * cycle (two classes each a subclass of the other, as ontologies write equivalence) is
+ * not followed, so the cycle sits together instead of sinking to the bottom row.
  */
 export const MAX_LAYER = 6;
 export function subLayers(edges) {
-  const sup = edges.filter((e) => e.kind === "sub");
-  const layer = new Map();
-  for (const e of sup) { layer.set(e.from, 0); layer.set(e.to, 0); }
-  for (let pass = 0, moved = true; moved && pass <= MAX_LAYER; pass++) {
-    moved = false;
-    for (const e of sup) {
-      const want = Math.min(MAX_LAYER, layer.get(e.to) + 1);
-      if (layer.get(e.from) < want) { layer.set(e.from, want); moved = true; }
-    }
+  const supers = new Map();
+  for (const e of edges) {
+    if (e.kind !== "sub") continue;
+    if (!supers.has(e.from)) supers.set(e.from, []);
+    if (!supers.has(e.to)) supers.set(e.to, []);
+    supers.get(e.from).push(e.to);
   }
+  const layer = new Map();
+  const visiting = new Set();
+  const depth = (n) => {
+    if (layer.has(n)) return layer.get(n);
+    if (visiting.has(n)) return null;
+    visiting.add(n);
+    let d = 0;
+    for (const s of supers.get(n)) { const ds = depth(s); if (ds != null) d = Math.max(d, Math.min(MAX_LAYER, ds + 1)); }
+    visiting.delete(n);
+    layer.set(n, d);
+    return d;
+  };
+  for (const n of supers.keys()) depth(n);
   return layer;
 }
 
@@ -587,6 +598,31 @@ export function splitFrontier(outRows, inRows) {
 }
 
 // The IRI boxes not yet expanded: where the next hop starts.
+/**
+ * What one hop's answers settle. A term is done when each answer is whole for it: a whole
+ * answer that does not name it means it has no such links; a cut answer (`cap` rows) is
+ * trusted only for the terms it names, less the last one (its rows may stop half-way).
+ * The rest are left out, so the next hop asks for them again.
+ */
+export function settleFrontier(todo, outRows, inRows, cap) {
+  const split = splitFrontier(outRows, inRows);
+  const outCut = outRows.length >= cap;
+  const inCut = inRows.length >= cap;
+  const named = (rows, cut) => {
+    const s = new Set(rows.map((r) => r.x));
+    if (cut) s.delete(rows[rows.length - 1]?.x);
+    return s;
+  };
+  const outNamed = named(outRows, outCut);
+  const inNamed = named(inRows, inCut);
+  for (const t of todo) {
+    const done = (!outCut || outNamed.has(t)) && (!inCut || inNamed.has(t));
+    if (!done) split.delete(t);
+    else if (!split.has(t)) split.set(t, { out: [], in: [] });
+  }
+  return { split, cut: outCut || inCut };
+}
+
 export function frontierOf(model, expanded) {
   return model.nodes.filter((n) => n.role === "iri" && n.id !== "c" && n.iri && isIri(n.iri) && !expanded.has(n.iri)).map((n) => n.iri).slice(0, EXPAND_SEEDS);
 }

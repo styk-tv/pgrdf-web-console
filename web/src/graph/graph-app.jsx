@@ -4,7 +4,7 @@ import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
 import { typing } from "../shell/keys.js";
 import { catalogModel, lifecycle, localName, namespaceOf, zoomPick } from "./model.js";
-import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQueries, nameHits, NAME_SCAN_MAX, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, splitFrontier, frontierOf, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
+import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQueries, nameHits, NAME_SCAN_MAX, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, settleFrontier, frontierOf, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { SECTION_HOPS, isolate, widen } from "./section.js";
 import { IMPORTS_LIMIT, importsFrom, importsQueries } from "./imports.js";
@@ -390,6 +390,20 @@ export default function GraphApp({ chrome, theme, openInText }) {
     setFitSignal((n) => n + 1);
   }, [section, selected, levelKey, say]);
   const showAll = useCallback(() => { setSection(null); setFitSignal((n) => n + 1); }, []);
+  // The pill's "wider" keeps the same seeds (o on another box starts a section there).
+  const wider = useCallback(() => {
+    if (!section) return;
+    setSection({ ...section, hops: Math.min(SECTION_HOPS, section.hops + 1), for: levelKey });
+    setFitSignal((n) => n + 1);
+  }, [section, levelKey]);
+  // A box selected from outside the stage (a list, a place, a name) that the section hides:
+  // the section moves to it rather than leave the selection unseen.
+  useEffect(() => {
+    if (!section || !selected || model.nodes.some((n) => n.id === selected)) return;
+    if (!fullModel.nodes.some((n) => n.id === selected)) return;
+    setSection({ seeds: [selected], hops: section.hops, for: levelKey });
+    note("the section moved to the selection");
+  }, [selected, section, model, fullModel, levelKey, note]);
   const nodeById = useMemo(() => new Map(model.nodes.map((n) => [n.id, n])), [model]);
   const lensMarks = useMemo(() => {
     if (!lens) return null;
@@ -434,12 +448,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
       API.call("query", { query: drillQueries.frontierIn(level.graph, todo), limit_rows: 600, timeout_s: 30 }),
     ]);
     if (o?.outcome !== "result" || i?.outcome !== "result") { say(`could not expand: ${LIB.outcomeLine(o?.outcome !== "result" ? o : i)}`, "bad"); return; }
-    const split = splitFrontier(o.data.rows, i.data.rows);
-    const cut = o.data.rows.length >= 600 || i.data.rows.length >= 600;
-    // A term with no links still counts as expanded (so the next hop moves on); but when the
-    // answer was cut short, a term missing from it may simply not have been reached: the next
-    // hop asks again.
-    if (!cut) for (const t of todo) if (!split.has(t)) split.set(t, { out: [], in: [] });
+    const { split, cut } = settleFrontier(todo, o.data.rows, i.data.rows, 600);
     // A late answer for a level since left is dropped: it would replace what was opened there.
     if (levelKeyRef.current !== at) return;
     setExpansion((prev) => {
@@ -675,6 +684,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
     const node = model.nodes.find((n) => n.id === id);
     if (!node) return;
     const flip = (set, add) => { const next = new Set(set); add ? next.add(ns) : next.delete(ns); return next; };
+    // Opened or closed by hand: zooming out no longer closes it.
+    setAutoOpen((s) => (s.has(ns) ? flip(s, false) : s));
     if (node.open) { setOpened((s) => flip(s, false)); setClosed((s) => flip(s, true)); }
     else { setClosed((s) => flip(s, false)); setOpened((s) => flip(s, true)); }
   }, [model, compareFrom, selected, level]);
@@ -1027,11 +1038,11 @@ export default function GraphApp({ chrome, theme, openInText }) {
 
   return (
     <div className={"kframe" + (bare ? " bare" : "") + (phone ? " phone" : "") + (phone && solo ? " solo" : "")} data-theme-name={theme}>
-      <Stage model={model} place={levelKey || "catalog"} selected={selected} onSelect={(id, mods) => { anchorRef.current = null; select(id, mods); }} room={room} mini={prefs.minimap && !bare && !phone} fitSignal={fitSignal} marks={marks} badges={badges} navRef={navRef}
+      <Stage model={model} place={(levelKey || "catalog") + (model.key.startsWith("map:") ? "|map" : "")} selected={selected} onSelect={(id, mods) => { anchorRef.current = null; select(id, mods); }} room={room} mini={prefs.minimap && !bare && !phone} fitSignal={fitSignal} marks={marks} badges={badges} navRef={navRef}
         prefs={prefs}
         onSettle={onSettle}
         onDouble={(id) => { const n = nodeById.get(id); if (level?.kind === "iri" && n?.role === "iri" && n.iri) void expandTerms([n.iri]); }}
-        focusRoom={room && selectedNode && !bare && !dockCard ? (narrowRoom ? { ...room, y1: room.y1 - sheetH - 12 } : { ...room, x1: room.x1 - CARD_W - 20 }) : room}/>
+        focusRoom={room && selectedNode && !bare && !dockCard ? (narrowRoom ? { ...room, y1: room.y1 - sheetH - 12 } : { ...room, x1: room.x1 - CARD_W - 20, wx1: Math.min(room.wx1, room.x1 - CARD_W - 20) }) : room}/>
       <div className="k-veil"/>
       {lost && (
         <div className="k-banner" role="alert">
@@ -1117,7 +1128,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
           {model.section && (
             <span className="k-sec" role="group" aria-label="a section of this level">
               <span title="o keeps the selection and what is near it">section · {model.section.shown} of {model.section.of} · {section.hops} hop{section.hops === 1 ? "" : "s"}</span>
-              <button onClick={widenSection} disabled={section.hops >= SECTION_HOPS && section.seeds.includes(selected)} title="one hop wider (o)">wider</button>
+              <button onClick={wider} disabled={section.hops >= SECTION_HOPS} title="one hop wider around the same boxes">wider</button>
               <button onClick={showAll} title="everything again (⇧O)">show all</button>
             </span>
           )}
