@@ -369,6 +369,10 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
     // scales every distance; the pull to the middle is light, so a big level spreads out
     // past the window instead of being squeezed into it.
     const sp = spacing;
+    // The pull to the middle follows the room's shape: a tall room (a phone held upright)
+    // pulls harder sideways, so the level grows down the screen instead of past its edges.
+    const r = roomRef.current;
+    const tall = r ? Math.min(3, Math.max(1, (r.y1 - r.y0) / Math.max(1, r.x1 - r.x0) / 0.6)) : 1;
     const s = forceSimulation(nodes)
       .force("link", forceLink(links).id((d) => d.id)
         .distance((l) => sp * (l.target.kind === "graph" ? 12 + (l.target.w + l.source.w) / 4 : 30 + Math.sqrt(l.target.open ? l.target.count : 1) * 22))
@@ -377,8 +381,8 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
       .force("far", forceManyBody().strength((d) => (d.kind === "graph" ? 0 : (-120 - Math.sqrt(d.open ? d.count : 1) * 60) * sp)).distanceMax(1100 * sp))
       .force("collide", forceCollide((d) => (d.kind === "graph" ? Math.max(d.w * 0.42, 24) + 3 * sp : d.w * 0.45 + 8 * sp)).strength(0.85).iterations(2))
       .force("boxes", forceBoxes(14 * sp, 0.7))
-      .force("x", forceX(0).strength(0.035))
-      .force("y", forceY(0).strength(0.05))
+      .force("x", forceX(0).strength(0.035 * tall))
+      .force("y", forceY(0).strength(0.05 / tall))
       .velocityDecay(0.5)
       .alphaDecay(0.03)
       .alphaMin(0.004);
