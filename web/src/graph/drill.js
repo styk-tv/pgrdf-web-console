@@ -154,7 +154,7 @@ const size = (nodes, rows) => {
 };
 
 // The graph in the middle, two hubs, and a box per class and per predicate.
-export function schemaModel(graph, classes, predicates, note = "") {
+export function schemaModel(graph, classes, predicates, note = "", complete = null) {
   const g = graph || {};
   const center = {
     id: "c", kind: "door", role: "graph", iri: g.iri, label: short(g.iri || "graph"),
@@ -164,7 +164,11 @@ export function schemaModel(graph, classes, predicates, note = "") {
   const edges = [];
   const part = (key, label, rows, role) => {
     if (!rows) return;
-    const hub = { id: `h:${key}`, kind: "ns", role: "hub", label, sub: `${rows.length} ${key}`, val: "", w: 0, h: 34, count: rows.length, open: true, state: "open" };
+    // A list read up to its top that may hold more says it holds the biggest.
+    const cut = complete?.[key] === false;
+    const one = { classes: "class", predicates: "predicate" }[key] || key;
+    const sub = cut ? `the ${rows.length} biggest` : `${rows.length} ${rows.length === 1 ? one : key}`;
+    const hub = { id: `h:${key}`, kind: "ns", role: "hub", label, sub, val: "", w: 0, h: 34, count: rows.length, open: true, state: "open", cut };
     nodes.push(hub);
     edges.push({ id: `c>${hub.id}`, from: "c", to: hub.id });
     const leaves = rows.map(([iri, n]) => ({

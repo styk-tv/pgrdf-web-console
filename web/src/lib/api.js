@@ -24,8 +24,9 @@ export async function request(path, { method = 'GET', body, signal } = {}) {
 export const door = (signal) => request('/api/door', { signal });
 export const graphs = (signal) => request('/api/graphs', { signal });
 export const glance = (iri, signal) => request(`/api/graphs/glance?iri=${enc(iri)}`, { signal });
-export const shape = (iri, part, { force = false, signal } = {}) =>
-  request(`/api/graphs/shape?iri=${enc(iri)}&part=${part}${force ? '&force=1' : ''}`, { method: 'POST', signal });
+/** A graph's summary part; `top` asks for more than the first 5 classes or predicates (up to 200). */
+export const shape = (iri, part, { force = false, signal, top = null } = {}) =>
+  request(`/api/graphs/shape?iri=${enc(iri)}&part=${part}${top ? `&top=${top}` : ''}${force ? '&force=1' : ''}`, { method: 'POST', signal });
 /** Runs one tool. Answers with the envelope: the call, the door, the outcome and its data. */
 export const call = (name, args, signal) => request(`/api/call/${enc(name)}`, { method: 'POST', body: { args }, signal });
 

@@ -55,6 +55,8 @@ const PANEL_W = 272;
 // A class level draws at most this many instances, a page at a time.
 const PAGES_CAP = 400;
 const CARD_W = 310;
+// The two lists read up to this many classes and predicates (the biggest first).
+const LIST_TOP = 60;
 
 // A narrow window starts with fewer panels open, so the stage keeps room; after that the
 // user's own choices are remembered.
@@ -361,13 +363,15 @@ export default function GraphApp({ chrome, theme, openInText }) {
         next = { diff: o?.outcome === "result" ? o.data : null, error: o?.outcome === "result" ? null : why(o) };
       } else if (level.kind === "schema") {
         const [c, p, m] = await Promise.all([
-          API.shape(level.graph, "classes", { signal: ac.signal }),
-          API.shape(level.graph, "predicates", { signal: ac.signal }),
+          API.shape(level.graph, "classes", { signal: ac.signal, top: LIST_TOP }),
+          API.shape(level.graph, "predicates", { signal: ac.signal, top: LIST_TOP }),
           API.shape(level.graph, "links", { signal: ac.signal }),
         ]);
         const bad = [c, p].find((o) => o?.outcome !== "result");
         // The class map is a bonus: without it the level draws its lists, and says why.
-        next = { classes: rows(c), predicates: rows(p), error: bad ? why(bad) : null,
+        // A list is complete when the server says it held every row (an older server does not say: unknown).
+        const all = (o) => (o?.outcome === "result" && typeof o.data?.complete === "boolean" ? o.data.complete : null);
+        next = { classes: rows(c), predicates: rows(p), complete: { classes: all(c), predicates: all(p) }, error: bad ? why(bad) : null,
           map: m?.outcome === "result" ? m.data : null, mapWhy: m?.outcome === "result" ? null : why(m) };
       } else if (level.kind === "class") {
         const o = await API.call("query", { query: drillQueries.instances(level.graph, level.cls), limit_rows: INSTANCES }, ac.signal);
@@ -429,7 +433,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     if (level.kind === "schema") {
       const map = prefs.schemaView === "map" && d.map ? classMapModel(graphRow || { iri: level.graph }, d.map, d.classes, flag) : null;
       // At this level an expansion is a class with some of its instances beside it.
-      return withInstances(map?.nodes.length ? map : schemaModel(graphRow || { iri: level.graph }, d.classes, d.predicates, note), expanded);
+      return withInstances(map?.nodes.length ? map : schemaModel(graphRow || { iri: level.graph }, d.classes, d.predicates, note, d.complete), expanded);
     }
     if (level.kind === "class") {
       const rows = d.rows ? [...d.rows, ...pages.rows] : d.rows;

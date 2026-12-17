@@ -26,7 +26,12 @@ export function whereParts(level, model, view = "map") {
         parts.push({ text: `${words}${off.preds.length === 1 ? ` (${abbreviate(off.preds[0])})` : ""}`, flags: true });
       }
     } else {
-      parts.push("two lists", plural(classes, "class", "classes"), plural(count(nodes, "pred"), "predicate"));
+      const cut = (key) => nodes.find((n) => n.id === `h:${key}`)?.cut;
+      const preds = count(nodes, "pred");
+      parts.push("two lists",
+        // The list's classes are the ones in use (as rdf:type); the map also draws declared ones.
+        cut("classes") ? `the ${compactCount(classes)} biggest classes in use` : plural(classes, "class in use", "classes in use"),
+        cut("predicates") ? `the ${compactCount(preds)} biggest predicates` : plural(preds, "predicate"));
     }
     const beside = count(nodes, "iri", "blank");
     if (beside) parts.push(`${plural(beside, "instance")} beside`);

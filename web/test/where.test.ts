@@ -54,11 +54,18 @@ test('a class says how many of its instances are drawn', () => {
   assert.equal(whereLine({ kind: 'class', graph: 'urn:g', cls: 'urn:C' }, one), 'class · 1 instance');
 });
 
+test('a list cut at its top says it holds the biggest, on its hub and on the line', () => {
+  const m = schemaModel({ iri: 'urn:g' }, [['urn:A', 3], ['urn:B', 1]], [[P, 4]], '', { classes: false, predicates: true });
+  assert.equal(whereLine({ kind: 'schema', graph: 'urn:g' }, m, 'lists'), 'two lists · the 2 biggest classes in use · 1 predicate');
+  assert.equal(m.nodes.find((n: { id: string }) => n.id === 'h:classes').sub, 'the 2 biggest');
+  assert.equal(m.nodes.find((n: { id: string }) => n.id === 'h:predicates').sub, '1 predicate');
+});
+
 test('the two lists count classes and predicates, and instances drawn beside a class', () => {
   const m = schemaModel({ iri: 'urn:g' }, [['urn:A', 3], ['urn:B', 1]], [[P, 4]]);
-  assert.equal(whereLine({ kind: 'schema', graph: 'urn:g' }, m, 'lists'), 'two lists · 2 classes · 1 predicate');
+  assert.equal(whereLine({ kind: 'schema', graph: 'urn:g' }, m, 'lists'), 'two lists · 2 classes in use · 1 predicate');
   const beside = withInstances(m, new Map([['urn:A', [{ s: 'urn:x' }, { s: 'urn:y' }]]]));
-  assert.equal(whereLine({ kind: 'schema', graph: 'urn:g' }, beside, 'map'), 'two lists · 2 classes · 1 predicate · 2 instances beside', 'no class map drawn: still the lists');
+  assert.equal(whereLine({ kind: 'schema', graph: 'urn:g' }, beside, 'map'), 'two lists · 2 classes in use · 1 predicate · 2 instances beside', 'no class map drawn: still the lists');
 });
 
 test('a comparison says what differs, and says so when nothing does', () => {
