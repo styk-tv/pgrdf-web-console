@@ -91,3 +91,20 @@ test('a catalog box knows its inferred share and whether its inferences are stal
   assert.equal(y.inf, 0);
   assert.equal(y.sub, 'ingested');
 });
+
+test('semantic zoom: near, the closed namespace in the middle opens; far, the opened ones close', async () => {
+  const { zoomPick } = await import('../src/graph/model.js');
+  const nodes = [
+    { id: 'ns:urn:a:', kind: 'ns', ns: 'urn:a:', open: false },
+    { id: 'ns:urn:b:', kind: 'ns', ns: 'urn:b:', open: false },
+    { id: 'ns:urn:c:', kind: 'ns', ns: 'urn:c:', open: true },
+  ];
+  const pos = new Map([['ns:urn:a:', { x: 0, y: 0 }], ['ns:urn:b:', { x: 50, y: 0 }], ['ns:urn:c:', { x: 1, y: 0 }]]);
+  assert.deepEqual(zoomPick(nodes, pos, { x: 45, y: 0 }, 1.2), { open: 'urn:b:' });
+  // One the user closed is left closed.
+  assert.deepEqual(zoomPick(nodes, pos, { x: 45, y: 0 }, 1.2, new Set(['urn:b:'])), { open: 'urn:a:' });
+  // Too far from the middle of the view: nothing opens.
+  assert.deepEqual(zoomPick(nodes, pos, { x: 900, y: 0 }, 1.2), {});
+  assert.deepEqual(zoomPick(nodes, pos, { x: 0, y: 0 }, 0.6), {});
+  assert.deepEqual(zoomPick(nodes, pos, { x: 0, y: 0 }, 0.3), { closeAll: true });
+});

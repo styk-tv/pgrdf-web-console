@@ -3,7 +3,7 @@ import * as API from "../lib/api.js";
 import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
 import { typing } from "../shell/keys.js";
-import { catalogModel, lifecycle, localName, namespaceOf } from "./model.js";
+import { catalogModel, lifecycle, localName, namespaceOf, zoomPick } from "./model.js";
 import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQueries, nameHits, NAME_SCAN_MAX, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, splitFrontier, frontierOf, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { IMPORTS_LIMIT, importsFrom, importsQueries } from "./imports.js";
@@ -598,6 +598,24 @@ export default function GraphApp({ chrome, theme, openInText }) {
   // ─── selection ───
   // Clicking a namespace opens or closes it as well as selecting it.
   const [compareFrom, setCompareFrom] = useState(null);
+  // Semantic zoom on the catalog: a closed namespace you zoom in on opens; zooming far out
+  // closes again the ones that opened this way (never one you opened or closed yourself).
+  const [autoOpen, setAutoOpen] = useState(() => new Set());
+  const onSettle = useCallback(({ k, centre, pos }) => {
+    if (level || !prefs.zoomOpens) return;
+    const pick = zoomPick(model.nodes, pos, centre, k, closed);
+    if (pick.open) {
+      setOpened((s) => new Set(s).add(pick.open));
+      setAutoOpen((s) => new Set(s).add(pick.open));
+      note(`opened ${pick.open} as you zoomed in`);
+    } else if (pick.closeAll && autoOpen.size) {
+      const keep = selected?.startsWith("g:") ? selected.slice(2) : null;
+      const shut = [...autoOpen].filter((ns) => !(keep && keep.startsWith(ns)));
+      if (!shut.length) return;
+      setOpened((s) => { const next = new Set(s); for (const ns of shut) next.delete(ns); return next; });
+      setAutoOpen((s) => { const next = new Set(s); for (const ns of shut) next.delete(ns); return next; });
+    }
+  }, [level, prefs.zoomOpens, model, closed, autoOpen, selected, note]);
   const select = useCallback((id, mods = {}) => {
     // Two graphs on the catalog: ⇧click the second (or "compare…" then a click) shows their difference.
     const from = compareFrom || (mods.shift && selected?.startsWith("g:") ? selected.slice(2) : null);
@@ -954,6 +972,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     <div className={"kframe" + (bare ? " bare" : "") + (phone ? " phone" : "") + (phone && solo ? " solo" : "")} data-theme-name={theme}>
       <Stage model={model} place={levelKey || "catalog"} selected={selected} onSelect={(id) => { anchorRef.current = null; select(id); }} room={room} fitSignal={fitSignal} marks={marks} badges={badges} navRef={navRef}
         prefs={prefs}
+        onSettle={onSettle}
         onDouble={(id) => { const n = nodeById.get(id); if (level?.kind === "iri" && n?.role === "iri" && n.iri) void expandTerms([n.iri]); }}
         focusRoom={room && selectedNode && !bare ? (narrowRoom ? { ...room, y1: room.y1 - sheetH - 12 } : { ...room, x1: room.x1 - CARD_W - 20 }) : room}/>
       <div className="k-veil"/>

@@ -21,7 +21,7 @@ const session = () => { try { return globalThis.sessionStorage ?? null; } catch 
 
 const lerp = (a, b, t) => a + (b - a) * t;
 
-export function Stage({ model, place = "catalog", selected, onSelect, onDouble, room, focusRoom, fitSignal, onReady, marks, badges, navRef, prefs = DEFAULTS }) {
+export function Stage({ model, place = "catalog", selected, onSelect, onDouble, onSettle, room, focusRoom, fitSignal, onReady, marks, badges, navRef, prefs = DEFAULTS }) {
   const lastPlace = useRef(null);
   const svgRef = useRef(null);
   const worldRef = useRef(null);
@@ -49,6 +49,21 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
   onSelectRef.current = onSelect;
   const onDoubleRef = useRef(onDouble);
   onDoubleRef.current = onDouble;
+  // A zoom by the user's own hand (wheel or pinch), told once it has come to rest: the zoom
+  // and the world point in the middle of the free gap.
+  const onSettleRef = useRef(onSettle);
+  onSettleRef.current = onSettle;
+  const settleTimer = useRef(0);
+  const settleSoon = () => {
+    clearTimeout(settleTimer.current);
+    settleTimer.current = setTimeout(() => {
+      const v = view.current;
+      const r = focusRoomRef.current;
+      const centre = r ? { x: ((r.x0 + r.x1) / 2 - v.x) / v.k, y: ((r.y0 + r.y1) / 2 - v.y) / v.k } : { x: 0, y: 0 };
+      onSettleRef.current?.({ k: v.k, centre, pos: byId.current });
+    }, 450);
+  };
+  useEffect(() => () => clearTimeout(settleTimer.current), []);
   const pace = () => MOTION[prefsRef.current?.motion]?.pace ?? 1;
   const spacing = prefs?.spacing ?? 1;
 
@@ -365,7 +380,7 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
       e.preventDefault();
       const v = view.current;
       const it = wheelIntent(e, memo, performance.now(), prefsRef.current?.wheel);
-      if (it.kind === "zoom") Object.assign(v, zoomAbout(v, it.factor, e.clientX, e.clientY));
+      if (it.kind === "zoom") { Object.assign(v, zoomAbout(v, it.factor, e.clientX, e.clientY)); settleSoon(); }
       else { v.x += it.dx; v.y += it.dy; push(it.dx, it.dy); }
       v.user = true;
       glideId.current += 1;
@@ -423,6 +438,7 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
         Object.assign(view.current, pinchView(pinch.v0, pinch.a0, pinch.b0, a, b));
         view.current.user = true;
         apply();
+        settleSoon();
         return;
       }
       if (!drag) return;

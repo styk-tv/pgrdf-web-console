@@ -153,3 +153,24 @@ export function catalogModel(graphs, door, opened = new Set(), closed = new Set(
   sizeNodes(nodes);
   return { key: `catalog:${graphs.length}:${nodes.length}:${nodes.map((n) => n.id).join("|").length}:${drawn.size}:${rels}`, nodes, edges };
 }
+
+/**
+ * Semantic zoom on the catalog, after a zoom comes to rest: near (k ≥ 0.9) the closed
+ * namespace nearest the middle of the view opens, if it is close enough to be what you are
+ * looking at and you did not close it yourself; far (k < 0.42) the ones opened this way close.
+ */
+export function zoomPick(nodes, pos, centre, k, userClosed = new Set()) {
+  if (k >= 0.9) {
+    let best = null;
+    let bd = Infinity;
+    for (const n of nodes) {
+      if (n.kind !== "ns" || n.open || userClosed.has(n.ns)) continue;
+      const p = pos?.get(n.id);
+      if (!p) continue;
+      const d = Math.hypot(p.x - centre.x, p.y - centre.y);
+      if (d < bd) { bd = d; best = n; }
+    }
+    return best && bd * k < 160 ? { open: best.ns } : {};
+  }
+  return k < 0.42 ? { closeAll: true } : {};
+}
