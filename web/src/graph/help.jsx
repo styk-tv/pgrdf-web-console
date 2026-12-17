@@ -6,7 +6,7 @@ import React from "react";
 const KEYS = [
   ["find", [
     ["/", "filter the graphs; ↓ walks the list, ↵ selects"],
-    ["i", "go to any IRI (where it lives), or find a name in the graph in focus"],
+    ["i", "go to any IRI (held by one graph: straight there), or find a name in the graph in focus"],
     ["1 – 9", "run a quick query for the graph in focus"],
   ]],
   ["move", [
@@ -65,6 +65,7 @@ const LINES = [
   ["inst", "class map: an instance drawn beside its class (e)"],
   ["gone", "compare: only in A"],
   ["new", "compare: only in B"],
+  ["lens-path", "lens: a link its shapes constrain (the card says what they ask)"],
 ];
 
 export function Help({ onClose }) {
@@ -94,7 +95,7 @@ export function Help({ onClose }) {
             <div className="subh">lines</div>
             <dl className="kv">{LINES.map(([cls, v]) => <React.Fragment key={cls}><dt><svg width="26" height="8" aria-hidden="true"><path className={`k-edge ${cls}`} d="M1,4 H25"/></svg></dt><dd>{v}</dd></React.Fragment>)}</dl>
             <div className="subh">shacl lens badge</div>
-            <p className="dim">A class the chosen shapes target carries its constraints per layer: <b>C</b> cardinality · <b>T</b> value type · <b>R</b> range &amp; string · <b>L</b> enumerations &amp; logic · <b>P</b> property pairs &amp; SPARQL.</p>
+            <p className="dim">A class the chosen shapes target carries its constraints per layer: <b>C</b> cardinality · <b>T</b> value type · <b>R</b> range &amp; string · <b>L</b> enumerations &amp; logic · <b>P</b> property pairs &amp; SPARQL. The pill's “N on the stage” walks what it marks.</p>
           </section>
         </div>
       </div>
