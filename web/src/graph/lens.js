@@ -130,3 +130,14 @@ export function writeLens(lens, store = globalThis.sessionStorage) {
     else store?.removeItem(LENS_KEY);
   } catch { /* not kept: the lens still works on this page */ }
 }
+
+/** At a class or term level: whether the lens's shapes judge what the level is about (its focus nodes). */
+export function lensJudges(level, model, targets) {
+  if (!targets?.size || !level) return null;
+  if (level.kind === "class") return targets.has(level.cls) ? "the lens's shapes judge each" : null;
+  if (level.kind === "iri") {
+    const keys = termTypes(model);
+    return keys && [...keys].some((t) => targets.has(t)) ? "the lens's shapes judge it" : null;
+  }
+  return null;
+}

@@ -9,7 +9,7 @@ import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQu
 import { Stage } from "./stage.jsx";
 import { SECTION_HOPS, isolate, widen } from "./section.js";
 import { whereParts } from "./where.js";
-import { lensEdges, lensHubs, lensRules, nextMark, readLens, writeLens } from "./lens.js";
+import { lensEdges, lensHubs, lensJudges, lensRules, nextMark, readLens, writeLens } from "./lens.js";
 import { cardBelow, sheetHeight } from "./room.js";
 import { describe, isAt, readVisited, remember, writeVisited } from "./visited.js";
 import { IMPORTS_LIMIT, importsFrom, importsQueries } from "./imports.js";
@@ -440,6 +440,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const levelFailed = !!level && drill.for === levelKey && !!drill.error;
   const where = useMemo(() => (levelFailed ? [] : whereParts(level, fullModel, prefs.schemaView)), [level, fullModel, prefs.schemaView, levelFailed]);
   const whereText = where.map((p) => (typeof p === "string" ? p : p.text)).join(" · ");
+  // With a lens on, the line also says when its shapes judge what this level is about (not kept with places).
+  const judged = where.length && lens ? lensJudges(level, fullModel, lens.targets) : null;
   // For screen readers: arriving at a level, its line is said once (not on every update).
   const [arrived, setArrived] = useState({ key: "", text: "" });
   useEffect(() => {
@@ -1330,6 +1332,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
               {typeof p === "string" ? p : <button onClick={() => toggle("preds", true)} title="the predicates panel: which links are drawn, folded or hidden">{p.text}</button>}
             </React.Fragment>
           ))}
+          {judged && <> · <span className="judged" title={`the shapes of ${lens.shapes} target this: validating with them would judge it`}>{judged}</span></>}
         </div>
       )}
 

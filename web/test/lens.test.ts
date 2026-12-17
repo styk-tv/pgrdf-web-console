@@ -125,3 +125,15 @@ test('the lens is kept for the tab and comes back the same', async () => {
   store.setItem('pgrdf.lens', '{not json');
   assert.equal(readLens(store), null);
 });
+
+test('the line says when the lens judges the level', async () => {
+  const { lensJudges } = await import('../src/graph/lens.js');
+  const targets = new Set([`${FOAF}Person`]);
+  assert.equal(lensJudges({ kind: 'class', cls: `${FOAF}Person` }, { nodes: [], edges: [] }, targets), "the lens's shapes judge each");
+  assert.equal(lensJudges({ kind: 'class', cls: `${FOAF}Agent` }, { nodes: [], edges: [] }, targets), null);
+  const m = iriModel('urn:g', 'urn:ada', [{ p: T, o: `${FOAF}Person` }], [], '');
+  assert.equal(lensJudges({ kind: 'iri', iri: 'urn:ada' }, m, targets), "the lens's shapes judge it");
+  assert.equal(lensJudges({ kind: 'iri', iri: 'urn:ada' }, m, new Set(['urn:ada'])), "the lens's shapes judge it", 'a node target by name');
+  assert.equal(lensJudges({ kind: 'schema' }, m, targets), null);
+  assert.equal(lensJudges({ kind: 'class', cls: `${FOAF}Person` }, m, new Set()), null);
+});

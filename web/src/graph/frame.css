@@ -296,6 +296,7 @@
 .k-card .words p.label { color: var(--fg); font-weight: 500; -webkit-line-clamp: 1; }
 .kframe .k-rows-rules { margin: 0 0 5px; padding: 2px 0 2px 7px; border-left: 2px dashed var(--ask); color: var(--label); font-size: 10px; line-height: 1.45; overflow-wrap: anywhere; }
 .kframe .k-rows-rules .led { top: 0; margin-right: 5px; }
+.k-where .judged { color: var(--ask); pointer-events: auto; }
 .k-card .rules { margin: 2px 0 6px; padding: 3px 0 2px 7px; border-left: 2px dashed var(--ask); }
 .k-card .rules p { margin: 0 0 2px; color: var(--label); line-height: 1.4; overflow-wrap: anywhere; }
 .k-card .acts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
