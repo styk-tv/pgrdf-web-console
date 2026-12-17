@@ -53,6 +53,11 @@ export function Help({ onClose }) {
             <dl className="kv">{KEYS.map(([k, v]) => <React.Fragment key={k}><dt><kbd>{k}</kbd></dt><dd>{v}</dd></React.Fragment>)}</dl>
             <div className="subh">lights</div>
             <dl className="kv">{LIGHTS.map(([k, v]) => <React.Fragment key={k}><dt><span className={`led ${k}`}/></dt><dd>{v}</dd></React.Fragment>)}</dl>
+            <div className="subh">lines</div>
+            <dl className="kv">
+              <dt><svg width="26" height="8" aria-hidden="true"><path className="k-edge" d="M1,4 H25"/></svg></dt><dd>holds: a namespace and what is in it</dd>
+              <dt><svg width="26" height="8" aria-hidden="true"><path className="k-edge imports" d="M1,4 H25"/></svg></dt><dd>owl:imports between graphs (dashed)</dd>
+            </dl>
           </section>
         </div>
       </div>

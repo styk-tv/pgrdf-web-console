@@ -54,7 +54,7 @@ export function sizeNodes(nodes) {
   return nodes;
 }
 
-export function catalogModel(graphs, door, opened = new Set(), closed = new Set(), keepOpen = null) {
+export function catalogModel(graphs, door, opened = new Set(), closed = new Set(), keepOpen = null, imports = []) {
   const nodes = [];
   const edges = [];
   const doorId = "door";
@@ -105,11 +105,27 @@ export function catalogModel(graphs, door, opened = new Set(), closed = new Set(
     });
     edges.push({ id: `${parent ? `ns:${parent}` : doorId}>${id}`, from: parent ? `ns:${parent}` : doorId, to: id });
   }
+  // owl:imports between graphs, dashed, drawn but not pulling on the layout. A graph hidden in
+  // a closed namespace is stood in for by the outermost closed namespace that holds it.
+  const boxOf = (iri) => {
+    if (shown(iri)) return `g:${iri}`;
+    let outer = null;
+    for (const h of hubs) if (h !== iri && iri.startsWith(h) && !isOpen(h) && (!outer || h.length < outer.length)) outer = h;
+    return outer ? `ns:${outer}` : null;
+  };
+  const drawn = new Set();
+  for (const { from, to } of imports) {
+    const a = boxOf(from);
+    const b = boxOf(to);
+    if (!a || !b || a === b || drawn.has(`${a}>${b}`)) continue;
+    drawn.add(`${a}>${b}`);
+    edges.push({ id: `imp:${a}>${b}`, from: a, to: b, kind: "imports", soft: true });
+  }
   // A graph's bar: its size against the largest graph, on a log scale.
   const most = Math.log10(Math.max(10, ...graphs.map((g) => g.asserted || 0)));
   for (const n of nodes) {
     if (n.kind === "graph") n.size = Math.log10(Math.max(1, n.graph.asserted || 0)) / most;
   }
   sizeNodes(nodes);
-  return { key: `catalog:${graphs.length}:${nodes.length}:${nodes.map((n) => n.id).join("|").length}`, nodes, edges };
+  return { key: `catalog:${graphs.length}:${nodes.length}:${nodes.map((n) => n.id).join("|").length}:${drawn.size}`, nodes, edges };
 }

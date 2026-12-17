@@ -133,7 +133,8 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
     const old = byId.current;
     const saved = readPlace(session(), here);
     const next = new Map();
-    const parent = new Map(model.edges.map((e) => [e.to, e.from]));
+    // Soft edges (imports) are drawn but neither place a new box nor pull on the layout.
+    const parent = new Map(model.edges.filter((e) => !e.soft).map((e) => [e.to, e.from]));
     let restored = 0;
     let known = 0;
     const unpack = (k) => k && { x: k.x, y: k.y, fx: k.pinned ? k.x : undefined, fy: k.pinned ? k.y : undefined };
@@ -158,7 +159,7 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
     byId.current = next;
     const nodes = [...next.values()];
     for (const n of nodes) els.current.nodes.get(n.id)?.classList.toggle("pinned", pinnedBox(n));
-    const links = model.edges.map((e) => ({ source: e.from, target: e.to, id: e.id }));
+    const links = model.edges.filter((e) => !e.soft).map((e) => ({ source: e.from, target: e.to, id: e.id }));
     sim.current?.stop();
     // Graphs keep close to their namespace and only nudge their neighbours; namespaces push
     // each other far apart, so every namespace reads as its own cluster.
@@ -305,9 +306,11 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
             <path
               key={e.id}
               ref={(el) => (el ? els.current.edges.set(e.id, el) : els.current.edges.delete(e.id))}
-              className={"k-edge" + (lit.has(e.id) ? " hl" : "")}
+              className={"k-edge" + (e.kind ? ` ${e.kind}` : "") + (lit.has(e.id) ? " hl" : "")}
               markerEnd="url(#k-arr)"
-            />
+            >
+              {e.kind === "imports" && <title>owl:imports</title>}
+            </path>
           ))}
         </g>
         <g className="k-nodes">

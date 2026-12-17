@@ -3,9 +3,10 @@ import * as API from "../lib/api.js";
 import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
 import { typing } from "../shell/keys.js";
-import { catalogModel, lifecycle } from "./model.js";
+import { catalogModel, lifecycle, localName, namespaceOf } from "./model.js";
 import { schemaModel, classModel, iriModel, rowsModel, drillQueries, drillable, crumb, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
 import { Stage } from "./stage.jsx";
+import { IMPORTS_LIMIT, importsFrom, importsQueries } from "./imports.js";
 import { cycle, isArrow, nearest, neighbours } from "./nav.js";
 import { Help } from "./help.jsx";
 import { save, stageSvg } from "./export.js";
@@ -109,6 +110,27 @@ export default function GraphApp({ chrome, theme, openInText }) {
     setToast({ text, kind });
     toastTimer.current = setTimeout(() => setToast(null), kind === "bad" ? 6000 : 2600);
   }, []);
+
+  // owl:imports between graphs: two small reads over every graph once the catalogue is known
+  // (again only when the number of graphs changes); the catalog draws them dashed.
+  const [imports, setImports] = useState([]);
+  useEffect(() => {
+    if (!graphs.length) return undefined;
+    const ac = new AbortController();
+    const ask = (query) => API.call("query", { query, limit_rows: IMPORTS_LIMIT, timeout_s: 20 }, ac.signal);
+    Promise.all([ask(importsQueries.imports), ask(importsQueries.ontologies)]).then(([i, o]) => {
+      if (ac.signal.aborted) return;
+      if (i?.outcome !== "result" || o?.outcome !== "result") {
+        note(`owl:imports could not be read: ${LIB.outcomeLine(i?.outcome !== "result" ? i : o)}`, "warn");
+        return;
+      }
+      const { pairs, outside } = importsFrom(i.data.rows, o.data.rows, graphs.map((g) => g.iri));
+      setImports(pairs);
+      note(`owl:imports: ${pairs.length} between graphs held here, ${outside} to ontologies not loaded`);
+    }, () => {});
+    return () => ac.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [graphs.length]);
 
   // ─── what the server knows ───
   // Losing the server or the database raises a banner that retries with backoff; the stage
@@ -227,7 +249,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const keepOpen = selected?.startsWith("g:") ? selected.slice(2) : null;
   const graphRow = level ? graphs.find((g) => g.iri === level.graph) : null;
   const model = useMemo(() => {
-    if (!level) return catalogModel(graphs, door && !door.error ? door : null, opened, closed, keepOpen);
+    if (!level) return catalogModel(graphs, door && !door.error ? door : null, opened, closed, keepOpen, imports);
     const d = drill.for === levelKey ? drill : { loading: true };
     const note = d.loading ? "reading…" : d.error ? "could not be read" : "";
     if (level.kind === "schema") return schemaModel(graphRow || { iri: level.graph }, d.classes, d.predicates, note);
@@ -235,7 +257,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     if (level.kind === "rows") return pinned ? rowsModel(pinned.cols, pinned.rows, level.label) : { key: "rows:none", nodes: [], edges: [] };
     return iriModel(level.graph, level.iri, d.out, d.in, note);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [graphs, door, opened, closed, keepOpen, levelKey, drill, graphRow, pinned]);
+  }, [graphs, door, opened, closed, keepOpen, levelKey, drill, graphRow, pinned, imports]);
   const nodeById = useMemo(() => new Map(model.nodes.map((n) => [n.id, n])), [model]);
   const marks = useMemo(() => {
     if (!lens) return null;
@@ -537,6 +559,10 @@ export default function GraphApp({ chrome, theme, openInText }) {
       onRun={runQuick} openInText={openInText} toast={say}/>;
     if (n.kind === "graph") {
       const g = n.graph;
+      // owl:imports either way, from every pair read (not only the ones drawn).
+      const outs = imports.filter((p) => p.from === g.iri).map((p) => p.to);
+      const ins = imports.filter((p) => p.to === g.iri).map((p) => p.from);
+      const names = (l) => `${l.length} · ${l.slice(0, 3).map((i) => localName(i, namespaceOf(i))).join(", ")}${l.length > 3 ? " …" : ""}`;
       return (
         <>
           <h4><span>graph</span><span className="num">{lifecycle(g)}</span></h4>
@@ -547,6 +573,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
             <dt>materialized</dt><dd>{g.materialization}</dd>
             <dt>locked</dt><dd>{g.locked ? "yes" : "no"}</dd>
             <dt>counts</dt><dd>{g.verified ? "verified" : <span className="warnc">unverified</span>}</dd>
+            {outs.length > 0 && <><dt>imports</dt><dd title={outs.join("\n")}>{names(outs)}</dd></>}
+            {ins.length > 0 && <><dt>imported by</dt><dd title={ins.join("\n")}>{names(ins)}</dd></>}
           </dl>
           <div className="acts">
             {quick.slice(0, 4).map((q, i) => (
