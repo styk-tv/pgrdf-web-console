@@ -1246,21 +1246,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
           {chrome}
         </span>
       </header>
-
-      <nav className="k-rail left">
-        {PANELS.filter((p) => p.edge === "left").map(railButton)}
-        <div className="gap"/>
-        {PANELS.filter((p) => p.edge === "deck").map(railButton)}
-      </nav>
-      <nav className="k-rail right">{PANELS.filter((p) => p.edge === "right").map(railButton)}</nav>
-
-      <div className="k-dock left">{PANELS.filter((p) => p.edge === "left").map(panel)}</div>
-      <div className="k-dock right">
-        {card && dockCard && <div className="k-card docked">{card}</div>}
-        {PANELS.filter((p) => p.edge === "right").map(panel)}
-      </div>
-      <div className="k-deck" ref={deckRef}>{PANELS.filter((p) => p.edge === "deck").map(panel)}</div>
-
+      {/* Where you are comes right after the top bar, for the keyboard too (Tab order follows this). */}
       {(trail.length > 0 || model.section) && (
         <nav className="k-trail" aria-label="where you are" ref={trailRef}>
           <button onClick={() => goTo(0)} title="back to every graph">catalog</button>
@@ -1301,6 +1287,21 @@ export default function GraphApp({ chrome, theme, openInText }) {
           ))}
         </div>
       )}
+
+      <nav className="k-rail left">
+        {PANELS.filter((p) => p.edge === "left").map(railButton)}
+        <div className="gap"/>
+        {PANELS.filter((p) => p.edge === "deck").map(railButton)}
+      </nav>
+      <nav className="k-rail right">{PANELS.filter((p) => p.edge === "right").map(railButton)}</nav>
+
+      <div className="k-dock left">{PANELS.filter((p) => p.edge === "left").map(panel)}</div>
+      <div className="k-dock right">
+        {card && dockCard && <div className="k-card docked">{card}</div>}
+        {PANELS.filter((p) => p.edge === "right").map(panel)}
+      </div>
+      <div className="k-deck" ref={deckRef}>{PANELS.filter((p) => p.edge === "deck").map(panel)}</div>
+
       {goto && (
         <div className="k-goto" role="dialog" aria-label="go to an IRI">
           <input className="field" autoFocus placeholder={focusGraph ? `paste an IRI, or type a name to find in ${crumb({ kind: "schema", graph: focusGraph })} · ↵   (Esc closes)` : "paste an IRI, then ↵   (Esc closes)"} value={goto.text}
