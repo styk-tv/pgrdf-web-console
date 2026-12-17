@@ -4,6 +4,7 @@ import { Icon } from "../shell/icons.jsx";
 import { lifecycle, localName, namespaceOf } from "./model.js";
 import { save, toCsv } from "./export.js";
 import { EXPAND_PER_PRED } from "./drill.js";
+import { viewRows } from "./rows.js";
 
 // The panels of graph mode. Each is a body only; the frame gives it a header and a fold.
 
@@ -220,25 +221,42 @@ export function QueryPanel({ tab, setTab, sparql, setSparql, onRun, running, sql
 }
 
 export function ResultsPanel({ result, onPickIri, onDraw }) {
+  // Sorting and narrowing look again at the rows held; a new answer starts in its own order.
+  const [order, setOrder] = useState({ for: null, col: -1, dir: 1, text: "" });
+  const o = order.for === result ? order : { for: result, col: -1, dir: 1, text: "" };
+  const set = (patch) => setOrder({ ...o, ...patch });
+  const rows = result?.rows;
+  const shown = useMemo(() => (rows ? viewRows(rows, o) : []), [rows, o.col, o.dir, o.text]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!result) return <div className="dim">Run a query: its rows land here. Click an IRI to look it up on the stage.</div>;
   if (result.error) return <div className="badc">{result.error}</div>;
   if (!result.rows.length) return <div className="dim">No rows. Empty is an answer.</div>;
   const drawable = result.rows.some((r) => r.some((v) => /^[a-z][a-z0-9+.-]*:\S+$/i.test(v)));
+  const narrowed = shown.length !== result.rows.length;
+  const sortBy = (j) => set(o.col !== j ? { col: j, dir: 1 } : o.dir === 1 ? { dir: -1 } : { col: -1, dir: 1 });
   return (
     <>
-    <div className="acts" style={{ marginBottom: 4 }}>
+    <div className="acts k-rows-acts">
+      <input className="field k-rows-find" type="search" value={o.text} placeholder="narrow the rows" aria-label="show only the rows that mention this text"
+        title="show only the rows that mention this text (an IRI also matches by its short name)" onChange={(e) => set({ text: e.target.value })}/>
+      {narrowed && <span className="dim">{shown.length} of {result.rows.length}</span>}
       {drawable && <button className="btn" onClick={onDraw} title="draw these rows on the stage: subject → object, one box per term (up to 150)"><Icon name="graph" size={9}/>draw on the stage</button>}
-      <button className="btn" title={`save these ${result.rows.length} rows as a CSV file${result.capped ? " (capped: only the rows shown)" : ""}`}
-        onClick={() => save(toCsv(result.cols, result.rows), `pgrdf-${(result.label || "rows").replace(/[^\w.-]+/g, "-").replace(/^-|-$/g, "") || "rows"}-${new Date().toISOString().slice(0, 10)}.csv`, "text/csv")}>
+      <button className="btn" title={`save the ${shown.length} rows shown, in this order, as a CSV file${result.capped ? " (the answer was capped)" : ""}`}
+        onClick={() => save(toCsv(result.cols, shown.map((x) => x.r)), `pgrdf-${(result.label || "rows").replace(/[^\w.-]+/g, "-").replace(/^-|-$/g, "") || "rows"}-${new Date().toISOString().slice(0, 10)}.csv`, "text/csv")}>
         <Icon name="save" size={9}/>csv
       </button>
     </div>
     <table className="t">
-      <thead><tr><th className="n">#</th>{result.cols.map((c) => <th key={c.v}>?{c.label}</th>)}</tr></thead>
+      <thead><tr><th className="n">#</th>{result.cols.map((c, j) => (
+        <th key={c.v} aria-sort={o.col === j ? (o.dir === 1 ? "ascending" : "descending") : "none"}>
+          <button className="k-sort" onClick={() => sortBy(j)} title={o.col !== j ? `sort by ?${c.label}` : o.dir === 1 ? "sort the other way" : "back to the answer's own order"}>
+            ?{c.label}<span className="arrow">{o.col === j ? (o.dir === 1 ? " ▲" : " ▼") : ""}</span>
+          </button>
+        </th>
+      ))}</tr></thead>
       <tbody>
-        {result.rows.map((r, i) => (
-          <tr key={i}>
-            <td className="n">{i + 1}</td>
+        {shown.map(({ r, at }) => (
+          <tr key={at}>
+            <td className="n">{at + 1}</td>
             {r.map((v, j) => (
               result.cols[j].type === "iri"
                 ? <td key={j} className="iri" title={v} onClick={() => onPickIri(v)}>{LIB.abbreviate(v)}</td>
@@ -248,6 +266,7 @@ export function ResultsPanel({ result, onPickIri, onDraw }) {
         ))}
       </tbody>
     </table>
+    {narrowed && !shown.length && <div className="dim">No row mentions “{o.text.trim()}”.</div>}
     </>
   );
 }

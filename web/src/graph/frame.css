@@ -268,6 +268,11 @@
 .kframe table.t td.iri:hover { text-decoration: underline; }
 .kframe table.t td.lit { color: var(--fg); }
 .kframe table.t td.n { color: var(--dim); text-align: right; width: 1%; }
+.kframe table.t th button.k-sort { background: none; border: 0; padding: 0; font: inherit; color: inherit; letter-spacing: inherit; cursor: pointer; }
+.kframe table.t th button.k-sort:hover, .kframe table.t th[aria-sort="ascending"] button.k-sort, .kframe table.t th[aria-sort="descending"] button.k-sort { color: var(--fg); }
+.kframe table.t th .arrow { color: var(--accent); }
+.kframe .k-rows-acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 4px; }
+.kframe input.field.k-rows-find { width: 180px; flex: 0 1 180px; }
 
 /* ─── the card beside a selection ─── */
 .k-card { position: absolute; z-index: 14; width: 310px; background: var(--panel); border: 1px solid var(--border-bright); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
