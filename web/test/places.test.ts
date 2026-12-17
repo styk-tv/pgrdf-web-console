@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 // @ts-expect-error — the UI is plain JavaScript with no type declarations
-import { MAX_BOXES, MAX_PLACES, readPlace, writePlace } from '../src/graph/places.js';
+import { MAX_BOXES, MAX_PLACES, forgetPlace, readPlace, writePlace } from '../src/graph/places.js';
 
 const memory = () => {
   const m = new Map<string, string>();
@@ -64,4 +64,15 @@ test('a broken, full or missing store is not an error', () => {
   assert.doesNotThrow(() => writePlace(broken, 'p', [{ id: 'a', x: 1, y: 1 }]));
   assert.equal(readPlace(null, 'p').size, 0);
   assert.doesNotThrow(() => writePlace(null, 'p', []));
+});
+
+test('forgetting a place drops only that place, and forgetting it twice is harmless', () => {
+  const s = memory();
+  writePlace(s, 'g:a', [{ id: 'x', x: 1, y: 1, fx: 1 }]);
+  writePlace(s, 'g:b', [{ id: 'y', x: 2, y: 2 }]);
+  assert.equal(forgetPlace(s, 'g:a'), true);
+  assert.equal(readPlace(s, 'g:a').size, 0);
+  assert.equal(readPlace(s, 'g:b').size, 1, 'the other place stays');
+  assert.equal(forgetPlace(s, 'g:a'), false);
+  assert.equal(forgetPlace(null, 'g:b'), false);
 });

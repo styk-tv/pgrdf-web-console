@@ -23,7 +23,7 @@ function Check({ on, onFlip, children, title }) {
   );
 }
 
-export function ViewPanel({ prefs, setPrefs, tones, tone, onTone }) {
+export function ViewPanel({ prefs, setPrefs, tones, tone, onTone, onUnpin, onRelayout }) {
   const set = (k, v) => setPrefs({ ...prefs, [k]: v });
   return (
     <div className="k-view">
@@ -48,6 +48,13 @@ export function ViewPanel({ prefs, setPrefs, tones, tone, onTone }) {
         <Check on={prefs.verdicts} onFlip={(v) => set("verdicts", v)} title="the engine's record on the catalog: which shapes judged each graph (green conforms, red fails), and what a graph was carved, copied or moved from">verdict lines</Check>
         <Check on={prefs.grid} onFlip={(v) => set("grid", v)} title="a quiet dotted ground that travels with the world">dotted ground</Check>
       </div>
+      {(onUnpin || onRelayout) && (
+        <div className="k-knob">
+          <span className="lab">boxes</span>
+          {onUnpin && <button className="btn" onClick={onUnpin} title="let every pinned box go (a double-click unpins one)">unpin all</button>}
+          {onRelayout && <button className="btn" onClick={onRelayout} title="forget where this level's boxes were left and lay it out again">lay out afresh</button>}
+        </div>
+      )}
       <small className="dim">Trackpad: two fingers pan, pinch zooms. Mouse: the wheel zooms, drag pans; a quick drag coasts. Touch: one finger pans, two pinch.</small>
     </div>
   );

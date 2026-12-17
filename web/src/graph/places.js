@@ -24,6 +24,16 @@ export function readPlace(store, place) {
   return out;
 }
 
+/** Forgets where the boxes of `place` were left: the level is laid out afresh next time. */
+export function forgetPlace(store, place) {
+  if (!store || !place) return false;
+  const all = readAll(store);
+  const rest = all.filter((p) => p?.place !== place);
+  if (rest.length === all.length) return false;
+  try { store.setItem(KEY, JSON.stringify(rest)); } catch { /* nothing to do */ }
+  return true;
+}
+
 /**
  * Saves the boxes (`{id, x, y}`) of `place` as the newest one. Boxes saved before and not in
  * `boxes` stay (a level drawn while still loading shows only some of its boxes), after the

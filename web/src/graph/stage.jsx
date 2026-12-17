@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef } from "react";
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from "d3-force";
 import { declutter, farLabels, labelAt, labelBox, rounded, routeAll } from "./route.js";
 import { forceBoxes, overlaps } from "./forces.js";
-import { readPlace, writePlace } from "./places.js";
+import { forgetPlace, readPlace, writePlace } from "./places.js";
 import { coastStep, flight, frameFocus, nearestNeighbours, pinchView, releaseVelocity, wheelIntent, zoomAbout } from "./camera.js";
 import { DEFAULTS, MOTION } from "./prefs.js";
 import { MINI, allSeen, boundsOf, boxesPath, centreOn, fromMini, miniFrame, seenRect } from "./minimap.js";
@@ -285,6 +285,39 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
       return r ? { x: ((r.x0 + r.x1) / 2 - v.x) / v.k, y: ((r.y0 + r.y1) / 2 - v.y) / v.k } : { x: 0, y: 0 };
     },
     reveal: (id) => { els.current.nodes.get(id)?.focus({ preventScroll: true }); },
+    // Lets every pinned box go; the layout eases round them. Says how many were pinned.
+    unpin: () => {
+      let n = 0;
+      for (const b of byId.current.values()) {
+        if (!pinnedBox(b)) continue;
+        b.fx = undefined;
+        b.fy = undefined;
+        els.current.nodes.get(b.id)?.classList.remove("pinned");
+        n += 1;
+      }
+      if (n) sim.current?.alpha(0.3).restart();
+      return n;
+    },
+    // Forgets where this level's boxes were left and lays it out again from the start, the
+    // camera following it.
+    relayout: () => {
+      forgetPlace(session(), lastPlace.current);
+      const sp = spacing;
+      [...byId.current.values()].forEach((b, i) => {
+        els.current.nodes.get(b.id)?.classList.remove("pinned");
+        if (b.kind === "door") { b.x = 0; b.y = 0; b.fx = 0; b.fy = 0; return; }
+        const a = (i * 2.399963) % (Math.PI * 2);
+        const r = (40 + KINDS[b.kind] * 120 + (i % 7) * 6) * sp;
+        b.x = Math.cos(a) * r;
+        b.y = Math.sin(a) * r;
+        b.vx = 0;
+        b.vy = 0;
+        b.fx = undefined;
+        b.fy = undefined;
+      });
+      view.current.user = false;
+      sim.current?.alpha(1).restart();
+    },
   };
 
   // Edges go around the boxes in their way. While the boxes move, every tick gets the small

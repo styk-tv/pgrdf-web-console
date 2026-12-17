@@ -899,7 +899,9 @@ export default function GraphApp({ chrome, theme, openInText }) {
           say(`${r.added} new place${r.added === 1 ? "" : "s"}${r.updated ? ` · ${r.updated} already here, updated` : ""}`, "ok");
         }}/>,
     },
-    view: { num: `${prefs.spacing.toFixed(1)}× · ${tone}`, body: <ViewPanel prefs={prefs} setPrefs={setPrefs} tones={TONES[theme]} tone={tone} onTone={(t) => { writeTone(theme, t); setToneTick((n) => n + 1); }}/> },
+    view: { num: `${prefs.spacing.toFixed(1)}× · ${tone}`, body: <ViewPanel prefs={prefs} setPrefs={setPrefs} tones={TONES[theme]} tone={tone} onTone={(t) => { writeTone(theme, t); setToneTick((n) => n + 1); }}
+      onUnpin={() => { const n = navRef.current?.unpin?.() ?? 0; say(n ? `${n} box${n === 1 ? "" : "es"} let go` : "no box is pinned here"); }}
+      onRelayout={() => { navRef.current?.relayout?.(); say("laid out afresh: where this level's boxes were left is forgotten"); }}/> },
     log: { num: log.length ? (log.some((x) => x.kind === "bad") ? `${log.filter((x) => x.kind === "bad").length} bad` : log.length) : null, bad: log.some((x) => x.kind === "bad"),
       body: <LogPanel log={log} onClear={() => setLog([])}/> },
     calls: { num: calls.filter((c) => c.state === "running").length ? `${calls.filter((c) => c.state === "running").length} running` : calls.length || null, body: <CallsPanel calls={calls}/> },
