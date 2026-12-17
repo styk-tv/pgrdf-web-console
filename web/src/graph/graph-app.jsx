@@ -695,6 +695,9 @@ export default function GraphApp({ chrome, theme, openInText }) {
   // The card docks in a corner of the free gap (top right; on a narrow window, along the
   // bottom) and the camera frames the selection in what is left: it never covers the focus.
   const narrowRoom = !!room && room.x1 - room.x0 < 700;
+  // On a very wide screen with the right dock open, the card is the dock's first panel: the
+  // stage keeps all of its room.
+  const dockCard = !!room && !narrowRoom && !phone && !middling && rightOpen && !bare && innerWidth >= 1800;
   const sheetH = room ? Math.round(Math.min(300, (room.y1 - room.y0) * 0.42)) : 0;
   const cardStyle = !room ? null : narrowRoom
     ? { left: room.x0 + 6, width: room.x1 - room.x0 - 12, bottom: innerHeight - room.y1 + 6, maxHeight: sheetH }
@@ -1028,7 +1031,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
         prefs={prefs}
         onSettle={onSettle}
         onDouble={(id) => { const n = nodeById.get(id); if (level?.kind === "iri" && n?.role === "iri" && n.iri) void expandTerms([n.iri]); }}
-        focusRoom={room && selectedNode && !bare ? (narrowRoom ? { ...room, y1: room.y1 - sheetH - 12 } : { ...room, x1: room.x1 - CARD_W - 20 }) : room}/>
+        focusRoom={room && selectedNode && !bare && !dockCard ? (narrowRoom ? { ...room, y1: room.y1 - sheetH - 12 } : { ...room, x1: room.x1 - CARD_W - 20 }) : room}/>
       <div className="k-veil"/>
       {lost && (
         <div className="k-banner" role="alert">
@@ -1085,7 +1088,10 @@ export default function GraphApp({ chrome, theme, openInText }) {
       <nav className="k-rail right">{PANELS.filter((p) => p.edge === "right").map(railButton)}</nav>
 
       <div className="k-dock left">{PANELS.filter((p) => p.edge === "left").map(panel)}</div>
-      <div className="k-dock right">{PANELS.filter((p) => p.edge === "right").map(panel)}</div>
+      <div className="k-dock right">
+        {card && dockCard && <div className="k-card docked">{card}</div>}
+        {PANELS.filter((p) => p.edge === "right").map(panel)}
+      </div>
       <div className="k-deck" ref={deckRef}>{PANELS.filter((p) => p.edge === "deck").map(panel)}</div>
 
       {(trail.length > 0 || model.section) && (
@@ -1164,7 +1170,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
           <button className="ico" title="take the lens off" onClick={() => setLens(null)}>×</button>
         </div>
       )}
-      {card && <div className={"k-card" + (narrowRoom ? " sheet" : "")} style={cardStyle}>{card}</div>}
+      {card && !dockCard && <div className={"k-card" + (narrowRoom ? " sheet" : "")} style={cardStyle}>{card}</div>}
       {toast && <div className={"k-toast " + toast.kind}>{toast.text}</div>}
       {help && <Help onClose={closeHelp}/>}
     </div>

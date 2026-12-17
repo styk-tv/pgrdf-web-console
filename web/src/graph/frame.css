@@ -263,6 +263,7 @@
 .k-card { position: absolute; z-index: 14; width: 310px; background: var(--panel); border: 1px solid var(--border-bright); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
           padding: 7px 9px 8px; font-size: 10.5px; line-height: 1.45; overflow: auto; --from-x: 14px; animation: k-in 0.32s ease-out; }
 .k-card.sheet { --from-x: 0; --from-y: 14px; }
+.k-dock .k-card.docked { position: relative; z-index: auto; width: var(--panel-w); flex: 0 0 auto; min-height: 120px; max-height: 58%; pointer-events: auto; border-color: rgba(var(--accent-rgb), 0.45); }
 .k-card h4 { font-size: 9px; font-weight: 500; letter-spacing: 0.2em; text-transform: uppercase; color: var(--label); border-bottom: 1px solid var(--border); padding-bottom: 4px; margin: 0 0 5px; display: flex; gap: 8px; align-items: center; }
 .k-card h4 .num { margin-left: auto; color: var(--accent); letter-spacing: 0.04em; text-transform: none; }
 .k-card .iri { font-size: 10px; color: var(--cool); overflow-wrap: anywhere; margin-bottom: 4px; user-select: all; }
