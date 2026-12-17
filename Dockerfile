@@ -24,6 +24,11 @@
 #     -e CONSOLE_PUBLIC_URL=http://localhost:3303 \
 #     pgrdf-console
 #
+# Switching /mcp off and on from the page: with logins off only a caller on loopback may, and
+# through the port mapping the console sees the bridge's gateway (e.g. 172.17.0.1) instead.
+# Add -e CONSOLE_MCP_SWITCH_FROM=172.17.0.0/16 (the bridge's subnet, from `docker network
+# inspect bridge`) to allow it; every container on that network may then switch it too.
+#
 # The root filesystem can be read-only (--read-only). Backups are written under $HOME/.cache:
 # mount a volume there to keep them (-v pgrdf-console-cache:/home/nonroot/.cache).
 

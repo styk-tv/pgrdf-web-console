@@ -22,7 +22,7 @@ use tokio::sync::broadcast;
 
 use crate::core::outcome::Outcome;
 use crate::server::auth::Who;
-use crate::server::settings::is_loopback;
+use crate::server::settings::{Cidr, is_loopback, ranges};
 
 /// The most agents kept; the least recently seen go first.
 pub const KEPT_AGENTS: usize = 256;
@@ -506,8 +506,9 @@ pub struct McpOptions {
 /// Who may switch `/mcp` off and on.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SwitchRule {
-    /// Logins off: a caller on this machine that reaches the server directly.
-    Loopback,
+    /// Logins off: a caller that reaches the server directly, by a loopback host name, from
+    /// this machine or from one of these address ranges (`CONSOLE_MCP_SWITCH_FROM`).
+    Loopback(Vec<Cidr>),
     /// Logins on: a token that carries this scope. None: nobody.
     Scope(Option<String>),
 }
@@ -515,9 +516,24 @@ pub enum SwitchRule {
 const RELAY_HEADERS: [&str; 3] = ["forwarded", "x-forwarded-for", "x-real-ip"];
 
 impl SwitchRule {
+    /// The rule for these settings. With logins on, the address ranges play no part.
+    pub fn new(logins: bool, admin_scope: Option<String>, switch_from: Vec<Cidr>) -> SwitchRule {
+        if logins {
+            SwitchRule::Scope(admin_scope)
+        } else {
+            SwitchRule::Loopback(switch_from)
+        }
+    }
+
     pub fn describe(&self) -> String {
         match self {
-            SwitchRule::Loopback => "a caller on this machine (loopback)".into(),
+            SwitchRule::Loopback(from) if from.is_empty() => {
+                "a caller on this machine (loopback)".into()
+            }
+            SwitchRule::Loopback(from) => format!(
+                "a caller on this machine (loopback) or from {} (CONSOLE_MCP_SWITCH_FROM)",
+                ranges(from)
+            ),
             SwitchRule::Scope(Some(s)) => format!("a login whose token carries the scope '{s}'"),
             SwitchRule::Scope(None) => {
                 "nobody: logins are on and no admin scope is set (CONSOLE_MCP_ADMIN_SCOPE)".into()
@@ -527,7 +543,13 @@ impl SwitchRule {
 
     pub fn cure(&self) -> String {
         match self {
-            SwitchRule::Loopback => "switch it from the machine the console runs on".into(),
+            SwitchRule::Loopback(from) if from.is_empty() => {
+                "switch it from the machine the console runs on, or list the caller's address range in CONSOLE_MCP_SWITCH_FROM and restart".into()
+            }
+            SwitchRule::Loopback(from) => format!(
+                "switch it from the machine the console runs on or from an address in {}, directly (no proxy) and by a loopback host name such as localhost",
+                ranges(from)
+            ),
             SwitchRule::Scope(Some(s)) => format!("sign in with a token that carries '{s}'"),
             SwitchRule::Scope(None) => {
                 "set CONSOLE_MCP_ADMIN_SCOPE, or set CONSOLE_MCP and restart".into()
@@ -543,20 +565,32 @@ impl SwitchRule {
         who: Option<&Who>,
     ) -> Result<(), String> {
         match self {
-            SwitchRule::Loopback => {
+            SwitchRule::Loopback(from) => {
                 let Some(peer) = peer else {
                     return Err("the server cannot tell where this request came from".into());
                 };
-                if !peer.to_canonical().is_loopback() {
-                    return Err(format!(
-                        "{peer} is not this machine: only a caller on loopback may switch /mcp"
-                    ));
+                let peer = peer.to_canonical();
+                if !peer.is_loopback() && !from.iter().any(|r| r.contains(peer)) {
+                    return Err(if from.is_empty() {
+                        format!(
+                            "{peer} is not this machine: only a caller on loopback may switch /mcp"
+                        )
+                    } else {
+                        format!(
+                            "{peer} is neither this machine nor in CONSOLE_MCP_SWITCH_FROM ({}): only a caller on loopback or in those ranges may switch /mcp",
+                            ranges(from)
+                        )
+                    });
                 }
+                let whom = if from.is_empty() {
+                    "a caller on this machine"
+                } else {
+                    "a caller on this machine or in CONSOLE_MCP_SWITCH_FROM"
+                };
                 if RELAY_HEADERS.iter().any(|h| headers.contains_key(*h)) {
-                    return Err(
-                        "this request was relayed by a proxy: only a caller on this machine may switch /mcp"
-                            .into(),
-                    );
+                    return Err(format!(
+                        "this request was relayed by a proxy: only {whom} may switch /mcp"
+                    ));
                 }
                 let host = headers
                     .get(header::HOST)
@@ -565,7 +599,7 @@ impl SwitchRule {
                     .unwrap_or_default();
                 if !is_loopback(&host) {
                     return Err(format!(
-                        "the request names the host '{host}': only a caller on this machine, using a loopback name, may switch /mcp"
+                        "the request names the host '{host}': only {whom}, using a loopback name, may switch /mcp"
                     ));
                 }
                 Ok(())
@@ -915,7 +949,7 @@ mod tests {
 
     #[test]
     fn with_logins_off_only_a_direct_caller_on_loopback_may_switch() {
-        let rule = SwitchRule::Loopback;
+        let rule = SwitchRule::Loopback(vec![]);
         let local = Some(IpAddr::V4(Ipv4Addr::LOCALHOST));
         let host = headers(&[("host", "127.0.0.1:3301")]);
         assert!(rule.check(local, &host, None).is_ok());
@@ -945,6 +979,97 @@ mod tests {
             rule.check(local, &named, None).is_err(),
             "a proxy's host name"
         );
+    }
+
+    #[test]
+    fn with_logins_off_a_direct_caller_from_a_listed_range_may_switch_too() {
+        let from = vec![
+            Cidr::parse("172.17.0.0/16").unwrap(),
+            Cidr::parse("fd00::/8").unwrap(),
+        ];
+        let rule = SwitchRule::Loopback(from.clone());
+        let bridge = Some(IpAddr::V4(Ipv4Addr::new(172, 17, 0, 1)));
+        let host = headers(&[("host", "localhost:3303")]);
+        assert!(rule.check(bridge, &host, None).is_ok());
+        assert!(
+            rule.check(
+                Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
+                &headers(&[("host", "127.0.0.1:3303")]),
+                None
+            )
+            .is_ok(),
+            "loopback still may"
+        );
+        let mapped = Some(IpAddr::V6(
+            Ipv4Addr::new(172, 17, 255, 255).to_ipv6_mapped(),
+        ));
+        assert!(rule.check(mapped, &host, None).is_ok(), "a v4-mapped peer");
+        let v6 = Some(IpAddr::V6("fd12::7".parse().unwrap()));
+        assert!(rule.check(v6, &host, None).is_ok());
+
+        let relayed = headers(&[
+            ("host", "localhost:3303"),
+            ("x-forwarded-for", "172.17.0.9"),
+        ]);
+        let e = rule.check(bridge, &relayed, None).unwrap_err();
+        assert!(e.contains("relayed by a proxy"), "{e}");
+        for relay in ["forwarded", "x-real-ip"] {
+            let h = headers(&[("host", "localhost:3303"), (relay, "for=172.17.0.9")]);
+            assert!(rule.check(bridge, &h, None).is_err(), "{relay}");
+        }
+        let named = headers(&[("host", "console.local")]);
+        let e = rule.check(bridge, &named, None).unwrap_err();
+        assert!(e.contains("console.local"), "{e}");
+        let by_address = headers(&[("host", "172.17.0.2:3303")]);
+        assert!(
+            rule.check(bridge, &by_address, None).is_err(),
+            "the container's own address is not a loopback name"
+        );
+
+        for outside in [[172, 18, 0, 1], [172, 16, 255, 255], [192, 168, 1, 9]] {
+            let e = rule
+                .check(Some(IpAddr::V4(Ipv4Addr::from(outside))), &host, None)
+                .unwrap_err();
+            assert!(
+                e.contains("172.17.0.0/16, fd00::/8") && e.contains("CONSOLE_MCP_SWITCH_FROM"),
+                "{e}"
+            );
+        }
+        assert!(rule.check(None, &host, None).is_err(), "an unknown peer");
+
+        assert_eq!(
+            rule.describe(),
+            "a caller on this machine (loopback) or from 172.17.0.0/16, fd00::/8 (CONSOLE_MCP_SWITCH_FROM)"
+        );
+        assert!(
+            rule.cure().contains("172.17.0.0/16, fd00::/8"),
+            "{}",
+            rule.cure()
+        );
+        let plain = SwitchRule::Loopback(vec![]);
+        assert_eq!(plain.describe(), "a caller on this machine (loopback)");
+        assert!(plain.cure().contains("CONSOLE_MCP_SWITCH_FROM"));
+        assert!(
+            plain.check(bridge, &host, None).is_err(),
+            "without the setting the bridge may not"
+        );
+    }
+
+    #[test]
+    fn the_rule_follows_the_login_setting_and_logins_on_ignore_the_ranges() {
+        let from = vec![Cidr::parse("172.17.0.0/16").unwrap()];
+        assert_eq!(
+            SwitchRule::new(false, Some("x".into()), from.clone()),
+            SwitchRule::Loopback(from.clone())
+        );
+        let on = SwitchRule::new(true, Some("console:admin".into()), from);
+        assert_eq!(on, SwitchRule::Scope(Some("console:admin".into())));
+        let bridge = Some(IpAddr::V4(Ipv4Addr::new(172, 17, 0, 1)));
+        assert!(
+            on.check(bridge, &headers(&[("host", "localhost")]), None)
+                .is_err()
+        );
+        assert!(!on.describe().contains("172.17"));
     }
 
     #[test]

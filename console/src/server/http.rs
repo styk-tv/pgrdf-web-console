@@ -21,6 +21,7 @@ use super::api::agents::{McpOptions, SwitchRule};
 use super::api::routes::{Api, handle, refuse};
 use crate::core::gate::Core;
 use crate::server::auth::{AuthError, OAuth};
+use crate::server::settings::Cidr;
 
 /// The built UI (`npm run build` in `web/`). A build without it still starts and says how to
 /// make one.
@@ -52,6 +53,9 @@ pub struct ServerOptions {
     pub mcp_exposed: bool,
     /// With logins on, the scope a token needs to switch `/mcp`. None: nobody may.
     pub mcp_admin_scope: Option<String>,
+    /// With logins off, address ranges that may switch `/mcp` besides loopback.
+    /// Ignored with logins on.
+    pub mcp_switch_from: Vec<Cidr>,
 }
 
 const LOOPBACK: [&str; 3] = ["localhost", "127.0.0.1", "::1"];
@@ -334,10 +338,11 @@ pub fn app(opts: ServerOptions) -> Router {
         McpOptions {
             exposed: opts.mcp_exposed,
             url: format!("{}/mcp", opts.public_url.trim_end_matches('/')),
-            rule: match &opts.auth {
-                None => SwitchRule::Loopback,
-                Some(_) => SwitchRule::Scope(opts.mcp_admin_scope.clone()),
-            },
+            rule: SwitchRule::new(
+                opts.auth.is_some(),
+                opts.mcp_admin_scope.clone(),
+                opts.mcp_switch_from.clone(),
+            ),
         },
     );
     let allowed: HashSet<String> = LOOPBACK

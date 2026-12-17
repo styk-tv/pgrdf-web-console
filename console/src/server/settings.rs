@@ -1,6 +1,8 @@
 //! What the listener is told at start. Like the core's config, it reads a plain map,
 //! never the process environment by itself.
 
+use std::fmt;
+use std::net::IpAddr;
 use std::path::PathBuf;
 
 use crate::core::config::{ConfigError, Env, Posture, var, whole_number};
@@ -26,6 +28,128 @@ pub struct ServerSettings {
     /// With logins on, the scope a token needs to switch `/mcp` (`CONSOLE_MCP_ADMIN_SCOPE`).
     /// None: nobody may switch it while logins are on.
     pub mcp_admin_scope: Option<String>,
+    /// With logins off, address ranges that may switch `/mcp` besides loopback
+    /// (`CONSOLE_MCP_SWITCH_FROM`), e.g. a container bridge. Ignored with logins on.
+    pub mcp_switch_from: Vec<Cidr>,
+}
+
+impl ServerSettings {
+    /// The start-log line for `CONSOLE_MCP_SWITCH_FROM` when it is set but has no effect.
+    pub fn switch_from_ignored(&self) -> Option<String> {
+        (self.auth.is_some() && !self.mcp_switch_from.is_empty()).then(|| {
+            format!(
+                "CONSOLE_MCP_SWITCH_FROM ({}) is ignored: logins are on (CONSOLE_AUTH=oauth), so switching /mcp needs a token carrying CONSOLE_MCP_ADMIN_SCOPE, wherever the caller is",
+                ranges(&self.mcp_switch_from)
+            )
+        })
+    }
+}
+
+/// An address range: `172.17.0.0/16`, `fd00::/8`, or one address (a /32 or /128).
+/// An IPv4-mapped IPv6 range (`::ffff:10.0.0.0/104`) is kept as the IPv4 range it names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cidr {
+    net: IpAddr,
+    bits: u8,
+}
+
+fn mask32(bits: u8) -> u32 {
+    u32::MAX.checked_shl(32 - u32::from(bits)).unwrap_or(0)
+}
+
+fn mask128(bits: u8) -> u128 {
+    u128::MAX.checked_shl(128 - u32::from(bits)).unwrap_or(0)
+}
+
+impl Cidr {
+    /// `address` or `address/bits`. Why not, when it is not one.
+    pub fn parse(text: &str) -> Result<Cidr, String> {
+        let (addr, bits) = match text.split_once('/') {
+            Some((a, b)) => (a, Some(b)),
+            None => (text, None),
+        };
+        let net: IpAddr = addr
+            .parse()
+            .map_err(|_| format!("'{addr}' is not an IPv4 or IPv6 address"))?;
+        let max: u8 = if net.is_ipv4() { 32 } else { 128 };
+        let bits = match bits {
+            None => max,
+            Some(b) => match b.parse::<u8>() {
+                Ok(n) if n <= max && b.bytes().all(|c| c.is_ascii_digit()) => n,
+                _ => return Err(format!("'/{b}' is not a prefix length from 0 to {max}")),
+            },
+        };
+        let (net, bits) = match net {
+            IpAddr::V6(v6) if bits >= 96 => match v6.to_ipv4_mapped() {
+                Some(v4) => (IpAddr::V4(v4), bits - 96),
+                None => (net, bits),
+            },
+            _ => (net, bits),
+        };
+        let range = Cidr {
+            net: Cidr::first(net, bits),
+            bits,
+        };
+        if range.net != net {
+            return Err(format!(
+                "it sets address bits past the /{bits} prefix: the range is written {range}"
+            ));
+        }
+        Ok(range)
+    }
+
+    /// The first address of the range `bits` long that holds `ip`.
+    fn first(ip: IpAddr, bits: u8) -> IpAddr {
+        match ip {
+            IpAddr::V4(a) => IpAddr::V4((u32::from(a) & mask32(bits)).into()),
+            IpAddr::V6(a) => IpAddr::V6((u128::from(a) & mask128(bits)).into()),
+        }
+    }
+
+    /// Whether `ip` is in the range. An IPv4-mapped IPv6 address counts as its IPv4 address.
+    pub fn contains(&self, ip: IpAddr) -> bool {
+        let ip = ip.to_canonical();
+        ip.is_ipv4() == self.net.is_ipv4() && Cidr::first(ip, self.bits) == self.net
+    }
+}
+
+impl fmt::Display for Cidr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}/{}", self.net, self.bits)
+    }
+}
+
+/// Ranges as a person reads them: `172.17.0.0/16, fd00::/8`.
+pub fn ranges(list: &[Cidr]) -> String {
+    list.iter()
+        .map(Cidr::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// `CONSOLE_MCP_SWITCH_FROM`: ranges separated by commas. A bad entry stops the start.
+fn read_switch_from(env: &Env) -> Result<Vec<Cidr>, ConfigError> {
+    let Some(value) = var(env, "CONSOLE_MCP_SWITCH_FROM").filter(|v| !v.trim().is_empty()) else {
+        return Ok(vec![]);
+    };
+    value
+        .split(',')
+        .enumerate()
+        .map(|(i, item)| {
+            let item = item.trim();
+            if item.is_empty() {
+                return Err(ConfigError(format!(
+                    "CONSOLE_MCP_SWITCH_FROM: entry {} is empty. List address ranges separated by commas, like 172.17.0.0/16,fd00::/8",
+                    i + 1
+                )));
+            }
+            Cidr::parse(item).map_err(|why| {
+                ConfigError(format!(
+                    "CONSOLE_MCP_SWITCH_FROM: '{item}' is not an address range: {why}. Write a range as 172.17.0.0/16 or fd00::/8, or give one address"
+                ))
+            })
+        })
+        .collect()
 }
 
 pub fn is_loopback(host: &str) -> bool {
@@ -178,6 +302,7 @@ pub fn read_server_settings(env: &Env, posture: Posture) -> Result<ServerSetting
         });
     let auth = read_auth(env, &public_url)?;
     let (mcp_exposed, mcp_admin_scope) = read_mcp(env)?;
+    let mcp_switch_from = read_switch_from(env)?;
     // Without a sign-in, a listener off loopback would hand the door to anyone who can
     // reach the port: allowed only for a door that cannot write, and only on purpose.
     if !is_loopback(&host)
@@ -209,6 +334,7 @@ pub fn read_server_settings(env: &Env, posture: Posture) -> Result<ServerSetting
         public_url,
         mcp_exposed,
         mcp_admin_scope,
+        mcp_switch_from,
     })
 }
 
@@ -419,6 +545,159 @@ mod tests {
         let e = read_server_settings(&env(&[("CONSOLE_MCP_ADMIN_SCOPE", "a b")]), Posture::Full)
             .unwrap_err();
         assert!(e.0.contains("CONSOLE_MCP_ADMIN_SCOPE"), "{e}");
+    }
+
+    fn cidr(s: &str) -> Cidr {
+        Cidr::parse(s).unwrap_or_else(|e| panic!("{s}: {e}"))
+    }
+
+    fn ip(s: &str) -> IpAddr {
+        s.parse().unwrap()
+    }
+
+    fn switch_from(v: &str) -> Result<Vec<Cidr>, ConfigError> {
+        read_server_settings(&env(&[("CONSOLE_MCP_SWITCH_FROM", v)]), Posture::Full)
+            .map(|s| s.mcp_switch_from)
+    }
+
+    #[test]
+    fn an_address_range_is_v4_or_v6_with_a_prefix_or_one_bare_address() {
+        assert_eq!(cidr("172.17.0.0/16").to_string(), "172.17.0.0/16");
+        assert_eq!(cidr("fd00::/8").to_string(), "fd00::/8");
+        assert_eq!(cidr("10.1.2.3").to_string(), "10.1.2.3/32");
+        assert_eq!(cidr("fd00::1").to_string(), "fd00::1/128");
+        assert_eq!(cidr("0.0.0.0/0").to_string(), "0.0.0.0/0");
+        assert_eq!(cidr("::/0").to_string(), "::/0");
+        assert_eq!(
+            cidr("::ffff:10.0.0.0/104"),
+            cidr("10.0.0.0/8"),
+            "a v4-mapped range is the v4 range"
+        );
+    }
+
+    #[test]
+    fn a_range_that_is_not_one_says_why() {
+        for (bad, why) in [
+            ("10.0.0.0/33", "'/33' is not a prefix length from 0 to 32"),
+            ("fd00::/129", "'/129' is not a prefix length from 0 to 128"),
+            ("10.0.0.0/", "'/' is not a prefix length"),
+            ("10.0.0.0/+8", "'/+8' is not a prefix length"),
+            ("10.0.0.0/8/8", "'/8/8' is not a prefix length"),
+            ("abc", "'abc' is not an IPv4 or IPv6 address"),
+            ("10.0.0/8", "'10.0.0' is not an IPv4 or IPv6 address"),
+            ("", "'' is not an IPv4 or IPv6 address"),
+            ("172.17.0.1/16", "the range is written 172.17.0.0/16"),
+            ("fd00::1/8", "the range is written fd00::/8"),
+        ] {
+            let e = Cidr::parse(bad).unwrap_err();
+            assert!(e.contains(why), "{bad}: {e}");
+        }
+    }
+
+    #[test]
+    fn a_range_holds_the_addresses_inside_it_and_no_others() {
+        let r = cidr("172.17.0.0/16");
+        for inside in [
+            "172.17.0.0",
+            "172.17.0.1",
+            "172.17.255.255",
+            "::ffff:172.17.0.1",
+        ] {
+            assert!(r.contains(ip(inside)), "{inside}");
+        }
+        for outside in [
+            "172.16.255.255",
+            "172.18.0.0",
+            "10.0.0.1",
+            "127.0.0.1",
+            "::1",
+            "fd00::1",
+        ] {
+            assert!(!r.contains(ip(outside)), "{outside}");
+        }
+        let v6 = cidr("fd00::/8");
+        assert!(v6.contains(ip("fd12:3456::1")));
+        assert!(v6.contains(ip("fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff")));
+        assert!(!v6.contains(ip("fe80::1")));
+        assert!(!v6.contains(ip("10.0.0.1")));
+        let one = cidr("10.1.2.3");
+        assert!(one.contains(ip("10.1.2.3")) && !one.contains(ip("10.1.2.4")));
+        assert!(cidr("0.0.0.0/0").contains(ip("203.0.113.9")));
+        assert!(
+            !cidr("::/0").contains(ip("::ffff:203.0.113.9")),
+            "a mapped v4 address is v4"
+        );
+        assert!(cidr("::ffff:10.0.0.0/104").contains(ip("10.9.9.9")));
+    }
+
+    #[test]
+    fn the_switch_ranges_come_as_a_comma_separated_list_and_default_to_none() {
+        assert_eq!(switch_from("").unwrap(), []);
+        assert_eq!(
+            read_server_settings(&env(&[]), Posture::Full)
+                .unwrap()
+                .mcp_switch_from,
+            []
+        );
+        assert_eq!(switch_from("   ").unwrap(), [], "blank is unset");
+        assert_eq!(
+            switch_from(" 172.17.0.0/16 ,fd00::/8, 10.1.2.3 ").unwrap(),
+            [cidr("172.17.0.0/16"), cidr("fd00::/8"), cidr("10.1.2.3/32")]
+        );
+    }
+
+    #[test]
+    fn a_bad_switch_range_stops_the_start_and_names_the_entry() {
+        for (v, named) in [
+            ("10.0.0.0/33", "'10.0.0.0/33'"),
+            ("172.17.0.0/16,abc", "'abc'"),
+            ("172.17.0.0/16,,fd00::/8", "entry 2 is empty"),
+            ("172.17.0.0/16,", "entry 2 is empty"),
+            ("172.17.0.1/16", "172.17.0.0/16"),
+        ] {
+            let e = switch_from(v).unwrap_err();
+            assert!(e.0.starts_with("CONSOLE_MCP_SWITCH_FROM: "), "{v}: {e}");
+            assert!(e.0.contains(named), "{v}: {e}");
+        }
+    }
+
+    #[test]
+    fn with_logins_on_the_switch_ranges_are_ignored_and_the_start_log_says_so() {
+        let off = read_server_settings(
+            &env(&[("CONSOLE_MCP_SWITCH_FROM", "172.17.0.0/16")]),
+            Posture::Full,
+        )
+        .unwrap();
+        assert_eq!(off.switch_from_ignored(), None);
+        let on = read_server_settings(
+            &env(&[
+                ("CONSOLE_AUTH", "oauth"),
+                ("CONSOLE_AUTH_ISSUER", "https://i"),
+                ("CONSOLE_AUTH_JWKS", "{}"),
+                ("CONSOLE_MCP_SWITCH_FROM", "172.17.0.0/16"),
+            ]),
+            Posture::Full,
+        )
+        .unwrap();
+        let note = on.switch_from_ignored().unwrap();
+        assert!(
+            note.contains("ignored") && note.contains("172.17.0.0/16"),
+            "{note}"
+        );
+        let e = read_server_settings(
+            &env(&[
+                ("CONSOLE_AUTH", "oauth"),
+                ("CONSOLE_AUTH_ISSUER", "https://i"),
+                ("CONSOLE_AUTH_JWKS", "{}"),
+                ("CONSOLE_MCP_SWITCH_FROM", "nope"),
+            ]),
+            Posture::Full,
+        )
+        .unwrap_err();
+        assert!(
+            e.0.contains("'nope'"),
+            "a bad value stops the start even so: {e}"
+        );
     }
 
     #[test]

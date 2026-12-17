@@ -43,8 +43,11 @@ The **MCP panel** in graph mode shows:
 `/mcp` can be switched off and on while the console runs. When off, it answers `503`. Who may
 switch it:
 
-- with logins off, a caller on the same machine;
-- with logins on, a token carrying `CONSOLE_MCP_ADMIN_SCOPE`.
+- with logins off, a caller on the same machine, or from an address range listed in
+  `CONSOLE_MCP_SWITCH_FROM` (comma-separated, e.g. `172.17.0.0/16,fd00::/8`). The request must
+  still come directly, not through a proxy, and name a loopback host such as `localhost`;
+- with logins on, a token carrying `CONSOLE_MCP_ADMIN_SCOPE` (`CONSOLE_MCP_SWITCH_FROM` is then
+  ignored).
 
 ## Run it
 
@@ -86,6 +89,11 @@ The console listens on `0.0.0.0` only if one of these holds:
 
 The [`Dockerfile`](Dockerfile) header lists the details.
 
+Through Docker's port mapping the console sees the bridge's gateway (e.g. `172.17.0.1`), not
+loopback, so with logins off the page on the host cannot switch `/mcp` until you add the
+bridge's subnet: `-e CONSOLE_MCP_SWITCH_FROM=172.17.0.0/16` (`docker network inspect bridge`
+shows it). Every container on that network may then switch it too.
+
 ## Safety
 
 - **Logins.** They are off by default. With `CONSOLE_AUTH=oauth`, every `/mcp` call and every
@@ -96,6 +104,9 @@ The [`Dockerfile`](Dockerfile) header lists the details.
   unavailable.
 - **Host names.** The server answers only to loopback host names unless others are listed in
   `CONSOLE_ALLOWED_HOSTS`.
+- **The `/mcp` switch.** With logins off, only a direct caller on loopback, or in a range listed
+  in `CONSOLE_MCP_SWITCH_FROM`, using a loopback host name, may switch `/mcp` off and on.
+  A malformed range stops the start.
 - **Browser.** The UI loads nothing from other origins: no CDN and no web fonts. The content
   security policy allows scripts from the console itself only.
 

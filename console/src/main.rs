@@ -15,6 +15,7 @@ use pgrdf_console::core::outcome::Outcome;
 use pgrdf_console::core::pg::PgBackend;
 use pgrdf_console::core::toolkit::call::ToolEnv;
 use pgrdf_console::core::toolkit::{Toolkit, tools};
+use pgrdf_console::server::api::agents::SwitchRule;
 use pgrdf_console::server::auth::OAuth;
 use pgrdf_console::server::health;
 use pgrdf_console::server::http::{ServerOptions, app};
@@ -115,6 +116,7 @@ async fn main() -> ExitCode {
         public_url: settings.public_url.clone(),
         mcp_exposed: settings.mcp_exposed,
         mcp_admin_scope: settings.mcp_admin_scope.clone(),
+        mcp_switch_from: settings.mcp_switch_from.clone(),
     });
     let at = if settings.host.contains(':') {
         format!("[{}]", settings.host)
@@ -158,12 +160,16 @@ async fn main() -> ExitCode {
             "off (CONSOLE_MCP=off)"
         },
         settings.public_url,
-        match (&auth, &settings.mcp_admin_scope) {
-            (None, _) => "a caller on this machine".to_string(),
-            (Some(_), Some(scope)) => format!("a login with the scope '{scope}'"),
-            (Some(_), None) => "nobody (no CONSOLE_MCP_ADMIN_SCOPE)".to_string(),
-        }
+        SwitchRule::new(
+            auth.is_some(),
+            settings.mcp_admin_scope.clone(),
+            settings.mcp_switch_from.clone(),
+        )
+        .describe()
     ));
+    if let Some(note) = settings.switch_from_ignored() {
+        say(&format!("mcp: {note}"));
+    }
 
     // Say at once what this door faces. The server stays up either way: the page shows the same.
     let c = core.clone();

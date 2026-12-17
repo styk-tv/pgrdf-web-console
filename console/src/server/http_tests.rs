@@ -44,6 +44,7 @@ fn options(e: &FakeEngine) -> ServerOptions {
         public_url: "http://127.0.0.1:3301".into(),
         mcp_exposed: true,
         mcp_admin_scope: None,
+        mcp_switch_from: vec![],
     }
 }
 
@@ -1431,6 +1432,95 @@ async fn with_logins_off_only_a_caller_on_this_machine_may_switch_mcp() {
     assert_eq!(
         get(&a, "/api/mcp").await.json()["data"]["exposed"],
         json!(true)
+    );
+}
+
+#[tokio::test]
+async fn with_logins_off_a_listed_range_may_switch_mcp_directly_by_a_loopback_name() {
+    let mut o = options(&bench());
+    o.mcp_switch_from = vec![crate::server::settings::Cidr::parse("172.17.0.0/16").unwrap()];
+    let a = app(o);
+    let bridge = Some("172.17.0.1:40000");
+    let view = send_from(&a, "GET", "/api/mcp", &[], "", bridge)
+        .await
+        .json();
+    assert_eq!(view["data"]["switch"]["allowed"], json!(true));
+    assert_eq!(
+        view["data"]["switch"]["rule"],
+        json!(
+            "a caller on this machine (loopback) or from 172.17.0.0/16 (CONSOLE_MCP_SWITCH_FROM)"
+        )
+    );
+    for (peer, extra) in [
+        (Some("172.18.0.1:40000"), vec![]),
+        (bridge, vec![("x-forwarded-for", "203.0.113.4")]),
+        (bridge, vec![("host", "console.local")]),
+    ] {
+        let r = switch_mcp(&a, false, peer, &extra).await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{peer:?} {extra:?}");
+        let j = r.json();
+        assert_eq!(j["policy"], json!("admin only"));
+        assert!(j["cure"].as_str().unwrap().contains("172.17.0.0/16"), "{j}");
+    }
+    let far = switch_mcp(&a, false, Some("172.18.0.1:40000"), &[])
+        .await
+        .json();
+    assert!(
+        far["message"].as_str().unwrap().contains("172.17.0.0/16"),
+        "{far}"
+    );
+    assert_eq!(
+        get(&a, "/api/mcp").await.json()["data"]["exposed"],
+        json!(true)
+    );
+
+    let r = switch_mcp(&a, false, bridge, &[("host", "localhost:3303")]).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        get(&a, "/api/mcp").await.json()["data"]["exposed"],
+        json!(false)
+    );
+    let mapped = switch_mcp(&a, true, Some("[::ffff:172.17.0.9]:40000"), &[]).await;
+    assert_eq!(mapped.status, StatusCode::OK, "{}", mapped.body);
+    assert_eq!(
+        switch_mcp(&a, false, LOCAL, &[]).await.status,
+        StatusCode::OK,
+        "loopback still may"
+    );
+}
+
+#[tokio::test]
+async fn with_logins_on_the_listed_ranges_are_ignored() {
+    let mut o = oauth_options().await;
+    o.mcp_switch_from = vec![crate::server::settings::Cidr::parse("172.17.0.0/16").unwrap()];
+    let a = app(o);
+    let token = format!("Bearer {}", testkeys::sign(&testkeys::claims()));
+    let bridge = Some("172.17.0.1:40000");
+    let view = send_from(
+        &a,
+        "GET",
+        "/api/mcp",
+        &[("authorization", &token)],
+        "",
+        bridge,
+    )
+    .await
+    .json();
+    assert_eq!(view["data"]["switch"]["allowed"], json!(false));
+    assert!(
+        !view["data"]["switch"]["rule"]
+            .as_str()
+            .unwrap()
+            .contains("172.17"),
+        "{view}"
+    );
+    let r = switch_mcp(&a, false, bridge, &[("authorization", &token)]).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert!(
+        r.json()["cure"]
+            .as_str()
+            .unwrap()
+            .contains("CONSOLE_MCP_ADMIN_SCOPE")
     );
 }
 
