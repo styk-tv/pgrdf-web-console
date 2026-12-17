@@ -676,9 +676,13 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const deckOpen = PANELS.some((p) => p.edge === "deck" && open[p.id]);
 
   const measure = useCallback(() => {
-    // Inside a graph the trail and the line under it sit above the drawing; the lens pill below them.
-    const top = ((inside || !!section) && !bare ? 88 : 52) + (lens && !bare ? 26 : 0);
     const small = innerWidth < 760;
+    // Inside a graph the trail and the line under it sit above the drawing (on a phone the line
+    // may take two rows); the lens pill below them, or under the top bar on the catalog.
+    const under = (inside || !!section) && !bare;
+    const lensTop = under ? (small ? 102 : 90) : 54;
+    const top = lens && !bare ? lensTop + 34 : under ? (small ? 100 : 88) : 52;
+    document.querySelector(".kframe")?.style.setProperty("--lens-top", `${lensTop}px`);
     setPhone(small);
     setMiddling(!small && innerWidth < 1280);
     if (small) {
@@ -688,8 +692,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
       root?.style.setProperty("--deck-r", "40px");
       root?.style.setProperty("--deck-h", "8px");
       const x0 = bare ? 8 : 40, x1 = innerWidth - (bare ? 8 : 40);
-      // On a phone the line under the trail may take two rows.
-      setRoom({ x0, x1, wx0: x0, wx1: x1, y0: top > 52 ? top + 12 : top, y1: innerHeight - 12 });
+      setRoom({ x0, x1, wx0: x0, wx1: x1, y0: top, y1: innerHeight - 12 });
       return;
     }
     const l = bare ? 24 : leftOpen ? 36 + PANEL_W + 12 : 40;
@@ -1208,8 +1211,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
               ))}
             </div>
           )}
-          <TopClasses key={g.iri} iri={g.iri} asserted={g.asserted} onClass={(cls, count) => { setSelected(null); setTrail([{ kind: "schema", graph: g.iri }, { kind: "class", graph: g.iri, cls, count }]); }}/>
-          <History iri={g.iri} key={g.iri}/>
+          <TopClasses key={`top:${g.iri}`} iri={g.iri} asserted={g.asserted} onClass={(cls, count) => { setSelected(null); setTrail([{ kind: "schema", graph: g.iri }, { kind: "class", graph: g.iri, cls, count }]); }}/>
+          <History iri={g.iri} key={`history:${g.iri}`}/>
           <div className="acts">
             {quick.slice(0, 4).map((q, i) => (
               <button key={q.key} className={"btn" + (q.warning ? " heavy" : "")} disabled={running} title={`${q.description}${q.warning ? `\n⚠ ${q.warning}` : ""} (${i + 1})`} onClick={() => runQuick(q)}>{q.label}</button>
