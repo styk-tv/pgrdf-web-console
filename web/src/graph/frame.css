@@ -211,10 +211,8 @@
 
 /* ─── the deck: the query and its answer ─── */
 .k-deck { position: absolute; z-index: 11; bottom: 8px; left: var(--deck-l, 320px); right: var(--deck-r, 320px); display: flex; gap: 6px; pointer-events: none; transition: left 0.2s, right 0.2s; }
-/* The knobs are short and always whole; the long lists give way. */
-.k-dock .k-panel[data-panel="view"] { flex-shrink: 0; }
-.k-dock .k-panel[data-panel="graphs"] { min-height: min(38vh, 320px); }
-.k-dock .k-panel[data-panel="places"] { min-height: min(32vh, 240px); }
+/* The panel opened last on an edge keeps real room; the others give way and scroll. */
+.k-dock .k-panel.recent { flex-shrink: 0; max-height: min(62vh, 520px); }
 .k-deck .k-panel { width: auto; flex: 1 1 auto; min-width: 0; max-height: 46vh; }
 .k-deck .k-panel[data-panel="query"] { flex: 0 1 38%; }
 .k-tabs { display: flex; gap: 2px; margin-left: 8px; }
@@ -348,3 +346,13 @@
 /* ─── places ─── */
 .kframe .k-save { display: flex; gap: 4px; margin-bottom: 6px; }
 .kframe .k-save .field { flex: 1; min-width: 0; }
+
+/* ─── predicates ─── */
+.kframe .k-preds-note { margin: 4px 0 6px; }
+.kframe .k-pred { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.kframe .k-pred .t { min-width: 0; }
+.kframe .k-pred .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.kframe .k-pred.off .name { color: var(--dim); text-decoration: line-through; }
+.kframe .k-seg.sm button { height: 16px; font-size: 7.5px; padding: 0 4px; letter-spacing: 0.08em; }
+.kframe .node.k-ns.s-folded rect.box { stroke-dasharray: 3 2; }
+.kframe .node.k-ns.s-folded .val { fill: var(--label); }

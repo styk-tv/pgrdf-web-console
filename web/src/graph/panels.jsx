@@ -261,7 +261,7 @@ const shortTerm = (iri) => {
 
 // The card for a box below the catalog. What it offers depends on what the box is.
 const ROLE = { graph: "graph", class: "class", pred: "predicate", iri: "term", lit: "literal", blank: "blank node", hub: "group", more: "more links" };
-export function DrillCard({ n, level, graph, links, onDrill, quick, running, onRun, openInText, toast }) {
+export function DrillCard({ n, level, graph, links, onDrill, quick, running, onRun, openInText, toast, hidden, onFlags }) {
   const name = n.iri || n.value;
   const closer = level && ((n.role === "class") || (n.role === "iri" && n.id !== "c"));
   return (
@@ -277,8 +277,10 @@ export function DrillCard({ n, level, graph, links, onDrill, quick, running, onR
         {n.count != null && n.role !== "graph" && <><dt>{n.role === "pred" || n.role === "iri" ? "links" : "boxes"}</dt><dd>{n.total != null && n.total !== n.count ? `${n.count} drawn of ${LIB.fullCount(n.total)}` : n.count}</dd></>}
         {n.role === "lit" && <><dt>{n.sub?.startsWith("@") ? "language" : "datatype"}</dt><dd>{n.sub}</dd></>}
         {n.role === "blank" && <><dt>name</dt><dd className="dim">none of its own (a blank node, local to this graph)</dd></>}
-        {n.sub && ["class", "pred", "iri"].includes(n.role) && !n.id.startsWith("h:") && <><dt>namespace</dt><dd>{n.sub}</dd></>}
+        {(n.ns ?? n.sub) && ["class", "pred", "iri"].includes(n.role) && !n.id.startsWith("h:") && <><dt>namespace</dt><dd>{n.ns ?? n.sub}</dd></>}
         {n.role === "more" && <><dt>{n.dir === "in" ? "links in" : "links out"}</dt><dd>{n.label.replace(/^\+ /, "")} not drawn</dd></>}
+        {n.tags?.length > 0 && <><dt>a</dt><dd>{n.tags.map((t) => shortTerm(t)).join(", ")}</dd></>}
+        {hidden?.preds > 0 && <><dt>hidden</dt><dd>{hidden.preds} predicate{hidden.preds === 1 ? "" : "s"} · {LIB.fullCount(hidden.links)} links <button className="lnk" title="choose which links are drawn" onClick={onFlags}>change</button></dd></>}
         <dt>in graph</dt><dd>{level.graph || <span className="dim">several (the rows span graphs)</span>}</dd>
       </dl>
       {links?.length > 0 && (

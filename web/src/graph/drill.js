@@ -5,6 +5,7 @@
 // Every query names its graph: without GRAPH, pgRDF reads the union of all graphs.
 import { abbreviate, compactCount, sparqlSafe } from "../lib/lib.js";
 import { namespaceOf, localName, sizeNodes } from "./model.js";
+import { OWL_THING } from "./flags.js";
 
 export const INSTANCES = 40;
 // A predicate shows this many terms; the rest are one "+ N more" box.
@@ -152,7 +153,9 @@ export function classModel(graph, cls, count, rows, note = "") {
 
 // A term and its links inside the graph: out through one hub per predicate, and in
 // through one hub per predicate. A term met twice is drawn once.
-export function iriModel(graph, iri, outRows, inRows, note = "", degrees = null) {
+// `flag` (flags.js flagger) says per predicate and direction: show, fold (the hub and its count,
+// no terms), hide, or tag (rdf:type out: the classes written on the term's own box).
+export function iriModel(graph, iri, outRows, inRows, note = "", degrees = null, flag = null) {
   const center = { id: "c", kind: "door", role: "iri", iri, label: short(iri), sub: note || nsOf(iri), val: "", w: 0, h: 38 };
   const nodes = [center];
   const edges = [];
@@ -163,6 +166,10 @@ export function iriModel(graph, iri, outRows, inRows, note = "", degrees = null)
   };
   const drawn = new Map();
   const hidden = new Map();
+  const stateOf = (p, dir) => (flag ? flag(p, dir) : "show");
+  const folded = new Set();
+  const off = { preds: new Set(), links: 0 };
+  const tags = [];
   const hub = (dir, p, count) => {
     const id = `h:${dir}:${p}`;
     if (!seen.has(id)) {
@@ -210,12 +217,20 @@ export function iriModel(graph, iri, outRows, inRows, note = "", degrees = null)
   };
   for (const r of outRows || []) {
     if (typeof r.p !== "string" || r.o == null) continue;
+    const st = stateOf(r.p, "out");
+    if (st === "hide") { off.preds.add(`out:${r.p}`); off.links += 1; continue; }
+    if (flag?.dropThing && r.o === OWL_THING) continue;
+    if (st === "tag") { if (!tags.includes(r.o)) tags.push(r.o); continue; }
     const h = hub("out", r.p, 1);
+    if (st === "fold") { folded.add(h); continue; }
     if (room(h, r.o)) edge(h, leaf(r.o, r, "out"));
   }
   for (const r of inRows || []) {
     if (typeof r.p !== "string" || typeof r.s !== "string") continue;
+    const st = stateOf(r.p, "in");
+    if (st === "hide") { off.preds.add(`in:${r.p}`); off.links += 1; continue; }
     const h = hub("in", r.p, 1);
+    if (st === "fold") { folded.add(h); continue; }
     if (room(h, r.s)) edge(leaf(r.s, null, "in"), h);
   }
   // With the true counts read, every predicate shows (even past the rows' cap), its box says
@@ -223,14 +238,44 @@ export function iriModel(graph, iri, outRows, inRows, note = "", degrees = null)
   if (degrees) {
     for (const dir of ["out", "in"]) {
       for (const [p, total] of degrees[dir] || []) {
+        const st = stateOf(p, dir);
+        if (st === "hide") {
+          // The rows counted it already when they reached it; the true count wins.
+          if (!off.preds.has(`${dir}:${p}`)) off.preds.add(`${dir}:${p}`);
+          continue;
+        }
+        if (st === "tag") continue;
         const id = hub(dir, p, 0);
+        if (st === "fold") folded.add(id);
         const h = seen.get(id);
         h.total = total;
         const shown = drawn.get(id) || 0;
-        h.val = total > shown ? `${shown} of ${compactCount(total)}` : String(total);
-        if (total > shown) hidden.set(id, total - shown);
+        h.val = folded.has(id) ? compactCount(total) : total > shown ? `${shown} of ${compactCount(total)}` : String(total);
+        if (total > shown && !folded.has(id)) hidden.set(id, total - shown);
         else hidden.delete(id);
       }
+    }
+  }
+  // A folded hub keeps its count and says so; no terms, no "+ N more".
+  for (const id of folded) {
+    const h = seen.get(id);
+    if (!h) continue;
+    h.folded = true;
+    h.state = "folded";
+    h.sub = `${id.startsWith("h:in:") ? "links in" : "links out"} · folded`;
+    hidden.delete(id);
+  }
+  // rdf:type as a tag: the classes on the term's own box.
+  if (tags.length) {
+    center.tags = tags;
+    center.ns = nsOf(iri);
+    center.sub = `a ${tags.slice(0, 2).map(short).join(", ")}${tags.length > 2 ? ` +${tags.length - 2}` : ""}`;
+  }
+  if (degrees) {
+    off.links = 0;
+    for (const k of off.preds) {
+      const [dir, ...rest] = k.split(":");
+      off.links += degrees[dir]?.get(rest.join(":")) || 0;
     }
   }
   for (const [h, n] of hidden) {
@@ -240,7 +285,11 @@ export function iriModel(graph, iri, outRows, inRows, note = "", degrees = null)
     h.startsWith("h:in:") ? edge(id, h) : edge(h, id);
   }
   sizeNodes(nodes);
-  return { key: `iri:${graph}:${iri}:${outRows?.length ?? "-"}:${inRows?.length ?? "-"}:${degrees ? "d" : ""}`, nodes, edges };
+  return {
+    key: `iri:${graph}:${iri}:${outRows?.length ?? "-"}:${inRows?.length ?? "-"}:${degrees ? "d" : ""}:${flag?.sig ?? ""}`,
+    nodes, edges,
+    hidden: { preds: off.preds.size, links: off.links },
+  };
 }
 
 // A query's rows drawn as a graph: subject → object for each row, the predicate kept on the

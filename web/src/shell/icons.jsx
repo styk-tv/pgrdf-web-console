@@ -25,6 +25,7 @@ const PATHS = {
   close: <path d="M6 6l12 12M18 6L6 18"/>,
   log: <path d="M4 6h2M9 6h11M4 12h2M9 12h11M4 18h2M9 18h7"/>,
   save: <path d="M12 4v11M7 10l5 5 5-5M5 19h14"/>,
+  filter: <path d="M4 5h16l-6 7.5V19l-4-2v-4.5L4 5z"/>,
   sliders: <><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></>,
   layers: <><path d="M12 3l9 4.5-9 4.5-9-4.5L12 3z"/><path d="M3 12l9 4.5 9-4.5M3 16.5L12 21l9-4.5"/></>,
 };

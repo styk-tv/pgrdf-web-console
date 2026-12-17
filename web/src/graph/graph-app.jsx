@@ -13,6 +13,8 @@ import { save, stageSvg } from "./export.js";
 import { ShaclPanel } from "./shacl-panel.jsx";
 import { ViewPanel } from "./view-panel.jsx";
 import { PlacesPanel } from "./places-panel.jsx";
+import { PredsPanel } from "./preds-panel.jsx";
+import { DEFAULT_FLAGS, flagger, readFlags, writeFlags } from "./flags.js";
 import { addBookmark, isHere, readBookmarks, removeBookmark, renameBookmark, suggestName, writeBookmarks } from "./bookmarks.js";
 import { SPACING, TONES, readPrefs, readTone, writePrefs, writeTone } from "./prefs.js";
 import { forSelection } from "../lib/queries.js";
@@ -27,6 +29,7 @@ const PANELS = [
   { id: "graphs", edge: "left", title: "graphs", icon: "stack" },
   { id: "queries", edge: "left", title: "quick queries", icon: "query" },
   { id: "shacl", edge: "left", title: "shacl layers", icon: "shield" },
+  { id: "preds", edge: "left", title: "predicates", tip: "which links of the term on the stage are drawn: shown, folded to a count, or hidden", icon: "filter" },
   { id: "view", edge: "left", title: "view · spacing, motion, tone", icon: "sliders" },
   { id: "places", edge: "right", title: "places", tip: "places of interest — b saves where you are, shift+b opens this", icon: "pin" },
   { id: "mcp", edge: "right", title: "mcp · agents", icon: "agents" },
@@ -36,7 +39,7 @@ const PANELS = [
   { id: "query", edge: "deck", title: "query", icon: "code" },
   { id: "results", edge: "deck", title: "results", icon: "table" },
 ];
-const DEFAULT_OPEN = { graphs: true, queries: true, shacl: false, view: false, places: false, mcp: true, door: false, calls: true, log: false, query: false, results: false };
+const DEFAULT_OPEN = { graphs: true, queries: true, shacl: false, view: false, preds: false, places: false, mcp: true, door: false, calls: true, log: false, query: false, results: false };
 const PANEL_W = 272;
 const CARD_W = 310;
 
@@ -51,9 +54,23 @@ const readOpen = () => {
   } catch { return { ...DEFAULT_OPEN, ...narrow }; }
 };
 
-function Panel({ def, num, numBad, onFold, tabs, children }) {
+// The predicates of the term on the stage, out then in, most links first: from the true counts
+// when they were read, else from the rows.
+function predList(d) {
+  const out = new Map();
+  const add = (dir, p, n) => { const k = `${dir}:${p}`; out.set(k, { p, dir, n: (out.get(k)?.n || 0) + n }); };
+  if (d.degrees) {
+    for (const dir of ["out", "in"]) for (const [p, n] of d.degrees[dir] || []) add(dir, p, n);
+  } else {
+    for (const r of d.out || []) if (typeof r.p === "string") add("out", r.p, 1);
+    for (const r of d.in || []) if (typeof r.p === "string") add("in", r.p, 1);
+  }
+  return [...out.values()].sort((a, b) => (a.dir === b.dir ? b.n - a.n : a.dir === "out" ? -1 : 1));
+}
+
+function Panel({ def, num, numBad, onFold, tabs, recent, children }) {
   return (
-    <section className="k-panel" data-panel={def.id}>
+    <section className={"k-panel" + (recent ? " recent" : "")} data-panel={def.id}>
       <h3>
         <span>{def.title}</span>{tabs}
         {num != null && <span className={"num" + (numBad ? " bad" : "")}>{num}</span>}
@@ -98,6 +115,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
   // last used, so the stage keeps a useful gap.
   const [middling, setMiddling] = useState(() => innerWidth >= 760 && innerWidth < 1280);
   const [side, setSide] = useState("left");
+  // The panel opened last on each edge gets the room; the others keep a few lines and scroll.
+  const [recent, setRecent] = useState({ left: "graphs", right: "mcp", deck: "results" });
   // View preferences (spacing, motion, wheel, lines) and the theme's tone, kept in this browser.
   const [prefs, setPrefsState] = useState(readPrefs);
   const setPrefs = useCallback((p) => { setPrefsState(p); writePrefs(p); }, []);
@@ -229,6 +248,11 @@ export default function GraphApp({ chrome, theme, openInText }) {
   // ─── the level on the stage: the catalog, or one graph seen closer ───
   const level = trail.length ? trail[trail.length - 1] : null;
   const levelKey = level ? JSON.stringify(level) : "";
+  // Predicate flags, per graph: which links of a term are drawn.
+  const [flags, setFlagsState] = useState(DEFAULT_FLAGS);
+  useEffect(() => { setFlagsState(level?.graph ? readFlags(level.graph) : DEFAULT_FLAGS); }, [level?.graph]);
+  const setFlags = useCallback((f) => { setFlagsState(f); if (level?.graph) writeFlags(level.graph, f); }, [level?.graph]);
+  const flag = useMemo(() => flagger(flags), [flags]);
   useEffect(() => {
     if (!level) return undefined;
     if (level.kind === "rows") { setDrill({ for: levelKey }); return undefined; }
@@ -287,9 +311,9 @@ export default function GraphApp({ chrome, theme, openInText }) {
     if (level.kind === "schema") return schemaModel(graphRow || { iri: level.graph }, d.classes, d.predicates, note);
     if (level.kind === "class") return classModel(level.graph, level.cls, level.count, d.rows, note);
     if (level.kind === "rows") return pinned ? rowsModel(pinned.cols, pinned.rows, level.label) : { key: "rows:none", nodes: [], edges: [] };
-    return iriModel(level.graph, level.iri, d.out, d.in, note, d.degrees);
+    return iriModel(level.graph, level.iri, d.out, d.in, note, d.degrees, flag);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [graphs, door, opened, closed, keepOpen, levelKey, drill, graphRow, pinned, imports, prefs.imports]);
+  }, [graphs, door, opened, closed, keepOpen, levelKey, drill, graphRow, pinned, imports, prefs.imports, flag]);
   const nodeById = useMemo(() => new Map(model.nodes.map((n) => [n.id, n])), [model]);
   const marks = useMemo(() => {
     if (!lens) return null;
@@ -357,6 +381,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     if (force === true && edge && edge !== "deck" && innerWidth < 1280) setSide(edge);
     setOpen((cur) => {
       const next = { ...cur, [id]: force ?? !cur[id] };
+      if (next[id] && edge) setRecent((r) => (r[edge] === id ? r : { ...r, [edge]: id }));
       try { localStorage.setItem("pgrdf.graph.panels", JSON.stringify(next)); } catch { /* private mode */ }
       return next;
     });
@@ -584,6 +609,12 @@ export default function GraphApp({ chrome, theme, openInText }) {
         onPickShape={(iri) => { if (focusGraph) { setSelected(null); setTrail([{ kind: "schema", graph: focusGraph }, { kind: "iri", graph: focusGraph, iri }]); } }}
         onFocus={(g, iri) => { setSelected(null); setTrail([{ kind: "schema", graph: g }, { kind: "iri", graph: g, iri }]); }}/>,
     },
+    preds: {
+      num: level?.kind === "iri" && model.hidden?.preds ? `${model.hidden.preds} hidden` : level?.kind === "iri" ? flags.preset : null,
+      body: <PredsPanel flags={flags} onFlags={setFlags} hidden={model.hidden}
+        preds={level?.kind === "iri" && drill.for === levelKey && !drill.loading ? predList(drill) : null}
+        onPick={(p) => { const id = `h:${p.dir}:${p.p}`; if (nodeById.has(id)) { setSelected(id); if (phone) setSolo(null); } else say(`${LIB.abbreviate(p.p)} is not drawn: show it first`); }}/>,
+    },
     places: {
       num: places.length || null,
       body: <PlacesPanel list={places} isHere={(b) => isHere(b, trail, selected)} suggested={placeName} canSave={!cantSave} whyNot={cantSave}
@@ -610,7 +641,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const edgeOf = (id) => PANELS.find((p) => p.id === id)?.edge;
   const shown = (id) => (phone ? solo === id : open[id] && sideShown(edgeOf(id)));
   const panel = (def) => shown(def.id) && (
-    <Panel key={def.id} def={def} num={bodies[def.id].num} numBad={bodies[def.id].bad} tabs={bodies[def.id].tabs} onFold={() => toggle(def.id, false)}>
+    <Panel key={def.id} def={def} recent={recent[def.edge] === def.id} num={bodies[def.id].num} numBad={bodies[def.id].bad} tabs={bodies[def.id].tabs} onFold={() => toggle(def.id, false)}>
       {bodies[def.id].body}
     </Panel>
   );
@@ -633,6 +664,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
       ? model.edges.filter((e) => e.from === n.id || e.to === n.id).map((e) => ({ out: e.from === n.id, p: e.p, other: nodeById.get(e.from === n.id ? e.to : e.from) }))
       : null;
     if (level) return <DrillCard n={n} level={level} graph={graphRow} links={links} onDrill={() => drillInto(n)} quick={quick} running={running}
+      hidden={n.id === "c" ? model.hidden : null} onFlags={() => toggle("preds", true)}
       onRun={runQuick} openInText={openInText} toast={say}/>;
     if (n.kind === "graph") {
       const g = n.graph;
