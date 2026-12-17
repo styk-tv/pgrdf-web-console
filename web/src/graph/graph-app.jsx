@@ -1206,6 +1206,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
         : level.kind === "schema" && n.role === "class" && n.iri ? (expanded.has(n.iri) ? () => collapseTerm(n.iri) : () => void expandClass(n.iri)) : null}
       isExpanded={!!n.iri && expanded.has(n.iri)}
       onPick={(id) => setSelected(id)} onPickIri={pickIri} verdict={graphRow ? verdictOf(rel, graphRow.iri) : null}
+      alone={onMap && n.role === "class" && !links?.some((l) => l.other?.role === "class" && l.other.id !== n.id) ? { off: fullModel.folded?.preds.length || 0 } : null}
       onRun={runQuick} openInText={openInText} toast={say}/>;
     if (n.kind === "graph") {
       const g = n.graph;

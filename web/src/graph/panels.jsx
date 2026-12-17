@@ -335,7 +335,7 @@ export function ResultsPanel({ result, onPickIri, onDraw, onStage = null }) {
 
 // The card for a box below the catalog. What it offers depends on what the box is.
 const ROLE = { graph: "graph", class: "class", pred: "predicate", iri: "term", lit: "literal", blank: "blank node", hub: "group", more: "more links", page: "more instances" };
-export function DrillCard({ n, level, graph, links, words, rules, onDrill, quick, running, onRun, openInText, toast, hidden, onFlags, onExpand, isExpanded, onPick, onPickIri, verdict = null }) {
+export function DrillCard({ n, level, graph, links, words, rules, onDrill, quick, running, onRun, openInText, toast, hidden, onFlags, onExpand, isExpanded, onPick, onPickIri, verdict = null, alone = null }) {
   const name = n.iri || n.value;
   const closer = level && ((n.role === "class") || (n.role === "iri" && n.id !== "c"));
   // A long list of what the shapes ask opens in place for this box (not for the next one).
@@ -385,6 +385,10 @@ export function DrillCard({ n, level, graph, links, words, rules, onDrill, quick
         {isExpanded && n.folded > 0 && <><dt>folded</dt><dd>{n.folded} link{n.folded === 1 ? "" : "s"} by the predicate flags <button className="lnk" title="choose which links are drawn" onClick={onFlags}>change</button></dd></>}
         {isExpanded && n.notDrawn > 0 && <><dt>more</dt><dd>{n.notDrawn} not drawn ({EXPAND_PER_PRED} per predicate)</dd></>}
         {hidden?.preds > 0 && <><dt>hidden</dt><dd>{hidden.preds} predicate{hidden.preds === 1 ? "" : "s"} · {LIB.fullCount(hidden.links)} links <button className="lnk" title="choose which links are drawn" onClick={onFlags}>change</button></dd></>}
+        {/* A class on the map with no line: say why it stands alone rather than show nothing. */}
+        {alone && <><dt>links</dt><dd>none drawn to another class{alone.off > 0
+          ? <> · {alone.off} predicate{alone.off === 1 ? "" : "s"} left off this map <button className="lnk" title="choose which links are drawn" onClick={onFlags}>change</button></>
+          : <span className="dim"> · its instances link to no other class here</span>}</dd></>}
         <dt>in graph</dt><dd>{level.graph || <span className="dim">several (the rows span graphs)</span>}</dd>
       </dl>
       {links?.length > 0 && (
