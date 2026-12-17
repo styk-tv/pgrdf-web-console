@@ -4,7 +4,7 @@ import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
 import { typing } from "../shell/keys.js";
 import { catalogModel, lifecycle, localName, namespaceOf } from "./model.js";
-import { schemaModel, classMapModel, classModel, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, splitFrontier, frontierOf, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
+import { schemaModel, classMapModel, classModel, diffModel, diffBindings, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, splitFrontier, frontierOf, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { IMPORTS_LIMIT, importsFrom, importsQueries } from "./imports.js";
 import { relationsIndex, relationPairs, verdictOf, verdictWords, ago } from "./relations.js";
@@ -289,7 +289,10 @@ export default function GraphApp({ chrome, theme, openInText }) {
     setDrill({ for: levelKey, loading: true });
     (async () => {
       let next;
-      if (level.kind === "schema") {
+      if (level.kind === "diff") {
+        const o = await API.request(`/api/graphs/diff?a=${encodeURIComponent(level.a)}&b=${encodeURIComponent(level.b)}`, { signal: ac.signal });
+        next = { diff: o?.outcome === "result" ? o.data : null, error: o?.outcome === "result" ? null : why(o) };
+      } else if (level.kind === "schema") {
         const [c, p, m] = await Promise.all([
           API.shape(level.graph, "classes", { signal: ac.signal }),
           API.shape(level.graph, "predicates", { signal: ac.signal }),
@@ -342,6 +345,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
       return map?.nodes.length ? map : schemaModel(graphRow || { iri: level.graph }, d.classes, d.predicates, note);
     }
     if (level.kind === "class") return classModel(level.graph, level.cls, level.count, d.rows, note);
+    if (level.kind === "diff") return d.diff ? diffModel(d.diff, level.a, level.b) : { key: `diff:${level.a}:${level.b}:-`, nodes: [{ id: "c", kind: "door", label: "A ↔ B", sub: note || "reading…", val: "", w: 0, h: 38 }], edges: [] };
     if (level.kind === "rows") return pinned ? rowsModel(pinned.cols, pinned.rows, level.label) : { key: "rows:none", nodes: [], edges: [] };
     return expandModel(iriModel(level.graph, level.iri, d.out, d.in, note, d.degrees, flag), expanded, flag);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -532,10 +536,36 @@ export default function GraphApp({ chrome, theme, openInText }) {
 
   // Going one level closer: a graph → its schema; a class → its instances; a term → its links.
   // A predicate has no level of its own: it runs a query for some of its uses.
+  // The rows behind a box of the diff level, one page, into the results.
+  const diffRows = useCallback(async (n, side) => {
+    if (level?.kind !== "diff") return;
+    const q = new URLSearchParams({ a: level.a, b: level.b, side, page: "0" });
+    if (n.role === "dpred") q.set("predicate", n.iri);
+    if (n.role === "dclass") q.set("class", n.iri);
+    const label = `${side === "added" ? "only in B" : "only in A"}${n.iri && n.id !== "a" && n.id !== "b" ? ` · ${LIB.abbreviate(n.iri)}` : ""}`;
+    setRunning(true);
+    toggle("results", true);
+    const t0 = performance.now();
+    const o = await API.request(`/api/graphs/diff/rows?${q}`);
+    const ms = Math.round(performance.now() - t0);
+    setRunning(false);
+    if (!o) return;
+    if (o.outcome !== "result") { setResult({ cols: [], rows: [], count: 0, ms, label, error: LIB.outcomeLine(o) }); say(LIB.outcomeLine(o), "bad"); return; }
+    const rows = n.role === "dblank" ? o.data.rows.filter((r) => r.component) : o.data.rows;
+    const table = LIB.resultTable(diffBindings(rows), ["side", "s", "p", "o"]);
+    setResult({ ...table, count: table.rows.length, ms, label, capped: o.data.next_page != null });
+    note(`${label}: ${table.rows.length} rows · ${ms} ms${o.data.next_page != null ? " · first page" : ""}`, "ok");
+  }, [level, toggle, say, note]);
+
   const drillInto = useCallback((n) => {
     if (!n) return;
     if (!level) {
       if (n.kind === "graph" && n.iri) push({ kind: "schema", graph: n.iri });
+      return;
+    }
+    if (level.kind === "diff") {
+      if (n.id === "a" || n.id === "b") setTrail([{ kind: "schema", graph: n.iri }]);
+      else if (n.role === "dpred" || n.role === "dclass" || n.role === "dblank") void diffRows(n, n.removed >= n.added ? "removed" : "added");
       return;
     }
     if (n.role === "class") push({ kind: "class", graph: level.graph, cls: n.iri, count: n.n });
@@ -546,11 +576,21 @@ export default function GraphApp({ chrome, theme, openInText }) {
     else if (n.role === "pred" && n.iri && level.kind === "iri") void runQuery(drillQueries.along(level.graph, level.iri, n.iri, n.id.startsWith("h:in:") ? "in" : "out"), n.label);
     else if (n.role === "pred" && n.iri) void runQuery(drillQueries.uses(level.graph, n.iri), `uses of ${n.label}`);
     else if (n.role === "more") void runQuery(drillQueries.along(level.graph, level.iri, n.iri, n.dir), `${n.dir === "in" ? "links in" : "links out"}: ${n.iri}`);
-  }, [level, push, runQuery, say]);
+  }, [level, push, runQuery, say, diffRows]);
 
   // ─── selection ───
   // Clicking a namespace opens or closes it as well as selecting it.
-  const select = useCallback((id) => {
+  const [compareFrom, setCompareFrom] = useState(null);
+  const select = useCallback((id, mods = {}) => {
+    // Two graphs on the catalog: ⇧click the second (or "compare…" then a click) shows their difference.
+    const from = compareFrom || (mods.shift && selected?.startsWith("g:") ? selected.slice(2) : null);
+    if (!level && from && id?.startsWith("g:") && id.slice(2) !== from) {
+      setCompareFrom(null);
+      setSelected(null);
+      setTrail([{ kind: "diff", a: from, b: id.slice(2) }]);
+      return;
+    }
+    if (compareFrom && !id) setCompareFrom(null);
     setSelected(id);
     if (!id?.startsWith("ns:")) return;
     const ns = id.slice(3);
@@ -559,7 +599,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     const flip = (set, add) => { const next = new Set(set); add ? next.add(ns) : next.delete(ns); return next; };
     if (node.open) { setOpened((s) => flip(s, false)); setClosed((s) => flip(s, true)); }
     else { setClosed((s) => flip(s, false)); setOpened((s) => flip(s, true)); }
-  }, [model]);
+  }, [model, compareFrom, selected, level]);
   // A name picked in a list or a result: a graph is selected (or explored, below the
   // catalog); any other IRI is explored inside the graph on the stage, or copied.
   const pickIri = useCallback((iri) => {
@@ -570,7 +610,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     // Already drawn here: select its box (the camera flies there) and keep the drawing.
     const drawn = level ? model.nodes.find((n) => n.iri === iri && n.id !== "c") : null;
     if (drawn) { setSelected(drawn.id); return; }
-    if (level && drillable({ graph: level.graph, iri })) { push({ kind: "iri", graph: level.graph, iri }); return; }
+    if (level?.graph && drillable({ graph: level.graph, iri })) { push({ kind: "iri", graph: level.graph, iri }); return; }
     navigator.clipboard?.writeText(iri).then(() => say(`copied ${LIB.shortenMiddle(iri, 60)}`, "ok"), () => {});
   }, [graphs, level, push, say, model]);
 
@@ -750,6 +790,32 @@ export default function GraphApp({ chrome, theme, openInText }) {
       : level?.kind === "iri" && n.id !== "c" && !n.id.startsWith("h:") ? uniqueLinks(touching.map(linkOf).filter(Boolean))
       : level?.kind === "schema" && model.key.startsWith("map:") ? touching.map((e) => ({ out: e.from === n.id, p: e.p, other: nodeById.get(e.from === n.id ? e.to : e.from) }))
       : null;
+    if (level?.kind === "diff") {
+      const side = (k) => k === "removed" ? "only in A" : "only in B";
+      const ab = n.id === "a" || n.id === "b";
+      return (
+        <>
+          <h4><span>{n.id === "c" ? "difference" : ab ? `graph ${n.id.toUpperCase()}` : n.role === "dpred" ? "predicate" : n.role === "dclass" ? "type" : "blank nodes"}</span><span className="num">{n.val}</span></h4>
+          <div className="iri">{n.iri || n.label}</div>
+          <dl className="kv">
+            {n.id === "c" && <><dt>A</dt><dd>{level.a}</dd><dt>B</dt><dd>{level.b}</dd><dt>shared</dt><dd>{n.sub}</dd>
+              {model.left > 0 && <><dt>more</dt><dd>{model.left} predicates or types not drawn</dd></>}
+              {model.same && <><dt>verdict</dt><dd className="okc">the same triples (blank nodes compared by structure)</dd></>}</>}
+            {ab && <><dt>{side(n.side)}</dt><dd>{LIB.fullCount(n.n || 0)} triples</dd></>}
+            {!ab && n.id !== "c" && <><dt>only in A</dt><dd>{LIB.fullCount(n.removed || 0)}</dd><dt>only in B</dt><dd>{LIB.fullCount(n.added || 0)}</dd></>}
+          </dl>
+          <div className="dim">{drill.diff?.method}</div>
+          <div className="acts">
+            {ab && <button className="btn primary" disabled={running || !n.n} onClick={() => void diffRows(n, n.side)} title="the first page of these rows, in the results">rows ⟶</button>}
+            {!ab && n.id !== "c" && n.removed > 0 && <button className="btn primary" disabled={running} onClick={() => void diffRows(n, "removed")} title="rows only graph A holds">only in A ⟶</button>}
+            {!ab && n.id !== "c" && n.added > 0 && <button className="btn primary" disabled={running} onClick={() => void diffRows(n, "added")} title="rows only graph B holds">only in B ⟶</button>}
+            {ab && <button className="btn" onClick={() => setTrail([{ kind: "schema", graph: n.iri }])} title="this graph's class map">explore ⟶</button>}
+            {n.id === "c" && <button className="btn" onClick={() => setTrail([{ kind: "diff", a: level.b, b: level.a }])} title="swap A and B">swap</button>}
+            {n.iri && <button className="btn" onClick={() => navigator.clipboard?.writeText(n.iri).then(() => say("copied", "ok"), () => {})}>copy</button>}
+          </div>
+        </>
+      );
+    }
     if (level) return <DrillCard n={n} level={level} graph={graphRow} links={links} onDrill={() => drillInto(n)} quick={quick} running={running}
       hidden={n.id === "c" ? model.hidden : null} onFlags={() => toggle("preds", true)}
       onExpand={level.kind === "iri" && n.role === "iri" && n.iri ? (expanded.has(n.iri) ? () => collapseTerm(n.iri) : () => void expandTerms([n.iri])) : null}
@@ -805,6 +871,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
             ))}
             <button className="btn primary" onClick={() => drillInto(n)} title="its classes and predicates on the stage (Enter)">explore ⟶</button>
             <button className="btn" onClick={() => openInText(g.iri)} title="open this graph in the text workbench">open in text</button>
+            <button className={"btn" + (compareFrom === g.iri ? " primary" : "")} onClick={() => { setCompareFrom(compareFrom === g.iri ? null : g.iri); if (compareFrom !== g.iri) say("now click the graph to compare it with (or ⇧click it next time)"); }}
+              title="compare it with another graph: click this, then the other one (or ⇧click the other one)">{compareFrom === g.iri ? "comparing… click a graph" : "compare…"}</button>
           </div>
         </>
       );

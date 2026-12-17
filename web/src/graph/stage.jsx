@@ -467,7 +467,7 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
         }
         return;
       }
-      onSelectRef.current(d.kind === "node" ? d.n.id : null);
+      onSelectRef.current(d.kind === "node" ? d.n.id : null, { shift: e.shiftKey });
     };
     const onDbl = (e) => {
       // Pointer capture sends the double-click to the svg itself: find the box under the pointer.

@@ -27,6 +27,7 @@ const MOUSE = [
   ["click", "select a box; on a namespace, open or close it"],
   ["drag a box", "pin it where you drop it"],
   ["double-click", "a pinned box: unpin it · a term: add its links beside it"],
+  ["⇧click", "a second graph on the catalog: what differs between the two"],
   ["drag the stage", "move around; let go moving and it coasts"],
   ["two fingers", "trackpad: move around · pinch: zoom"],
   ["wheel", "mouse: zoom at the pointer (the view panel can change it)"],

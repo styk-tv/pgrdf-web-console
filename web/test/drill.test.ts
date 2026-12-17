@@ -294,3 +294,32 @@ test('the class map: links between classes, declared domain → range, the subcl
   assert.ok(all.nodes.some((n: { iri: string }) => n.iri === `${OWL}Class`));
   assert.ok(MAP_CLASSES >= 40);
 });
+
+test('two graphs compared: sides, the boxes that changed, and the trail in the address', async () => {
+  const { diffModel, diffBindings, ntTerm, trailToSearch, trailFromSearch, crumb } = await import('../src/graph/drill.js');
+  const m = diffModel({
+    ground: { added: 78, removed: 538, common: 0 },
+    components: { added: 0, removed: 158, common: 0, triples_added: 0, triples_removed: 850 },
+    by_predicate: [{ p: 'urn:p1', added: 10, removed: 239 }, { p: 'urn:p2', added: 5, removed: 0 }],
+    by_type: [{ class: 'urn:C', added: 3, removed: 85 }],
+  }, 'urn:a', 'urn:b');
+  const a = m.nodes.find((n: { id: string }) => n.id === 'a');
+  assert.equal(a.n, 538 + 850);
+  assert.ok(m.edges.some((e: { from: string; to: string; kind: string }) => e.from === 'a' && e.to === 'dp:urn:p1' && e.kind === 'gone'));
+  assert.ok(m.edges.some((e: { from: string; to: string; kind: string }) => e.from === 'b' && e.to === 'dp:urn:p1' && e.kind === 'new'));
+  assert.ok(!m.edges.some((e: { from: string; to: string }) => e.from === 'a' && e.to === 'dp:urn:p2'));
+  assert.ok(m.nodes.some((n: { id: string }) => n.id === 'dt:urn:C'));
+  assert.ok(m.nodes.some((n: { id: string }) => n.id === 'bn'));
+  assert.equal(ntTerm('"say \\"hi\\""@en'), 'say "hi"');
+  assert.deepEqual(diffBindings([{ side: 'added', subject: '<urn:s>', predicate: '<urn:p>', object: '"x"' }]), [{ side: 'only in B', s: 'urn:s', p: 'urn:p', o: 'x' }]);
+  const trail = [{ kind: 'diff', a: 'urn:a', b: 'urn:b' }];
+  assert.deepEqual(trailFromSearch(trailToSearch('', trail)), trail);
+  assert.equal(crumb(trail[0]), 'urn:a ↔ urn:b');
+});
+
+test('two graphs with the same short name are told apart by where they differ', async () => {
+  const { distinctNames } = await import('../src/graph/drill.js');
+  assert.deepEqual(distinctNames('urn:autopilot:slot:evo:shapes', 'urn:autopilot:slot:probe-record:shapes'), ['evo', 'probe-record']);
+  assert.deepEqual(distinctNames('urn:x:a', 'urn:y:b'), ['a', 'b']);
+  assert.deepEqual(distinctNames('http://e.org/v1/onto.ttl', 'http://e.org/v2/onto.ttl'), ['v1', 'v2']);
+});

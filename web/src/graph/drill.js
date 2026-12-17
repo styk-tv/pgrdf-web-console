@@ -84,12 +84,13 @@ export function whereFrom(outRows, inRows, focus = null) {
 
 // Whether a level can be asked for at all: every name in it must be writable in SPARQL.
 export function drillable(level) {
-  return [level.graph, level.cls, level.iri].filter(Boolean).every(sparqlSafe);
+  return [level.graph, level.cls, level.iri, level.a, level.b].filter(Boolean).every(sparqlSafe);
 }
 
 // A label for each step of the trail.
 export function crumb(level) {
   if (level.kind === "rows") return `rows: ${level.label}`;
+  if (level.kind === "diff") return distinctNames(level.a, level.b).join(" ↔ ");
   if (level.kind === "schema") return short(level.graph);
   if (level.kind === "class") return short(level.cls);
   return short(level.iri);
@@ -423,7 +424,7 @@ export function trailToSearch(search, trail) {
   // Drawn rows are data, not a place: the address keeps the trail up to them.
   for (const l of trail) {
     if (l.kind === "rows") break;
-    params.append("at", l.kind === "schema" ? `g:${l.graph}` : l.kind === "class" ? `c:${l.cls}` : `t:${l.iri}`);
+    params.append("at", l.kind === "diff" ? `d:${l.a} ${l.b}` : l.kind === "schema" ? `g:${l.graph}` : l.kind === "class" ? `c:${l.cls}` : `t:${l.iri}`);
   }
   const s = params.toString();
   return s ? `?${s}` : "";
@@ -437,7 +438,8 @@ export function trailFromSearch(search) {
     if (cut < 1) continue;
     const kind = at.slice(0, cut);
     const name = at.slice(cut + 1);
-    if (kind === "g") { graph = name; out.push({ kind: "schema", graph }); }
+    if (kind === "d" && !out.length) { const [a, b] = name.split(" "); if (a && b) out.push({ kind: "diff", a, b }); }
+    else if (kind === "g") { graph = name; out.push({ kind: "schema", graph }); }
     else if (graph && kind === "c") out.push({ kind: "class", graph, cls: name });
     else if (graph && kind === "t") out.push({ kind: "iri", graph, iri: name });
   }
@@ -446,6 +448,76 @@ export function trailFromSearch(search) {
   return ok < 0 ? out.slice(-12) : out.slice(0, ok).slice(-12);
 }
 
+
+// ─── two graphs compared ───
+// The engine's difference between graph A and graph B: what only A holds (removed, going
+// from A to B), what only B holds (added), and what they share. A box per predicate and per
+// type that changed, joined to the side it changed on; blank-node structures compared whole.
+export const DIFF_SHOWN = 24;
+
+/** Two names told apart: where their short forms match, the part where the IRIs differ. */
+export function distinctNames(a, b) {
+  const sa = short(a);
+  const sb = short(b);
+  if (sa !== sb) return [sa, sb];
+  const sep = /[:/#]/;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  while (i > 0 && !sep.test(a[i - 1])) i--;
+  let j = 0;
+  while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+  while (j > 0 && !sep.test(a[a.length - j])) j--;
+  const x = a.slice(i, a.length - j).replace(/[:/#]+$/, "");
+  const y = b.slice(i, b.length - j).replace(/[:/#]+$/, "");
+  return x && y ? [x, y] : [a, b];
+}
+
+export function diffModel(diff, a, b) {
+  const d = diff || {};
+  const g = d.ground || {};
+  const c = d.components || {};
+  const names = distinctNames(a, b);
+  const removed = (g.removed || 0) + (c.triples_removed || 0);
+  const added = (g.added || 0) + (c.triples_added || 0);
+  const nodes = [
+    { id: "c", kind: "door", role: "diff", label: "A ↔ B", sub: `${compactCount(g.common || 0)} triples in common`, val: "", w: 0, h: 38 },
+    { id: "a", kind: "graph", role: "graph", side: "removed", iri: a, label: `A · ${names[0]}`, sub: `${compactCount(removed)} only in A`, val: "", n: removed, w: 0, h: 34, state: removed ? "failing" : "validated" },
+    { id: "b", kind: "graph", role: "graph", side: "added", iri: b, label: `B · ${names[1]}`, sub: `${compactCount(added)} only in B`, val: "", n: added, w: 0, h: 34, state: added ? "materialized" : "validated" },
+  ];
+  const edges = [{ id: "c>a", from: "c", to: "a" }, { id: "c>b", from: "c", to: "b" }];
+  const part = (rows, key, role, prefix) => {
+    const top = [...(rows || [])].sort((x, y) => (y.added + y.removed) - (x.added + x.removed)).slice(0, DIFF_SHOWN);
+    for (const r of top) {
+      const iri = r[key];
+      const id = `${prefix}:${iri}`;
+      nodes.push({ id, kind: "graph", role, iri, label: short(iri), sub: `+${compactCount(r.added || 0)}  −${compactCount(r.removed || 0)}`, val: compactCount((r.added || 0) + (r.removed || 0)), n: (r.added || 0) + (r.removed || 0), added: r.added || 0, removed: r.removed || 0, w: 0, h: 30, state: role });
+      if (r.removed) edges.push({ id: `a>${id}`, from: "a", to: id, kind: "gone" });
+      if (r.added) edges.push({ id: `b>${id}`, from: "b", to: id, kind: "new" });
+    }
+    return (rows || []).length - top.length;
+  };
+  const leftP = part(d.by_predicate, "p", "dpred", "dp");
+  const leftT = part(d.by_type, "class", "dclass", "dt");
+  if (c.added || c.removed) {
+    nodes.push({ id: "bn", kind: "graph", role: "dblank", label: "blank-node structures", sub: `+${c.added || 0}  −${c.removed || 0} · ${c.common || 0} same`, val: "", w: 0, h: 30, state: "blank", added: c.added || 0, removed: c.removed || 0 });
+    if (c.removed) edges.push({ id: "a>bn", from: "a", to: "bn", kind: "gone" });
+    if (c.added) edges.push({ id: "b>bn", from: "b", to: "bn", kind: "new" });
+  }
+  sizeNodes(nodes);
+  return { key: `diff:${a}:${b}:${nodes.length}`, nodes, edges, left: leftP + leftT + (d.by_predicate_omitted || 0) + (d.by_type_omitted || 0), same: !added && !removed };
+}
+
+/** An N-Triples term as the console shows it: an IRI bare, a literal its text, a blank node as is. */
+export function ntTerm(t) {
+  if (typeof t !== "string") return "";
+  if (t.startsWith("<") && t.endsWith(">")) return t.slice(1, -1);
+  const lit = /^"((?:[^"\\]|\\.)*)"(?:@[\w-]+|\^\^<[^>]*>)?$/s.exec(t);
+  if (lit) return lit[1].replace(/\\(["\\nrt])/g, (_, ch) => ({ n: "\n", r: "\r", t: "\t" }[ch] ?? ch));
+  return t;
+}
+
+/** Diff rows as query bindings: side, s, p, o. */
+export const diffBindings = (rows) => (rows || []).map((r) => ({ side: r.side === "added" ? "only in B" : "only in A", s: ntTerm(r.subject), p: ntTerm(r.predicate), o: ntTerm(r.object) }));
 
 // ─── expand in place ───
 // A term's links joined into the drawing already on the stage: new boxes start beside the
