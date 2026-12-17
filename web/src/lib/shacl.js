@@ -400,6 +400,28 @@ export function badgesFrom({ shapes = [], layers = {} } = {}) {
   return out;
 }
 
+/**
+ * The links the shapes constrain: for each class a shape targets, each predicate one of its
+ * property shapes walks forward (an inverse or longer path is left out), with the constraints
+ * as lines. Map "classIRI predicateIRI" → ["minCount 1", "datatype xsd:string", …].
+ */
+export function constrainedLinks({ shapes = [] } = {}) {
+  const out = new Map();
+  for (const s of shapes) {
+    if (s.deactivated) continue;
+    const classes = (s.targets || []).filter((t) => t.kind === 'class').map((t) => t.value);
+    for (const p of s.properties || []) {
+      if (!p.predicate || p.inverse || p.deactivated) continue;
+      const lines = (p.constraints || []).map((c) => `${c.component} ${c.text}`.trim());
+      for (const c of classes) {
+        const k = `${c} ${p.predicate}`;
+        out.set(k, [...(out.get(k) || []), ...lines]);
+      }
+    }
+  }
+  return out;
+}
+
 /** A badge as the stage draws it ("C3 T2 R1", or "target" alone) and its tooltip line. */
 export function badgeText(counts) {
   const parts = BADGE_LAYERS.filter((l) => counts?.[l.key]).map((l) => `${l.letter}${counts[l.key]}`);

@@ -9,6 +9,7 @@ import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQu
 import { Stage } from "./stage.jsx";
 import { SECTION_HOPS, isolate, widen } from "./section.js";
 import { whereParts } from "./where.js";
+import { lensEdges, lensHubs } from "./lens.js";
 import { cardBelow, sheetHeight } from "./room.js";
 import { describe, isAt, readVisited, remember, writeVisited } from "./visited.js";
 import { IMPORTS_LIMIT, importsFrom, importsQueries } from "./imports.js";
@@ -468,6 +469,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
     note("the section moved to the selection");
   }, [selected, section, model, fullModel, levelKey, note]);
   const nodeById = useMemo(() => new Map(model.nodes.map((n) => [n.id, n])), [model]);
+  // The links the lens's shapes constrain: on a class map its edges, at a term its predicate boxes.
+  const lensLinks = useMemo(() => (lens?.links ? { edges: lensEdges(model, lens.links), hubs: lensHubs(model, lens.links) } : null), [lens, model]);
   const lensMarks = useMemo(() => {
     if (!lens) return null;
     const out = new Map();
@@ -475,9 +478,10 @@ export default function GraphApp({ chrome, theme, openInText }) {
       if (!n.iri) continue;
       if (lens.failing?.has(n.iri)) out.set(n.id, "lens-fail");
       else if (lens.targets.has(n.iri)) out.set(n.id, "lens-target");
+      else if (lensLinks?.hubs.has(n.id)) out.set(n.id, "lens-path");
     }
     return out;
-  }, [lens, model]);
+  }, [lens, model, lensLinks]);
   // A graph the engine is working on pulses: its box, or the closed namespace that holds it.
   const marks = useMemo(() => busyMarks(model.nodes, busy, lensMarks), [busy, lensMarks, model]);
   // With the lens on, a targeted class's box carries a badge: its constraints, layer by layer.
@@ -1219,7 +1223,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
 
   return (
     <div className={"kframe" + (bare ? " bare" : "") + (phone ? " phone" : "") + (phone && solo ? " solo" : "")} data-theme-name={theme}>
-      <Stage model={model} label={level ? crumb(level) : "every graph"} place={(levelKey || "catalog") + (model.key.startsWith("map:") ? "|map" : "")} selected={selected} onSelect={(id, mods) => { anchorRef.current = null; select(id, mods); }} room={room} mini={prefs.minimap && !bare && !phone} fitSignal={fitSignal} marks={marks} badges={badges} navRef={navRef}
+      <Stage model={model} edgeMarks={lensLinks?.edges} label={level ? crumb(level) : "every graph"} place={(levelKey || "catalog") + (model.key.startsWith("map:") ? "|map" : "")} selected={selected} onSelect={(id, mods) => { anchorRef.current = null; select(id, mods); }} room={room} mini={prefs.minimap && !bare && !phone} fitSignal={fitSignal} marks={marks} badges={badges} navRef={navRef}
         prefs={prefs}
         onSettle={onSettle}
         onDouble={(id) => {
@@ -1375,6 +1379,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
           <span className="led ask"/>lens · {LIB.shortenMiddle(lens.shapes, 34)} · {lens.targets.size} target{lens.targets.size === 1 ? "" : "s"}
           {lens.failing?.size ? <span className="badc"> · {lens.failing.size} failing</span> : null}
           {lensMarks && <span className="dim"> · {lensMarks.size} on the stage</span>}
+          {lensLinks && lensLinks.edges.size + lensLinks.hubs.size > 0 && <span className="dim"> · {lensLinks.edges.size + lensLinks.hubs.size} constrained link{lensLinks.edges.size + lensLinks.hubs.size === 1 ? "" : "s"}</span>}
           <button className="ico" title="take the lens off" onClick={() => setLens(null)}>×</button>
         </div>
       )}

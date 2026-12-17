@@ -30,7 +30,7 @@ const spoken = (n) => {
   return [ROLE_WORD[n.role] || KIND_WORD[n.kind] || "box", name.length > 120 ? `${name.slice(0, 117)}…` : name, n.sub, n.val].filter(Boolean).join(", ");
 };
 
-export function Stage({ model, place = "catalog", label = "the stage", selected, onSelect, onDouble, onSettle, room, focusRoom, fitSignal, onReady, marks, badges, navRef, mini = false, prefs = DEFAULTS }) {
+export function Stage({ model, edgeMarks = null, place = "catalog", label = "the stage", selected, onSelect, onDouble, onSettle, room, focusRoom, fitSignal, onReady, marks, badges, navRef, mini = false, prefs = DEFAULTS }) {
   const lastPlace = useRef(null);
   const svgRef = useRef(null);
   const worldRef = useRef(null);
@@ -728,11 +728,12 @@ export function Stage({ model, place = "catalog", label = "the stage", selected,
             <path
               key={e.id}
               ref={(el) => (el ? els.current.edges.set(e.id, el) : els.current.edges.delete(e.id))}
-              className={"k-edge" + (e.kind ? ` ${e.kind}` : "") + (lit.has(e.id) ? " hl" : "")}
+              className={"k-edge" + (e.kind ? ` ${e.kind}` : "") + (lit.has(e.id) ? " hl" : "") + (edgeMarks?.has(e.id) ? " lens-path" : "")}
               markerEnd="url(#k-arr)"
             >
-              {e.kind === "imports" && <title>owl:imports</title>}
-              {e.title && <title>{e.title}</title>}
+              {(e.kind === "imports" || e.title || edgeMarks?.has(e.id)) && (
+                <title>{[e.kind === "imports" ? "owl:imports" : null, e.title, edgeMarks?.has(e.id) ? `constrained by the lens's shapes:\n${edgeMarks.get(e.id).join("\n")}` : null].filter(Boolean).join("\n")}</title>
+              )}
             </path>
           ))}
         </g>

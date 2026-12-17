@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { pressable } from "./press.js";
 import * as API from "../lib/api.js";
 import * as LIB from "../lib/lib.js";
-import { badgesFrom, LAYERS, layersFrom, resultsFrom, shapeQueries } from "../lib/shacl.js";
+import { badgesFrom, constrainedLinks, LAYERS, layersFrom, resultsFrom, shapeQueries } from "../lib/shacl.js";
 import { namespaceOf, localName } from "./model.js";
 
 // The SHACL layers of the graph in focus: what its shapes target, how many values they allow,
@@ -120,6 +120,7 @@ function ShaclBody({ graphIri, graphs, readOnly, onPickGraph, onPickShape, onFoc
   const classTargets = new Set(read.shapes.flatMap((s) => (s.targets || []).filter((t) => t.kind === "class").map((t) => t.value)));
   const lensOn = lens?.shapes === graphIri;
   const badges = badgesFrom(read);
+  const links = constrainedLinks(read);
   const validate = async () => {
     if (!armed) { setArmed(true); return; }
     setArmed(false);
@@ -130,7 +131,7 @@ function ShaclBody({ graphIri, graphs, readOnly, onPickGraph, onPickShape, onFoc
     const results = resultsFrom(o);
     setJudged({ verdict: o.data?.verdict, results, data: dataGraph });
     // The failing nodes join the lens, so they show red wherever they are drawn.
-    onLens?.({ shapes: graphIri, targets: classTargets, badges, failing: new Set(results.map((r) => r.focus).filter(isIri)) });
+    onLens?.({ shapes: graphIri, targets: classTargets, badges, links, failing: new Set(results.map((r) => r.focus).filter(isIri)) });
     toast?.(`validated ${short(dataGraph)}: ${o.data?.verdict ?? `${results.length} results`}`, results.length ? "bad" : "ok");
   };
 
@@ -140,7 +141,7 @@ function ShaclBody({ graphIri, graphs, readOnly, onPickGraph, onPickShape, onFoc
       <div className="acts" style={{ marginBottom: 4 }}>
         <button className={"btn" + (lensOn ? " primary" : "")} disabled={!classTargets.size}
           title={classTargets.size ? "mark the classes these shapes target wherever they appear on the stage" : "these shapes target no class"}
-          onClick={() => onLens?.(lensOn ? null : { shapes: graphIri, targets: classTargets, badges, failing: null })}>
+          onClick={() => onLens?.(lensOn ? null : { shapes: graphIri, targets: classTargets, badges, links, failing: null })}>
           {lensOn ? "lens on" : "lens"} · {classTargets.size} class{classTargets.size === 1 ? "" : "es"}
         </button>
       </div>

@@ -239,7 +239,7 @@ export function classMapModel(graph, part, counts = null, flag = null) {
     const label = e.kind === "sub" ? "" : `${short(ps[0])}${ps.length > 1 ? ` +${ps.length - 1}` : ""}${e.kind === "uses" && e.n ? ` · ${compactCount(e.n)}` : ""}`;
     const title = e.kind === "sub" ? `${short(e.from)} is a kind of ${short(e.to)}`
       : `${ps.map((p) => `${short(p)}${e.kind === "uses" ? ` (${e.ps.get(p)} links)` : " (declared domain → range)"}`).join("\n")}`;
-    edges.push({ id: `m:${e.kind}:${e.from}>${e.to}`, from: `class:${e.from}`, to: `class:${e.to}`, kind: e.kind === "uses" ? "rel" : e.kind === "decl" ? "rel decl" : "sub", p: ps[0], label, title });
+    edges.push({ id: `m:${e.kind}:${e.from}>${e.to}`, from: `class:${e.from}`, to: `class:${e.to}`, kind: e.kind === "uses" ? "rel" : e.kind === "decl" ? "rel decl" : "sub", p: ps[0], ps, label, title });
   }
   // The subclass tree reads top-down: each class a row below its superclass.
   const layers = subLayers(edges);

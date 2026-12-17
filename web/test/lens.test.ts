@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { constrainedLinks } from '../src/lib/shacl.js';
+import { lensEdges, lensHubs } from '../src/graph/lens.js';
+import { iriModel } from '../src/graph/drill.js';
+
+const FOAF = 'http://xmlns.com/foaf/0.1/';
+const T = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
+const read = {
+  shapes: [
+    { iri: 'urn:PersonShape', targets: [{ kind: 'class', value: `${FOAF}Person` }], properties: [
+      { iri: 'urn:p1', predicate: `${FOAF}name`, constraints: [{ component: 'minCount', text: '1' }, { component: 'datatype', text: 'xsd:string' }] },
+      { iri: 'urn:p2', predicate: `${FOAF}knows`, inverse: true, constraints: [{ component: 'class', text: 'foaf:Person' }] },
+    ] },
+    { iri: 'urn:Off', deactivated: true, targets: [{ kind: 'class', value: `${FOAF}Person` }], properties: [{ iri: 'urn:p3', predicate: `${FOAF}age`, constraints: [] }] },
+  ],
+};
+
+test('the links a lens constrains: forward predicates of the classes its shapes target', () => {
+  const links = constrainedLinks(read);
+  assert.deepEqual([...links.keys()], [`${FOAF}Person ${FOAF}name`], 'an inverse path and a deactivated shape are left out');
+  assert.deepEqual(links.get(`${FOAF}Person ${FOAF}name`), ['minCount 1', 'datatype xsd:string']);
+});
+
+test('on a class map the constrained link is marked; a subclass line is not', () => {
+  const links = new Map([[`${FOAF}Person ${FOAF}knows`, ['class foaf:Person']]]);
+  const model = { nodes: [], edges: [
+    { id: 'e1', from: `class:${FOAF}Person`, to: `class:${FOAF}Person`, kind: 'rel', p: `${FOAF}knows`, ps: [`${FOAF}knows`] },
+    { id: 'e2', from: `class:${FOAF}Person`, to: `class:${FOAF}Agent`, kind: 'sub', p: 'x' },
+    { id: 'e3', from: `class:${FOAF}Organization`, to: `class:${FOAF}Person`, kind: 'rel', p: `${FOAF}knows` },
+  ] };
+  const marked = lensEdges(model, links);
+  assert.deepEqual([...marked.keys()], ['e1']);
+  assert.equal(marked.get('e1')[0], 'foaf:knows: class foaf:Person');
+});
+
+test('at a term of a targeted class, its constrained predicate boxes are marked', () => {
+  const links = constrainedLinks(read);
+  const out = [{ p: T, o: `${FOAF}Person` }, { p: `${FOAF}name`, o: 'Ada', dt: 'http://www.w3.org/2001/XMLSchema#string', lang: '' }, { p: `${FOAF}age`, o: '36', dt: 'http://www.w3.org/2001/XMLSchema#integer', lang: '' }];
+  const m = iriModel('urn:g', 'urn:ada', out, [], '');
+  assert.deepEqual([...lensHubs(m, links).keys()], [`h:out:${FOAF}name`], 'through its rdf:type group');
+  const tagged = Object.assign((p: string) => (p === T ? 'tag' : 'show'), { sig: 't' });
+  const mt = iriModel('urn:g', 'urn:ada', out, [], '', null, tagged);
+  assert.deepEqual([...lensHubs(mt, links).keys()], [`h:out:${FOAF}name`], 'through the tags on its box');
+  assert.equal(lensHubs(m, new Map()).size, 0);
+});
