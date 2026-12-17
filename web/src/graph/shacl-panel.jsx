@@ -11,6 +11,8 @@ import { namespaceOf, localName } from "./model.js";
 // are none. Validation (a write: it records its verdict) judges a data graph against them.
 
 const SHOWN = 40;
+// Above this many constraint rows, a field narrows them.
+const NARROW_FROM = 12;
 const SEVERITY_LED = { Violation: "bad", Warning: "warn", Info: "cool" };
 const short = (iri) => {
   if (!iri) return "";
@@ -85,12 +87,15 @@ function ShaclBody({ graphIri, graphs, judgedBy = [], readOnly, onPickGraph, onP
   const [applies, setApplies] = useState({ for: null });
   // The verdicts list shows a dozen until asked for all.
   const [allVerdicts, setAllVerdicts] = useState(false);
+  // Many shapes: a field narrows every layer to the rows that hold its words.
+  const [narrow, setNarrow] = useState("");
 
   // The shapes are read when the panel is open and the focus changes.
   useEffect(() => {
     setArmed(false);
     setJudged(null);
     setApplies({ for: null });
+    setNarrow("");
     if (!graphIri) return undefined;
     const qs = shapeQueries(graphIri);
     if (!qs.length) { setRead({ for: graphIri, error: "this name cannot be written in a SPARQL query" }); return undefined; }
@@ -123,6 +128,9 @@ function ShaclBody({ graphIri, graphs, judgedBy = [], readOnly, onPickGraph, onP
   if (!read.shapes?.length) return <><div className="dim">No SHACL shapes in this graph.</div>{suggest}</>;
 
   const targeted = read.shapes.filter((s) => s.targets?.length).length;
+  const shaped = LAYERS.filter((l) => l.key !== "results").map((l) => read.layers?.[l.key] || []);
+  const rowCount = shaped.reduce((a, xs) => a + xs.length, 0);
+  const shownCount = narrow.trim() ? shaped.reduce((a, xs) => a + xs.filter((x) => LIB.matches(`${x.shape || ""} ${x.path || ""} ${x.component || ""} ${x.text || ""}`, narrow)).length, 0) : rowCount;
   // What the lens marks: the classes and the named nodes the shapes target.
   const made = { ...lensFromRead(read, graphIri), at: read.at };
   const classTargets = made.targets;
@@ -213,11 +221,20 @@ function ShaclBody({ graphIri, graphs, judgedBy = [], readOnly, onPickGraph, onP
       )}
       {read.capped && <div className="warnc">The reads were capped: some constraints may be missing.</div>}
       {read.incompleteLists?.length > 0 && <div className="warnc">{read.incompleteLists.length} list{read.incompleteLists.length === 1 ? "" : "s"} could not be read to the end.</div>}
+      {rowCount > NARROW_FROM && (
+        <div className="k-preds-find">
+          <input className="field" type="search" value={narrow} placeholder={`narrow ${rowCount} constraints`}
+            aria-label="show only the constraints whose shape, path or rule holds these words" onChange={(e) => setNarrow(e.target.value)}/>
+          {narrow.trim() && <span className="dim">{shownCount}</span>}
+        </div>
+      )}
       {LAYERS.filter((l) => l.key !== "results").map((layer) => {
-        const entries = read.layers?.[layer.key] || [];
+        const all = read.layers?.[layer.key] || [];
+        const entries = narrow.trim() ? all.filter((x) => LIB.matches(`${x.shape || ""} ${x.path || ""} ${x.component || ""} ${x.text || ""}`, narrow)) : all;
+        if (narrow.trim() && !entries.length) return null;
         return (
           <React.Fragment key={layer.key}>
-            <div className="subh">{layer.label} · {entries.length}</div>
+            <div className="subh">{layer.label} · {narrow.trim() ? `${entries.length} of ${all.length}` : all.length}</div>
             {!entries.length && <div className="dim">none in this graph</div>}
             {entries.slice(0, SHOWN).map((x, i) => (
               <div key={i} className={"row" + (isIri(x.shape) ? " click" : "")} {...pressable(() => onPickShape(x.shape), isIri(x.shape))}
