@@ -314,6 +314,25 @@ test('the class map: links between classes, declared domain → range, the subcl
   assert.ok(MAP_CLASSES >= 40);
 });
 
+test('the class map: a class with instances but no class-to-class link still gets a box; RDF/RDFS/OWL metaclasses do not', async () => {
+  const { classMapModel } = await import('../src/graph/drill.js');
+  const { flagger, DEFAULT_FLAGS } = await import('../src/graph/flags.js');
+  const OWL = 'http://www.w3.org/2002/07/owl#';
+  const SKOS = 'http://www.w3.org/2004/02/skos/core#';
+  // A data graph whose instances hold only literals: no links at all, two declared classes.
+  const part = { links: [], declared: [['urn:p', 'urn:Decl', 'urn:Decl2']], subclass: [], truncated: [] };
+  const counts = [[`${OWL}Thing`, 6], [`${OWL}Class`, 2], ['urn:slot', 2], ['urn:type', 2], [`${SKOS}Concept`, 3], ['urn:none', 0]];
+  const m = classMapModel({ iri: 'urn:g' }, part, counts, flagger(DEFAULT_FLAGS));
+  const iris = m.nodes.map((n: { iri: string }) => n.iri).sort();
+  assert.deepEqual(iris, [`${SKOS}Concept`, 'urn:Decl', 'urn:Decl2', 'urn:slot', 'urn:type']);
+  assert.equal(m.nodes.find((n: { iri: string }) => n.iri === 'urn:slot').val, '2');
+  // Linked classes still rank first when the map is full.
+  const many = Array.from({ length: 200 }, (_, i) => [`urn:lone${i}`, 1000 + i]);
+  const full = classMapModel({ iri: 'urn:g' }, part, many, flagger(DEFAULT_FLAGS));
+  assert.ok(full.nodes.some((n: { iri: string }) => n.iri === 'urn:Decl'));
+  assert.ok(full.left > 0);
+});
+
 test('two graphs compared: sides, the boxes that changed, and the trail in the address', async () => {
   const { diffModel, diffBindings, ntTerm, trailToSearch, trailFromSearch, crumb } = await import('../src/graph/drill.js');
   const m = diffModel({

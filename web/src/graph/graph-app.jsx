@@ -1462,7 +1462,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
         <div className="k-lens" title={`${lens.shapes}${lens.at ? `\nread at ${new Date(lens.at).toLocaleTimeString()} (kept for this tab; the SHACL panel reads it again)` : ""}`}>
           <span className="led ask"/><span>lens<span className="iri"> · {LIB.shortenMiddle(lens.shapes, 34)}</span> · {lens.targets.size} target{lens.targets.size === 1 ? "" : "s"}</span>
           {lens.failing?.size ? <span className="badc"> · {lens.failing.size} failing</span> : null}
-          {lensMarks && <span className="dim"> · {lensMarks.size ? "" : "0 on the stage"}</span>}
+          {lensMarks && <span className="dim" title={lensMarks.size ? undefined : "none of the classes or nodes its shapes target is drawn on this level — on the catalog, the graphs that hold them are ringed"}> · {lensMarks.size ? "" : "0 on the stage"}</span>}
           {lensMarks?.size > 0 && (
             <button className="lnk" title={"select the next one it marks and fly there (⇧-click: the one before)"}
               onClick={(e) => { const id = nextMark([...lensMarks.keys()], selected, e.shiftKey); if (id === selected) navRef.current?.frame?.(); else select(id); }}>{lensMarks.size} on the stage</button>

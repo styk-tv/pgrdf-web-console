@@ -190,6 +190,7 @@ export function schemaModel(graph, classes, predicates, note = "") {
 // fold (owl:Class —rdfs:domain→ …) are meta, not the map: they are left out.
 export const MAP_CLASSES = 80;
 const SUBCLASS = `${NS.rdfs}subClassOf`;
+const META = [NS.rdf, NS.rdfs, NS.owl];
 const isDatatype = (t) => typeof t === "string" && (t.startsWith(NS.xsd) || t === `${NS.rdfs}Literal` || t === `${NS.rdf}langString` || t === `${NS.rdf}PlainLiteral` || t === `${NS.rdf}HTML` || t === `${NS.rdf}XMLLiteral`);
 
 export function classMapModel(graph, part, counts = null, flag = null) {
@@ -225,8 +226,15 @@ export function classMapModel(graph, part, counts = null, flag = null) {
   for (const [c, sup] of part?.subclass || []) add(c, sup, "sub", SUBCLASS);
 
   const count = new Map((counts || []).map(([iri, n]) => [iri, Number(n) || 0]));
+  // A class with instances but no link to another class (its instances hold only literals)
+  // still gets a box: a reader, or a lens targeting it, would otherwise find nothing.
+  // RDF, RDFS and OWL metaclasses (owl:Class, rdf:Property, …) describe, they are not the map.
+  for (const [iri, n] of count) {
+    if (n > 0 && isIri(iri) && !degree.has(iri) && !META.some((ns) => iri.startsWith(ns))) degree.set(iri, 0);
+  }
   const all = [...degree.keys()];
-  const rank = (c) => (count.get(c) || 0) + 1000 * (degree.get(c) || 0);
+  // Linked classes first (the map is how classes connect), then the lone ones, biggest first.
+  const rank = (c) => (degree.get(c) ? 1e12 : 0) + (count.get(c) || 0) + 1000 * (degree.get(c) || 0);
   const kept = new Set(all.sort((a, b) => rank(b) - rank(a)).slice(0, MAP_CLASSES));
   const nodes = [...kept].map((iri) => {
     const n = count.get(iri);
