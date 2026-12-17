@@ -35,8 +35,14 @@ Needs **pgRDF 0.6.42 or later**. The console reads the engine's public SQL surfa
     named nodes those shapes target wherever they appear, with a badge per layer, and dashes
     the links and predicates they constrain. A box's card says what the shapes ask of it, and
     so do the rows of a constrained predicate; the line under the trail says when the shapes
-    judge the class or term in view. The lens stays on across a reload in the same tab. It
-    only reads: nothing is validated or written.
+    judge the class or term in view. On the catalog it rings the graphs where the shapes apply.
+    The panel also lists the verdicts the engine recorded against the shapes, failing ones
+    first; the record keeps how many results, not which nodes. The lens stays on across a
+    reload in the same tab, and a saved place keeps its lens. It only reads: nothing is
+    validated or written.
+  - A level inside a graph that holds inferred triples says so on its line ("incl. N
+    inferred"): its counts and links include them, since SPARQL cannot yet tell an inferred
+    triple from a stored one.
   - `i` goes to any IRI (straight there when one graph holds it), or finds a term by its label
     in the graph in focus. `1`–`9` run ready-made queries; their rows land in the results
     deck, where they can be sorted, narrowed, drawn on the stage or saved as CSV. A term

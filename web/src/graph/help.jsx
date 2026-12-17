@@ -45,7 +45,7 @@ const MOUSE = [
 ];
 const LIGHTS = [
   ["cool", "ingested: loaded, not yet materialized"],
-  ["teal", "materialized: inferences computed (or a predicate)"],
+  ["teal", "materialized (or a predicate): “incl. N inferred”"],
   ["ok", "conforms: the engine's last validation passed"],
   ["bad", "fails: the engine's last validation found results"],
   ["warn", "locked: no more changes"],
@@ -95,7 +95,7 @@ export function Help({ onClose }) {
             <div className="subh">lines</div>
             <dl className="kv">{LINES.map(([cls, v]) => <React.Fragment key={cls}><dt><svg width="26" height="8" aria-hidden="true"><path className={`k-edge ${cls}`} d="M1,4 H25"/></svg></dt><dd>{v}</dd></React.Fragment>)}</dl>
             <div className="subh">shacl lens badge</div>
-            <p className="dim">A class the chosen shapes target carries its constraints per layer: <b>C</b> cardinality · <b>T</b> value type · <b>R</b> range &amp; string · <b>L</b> enumerations &amp; logic · <b>P</b> property pairs &amp; SPARQL. A node targeted by name carries one too. The pill's “N on the stage” walks what it marks.</p>
+            <p className="dim">A class the chosen shapes target carries its constraints per layer: <b>C</b> cardinality · <b>T</b> value type · <b>R</b> range &amp; string · <b>L</b> enumerations &amp; logic · <b>P</b> property pairs &amp; SPARQL. A node targeted by name carries one too. The pill's “N on the stage” walks what it marks; on the catalog, the graphs it applies to are ringed.</p>
           </section>
         </div>
       </div>
