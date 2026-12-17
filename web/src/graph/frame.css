@@ -297,7 +297,10 @@
 .kframe.bare .k-lens { display: none; }
 
 .k-card .links { margin: 4px 0 2px; padding-top: 4px; border-top: 1px solid var(--border); font-size: 10px; line-height: 1.5; max-height: 168px; overflow: auto; }
-.k-card .links > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.k-card .links > div, .k-card .links > .row-lnk { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.k-card .links > .row-lnk { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 0 2px; font: inherit; color: inherit; cursor: pointer; border-radius: 2px; }
+.k-card .links > .row-lnk:hover:not(:disabled), .k-card .links > .row-lnk:focus-visible { background: rgba(var(--accent-rgb), 0.08); color: var(--fg); }
+.k-card .links > .row-lnk:disabled { cursor: default; }
 
 /* Go to an IRI (i). */
 .k-goto { position: absolute; z-index: 20; top: 44px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 40px));

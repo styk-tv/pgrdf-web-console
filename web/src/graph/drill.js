@@ -426,6 +426,9 @@ export function expandModel(base, expansions, flag = null) {
   const link = (from, to, p) => {
     const id = `x:${from}>${to}:${p}`;
     if (edgeIds.has(id) || from === to) return;
+    // Already drawn through the term's own group for p (x → [p] → term, or term → [p] → x).
+    if (to === "c" && edgeIds.has(`${from}>h:in:${p}`)) return;
+    if (from === "c" && edgeIds.has(`h:out:${p}>${to}`)) return;
     edgeIds.add(id);
     edges.push({ id, from, to, kind: "rel", p, label: short(p) });
   };

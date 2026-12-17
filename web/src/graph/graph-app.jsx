@@ -55,6 +55,7 @@ const readOpen = () => {
 };
 
 const NO_EXPANSION = new Map();
+const uniqueLinks = (ls) => { const seen = new Set(); return ls.filter((l) => { const k = `${l.out}|${l.p}|${l.other?.id}`; return !seen.has(k) && seen.add(k); }); };
 
 // The predicates of the term on the stage, out then in, most links first: from the true counts
 // when they were read, else from the rows.
@@ -540,9 +541,12 @@ export default function GraphApp({ chrome, theme, openInText }) {
       if (level) { setSelected(null); setTrail([{ kind: "schema", graph: iri }]); } else setSelected(`g:${iri}`);
       return;
     }
+    // Already drawn here: select its box (the camera flies there) and keep the drawing.
+    const drawn = level ? model.nodes.find((n) => n.iri === iri && n.id !== "c") : null;
+    if (drawn) { setSelected(drawn.id); return; }
     if (level && drillable({ graph: level.graph, iri })) { push({ kind: "iri", graph: level.graph, iri }); return; }
     navigator.clipboard?.writeText(iri).then(() => say(`copied ${LIB.shortenMiddle(iri, 60)}`, "ok"), () => {});
-  }, [graphs, level, push, say]);
+  }, [graphs, level, push, say, model]);
 
   // The card docks in a corner of the free gap (top right; on a narrow window, along the
   // bottom) and the camera frames the selection in what is left: it never covers the focus.
@@ -705,13 +709,24 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const card = selectedNode && cardStyle && (() => {
     const n = selectedNode;
     // Drawn rows keep each link's predicate: the card lists the box's links with theirs.
-    const links = level?.kind === "rows"
-      ? model.edges.filter((e) => e.from === n.id || e.to === n.id).map((e) => ({ out: e.from === n.id, p: e.p, other: nodeById.get(e.from === n.id ? e.to : e.from) }))
+    // At a term's level a box reached through a group links to the term itself (the group
+    // is its predicate), and an expanded term's links name theirs.
+    const touching = model.edges.filter((e) => e.from === n.id || e.to === n.id);
+    const linkOf = (e) => {
+      const out = e.from === n.id;
+      const other = nodeById.get(out ? e.to : e.from);
+      if (e.p) return { out, p: e.p, other };
+      const via = /^h:(in|out):(.+)$/.exec(other?.id || "");
+      return via ? { out: via[1] === "in", p: via[2], other: nodeById.get("c") } : null;
+    };
+    const links = level?.kind === "rows" ? touching.map((e) => ({ out: e.from === n.id, p: e.p, other: nodeById.get(e.from === n.id ? e.to : e.from) }))
+      : level?.kind === "iri" && n.id !== "c" && !n.id.startsWith("h:") ? uniqueLinks(touching.map(linkOf).filter(Boolean))
       : null;
     if (level) return <DrillCard n={n} level={level} graph={graphRow} links={links} onDrill={() => drillInto(n)} quick={quick} running={running}
       hidden={n.id === "c" ? model.hidden : null} onFlags={() => toggle("preds", true)}
       onExpand={level.kind === "iri" && n.role === "iri" && n.iri ? (expanded.has(n.iri) ? () => collapseTerm(n.iri) : () => void expandTerms([n.iri])) : null}
       isExpanded={!!n.iri && expanded.has(n.iri)}
+      onPick={(id) => setSelected(id)} onPickIri={pickIri}
       onRun={runQuick} openInText={openInText} toast={say}/>;
     if (n.kind === "graph") {
       const g = n.graph;

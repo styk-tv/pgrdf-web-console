@@ -232,8 +232,9 @@ test('expanding a term joins its links into the drawing; a term met again is the
   // you → them joins two boxes already there; no second "them" box.
   assert.equal(m.nodes.filter((n: { id: string }) => n.id === 't:urn:them').length, 1);
   assert.ok(m.edges.some((e: { from: string; to: string; label?: string }) => e.from === 't:urn:you' && e.to === 't:urn:them' && e.label === 'urn:knows'));
-  // me → you (the in-row) is the centre box, not a new one.
-  assert.ok(m.edges.some((e: { from: string; to: string }) => e.from === 'c' && e.to === 't:urn:you'));
+  // me → you (the in-row) is already drawn through me's own urn:knows group: no second line.
+  assert.ok(!m.edges.some((e: { from: string; to: string }) => e.from === 'c' && e.to === 't:urn:you'));
+  assert.ok(m.edges.some((e: { from: string; to: string }) => e.from === 'h:out:urn:knows' && e.to === 't:urn:you'));
   assert.equal(m.nodes.filter((n: { id: string }) => n.id.startsWith('t:urn:l')).length, EXPAND_PER_PRED);
   assert.notEqual(m.key, base.key);
   // The base is untouched.
