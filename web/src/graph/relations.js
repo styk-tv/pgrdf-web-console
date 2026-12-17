@@ -41,6 +41,26 @@ export function relationPairs(index, graphIris) {
   return out;
 }
 
+/**
+ * The data graphs the engine recorded as validated against one shapes graph: the newest verdict
+ * per data graph, failing ones first, then newest. The record keeps how many results, not which
+ * focus nodes.
+ */
+export function judgedBy(index, shapesIri) {
+  if (!shapesIri) return [];
+  const by = new Map();
+  for (const [iri, g] of index || []) {
+    if (iri === shapesIri) continue;
+    for (const r of g.relations || []) {
+      if (r?.kind !== "validated" || r.other_iri !== shapesIri) continue;
+      const was = by.get(iri);
+      if (!was || Date.parse(r.at) > Date.parse(was.at)) by.set(iri, { data: iri, state: r.state || "unknown", results: r.results ?? null, at: r.at, mode: r.mode || null, materialization: r.materialization || null });
+    }
+  }
+  // Failing verdicts first (what a reader came for), then the newest.
+  return [...by.values()].sort((a, b) => (b.state === "bad") - (a.state === "bad") || (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
+}
+
 /** "conforms", "fails · 3 results", "judged": what a verdict says, in words. */
 export function verdictWords(v) {
   if (!v) return "";

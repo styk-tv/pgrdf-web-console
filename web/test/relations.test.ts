@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { relationsIndex, relationPairs, verdictOf, verdictWords, ago } from '../src/graph/relations.js';
+import { relationsIndex, relationPairs, verdictOf, verdictWords, ago, judgedBy } from '../src/graph/relations.js';
 import { lifecycle, catalogModel } from '../src/graph/model.js';
 import { actLine, whoDid } from '../src/graph/history.jsx';
 
@@ -107,4 +107,22 @@ test('semantic zoom: near, the closed namespace in the middle opens; far, the op
   assert.deepEqual(zoomPick(nodes, pos, { x: 900, y: 0 }, 1.2), {});
   assert.deepEqual(zoomPick(nodes, pos, { x: 0, y: 0 }, 0.6), {});
   assert.deepEqual(zoomPick(nodes, pos, { x: 0, y: 0 }, 0.3), { closeAll: true });
+});
+
+test('the data graphs judged against one shapes graph: newest verdict each, failing first, then newest', () => {
+  const index = relationsIndex({ graphs: [
+    { iri: 'urn:d1', relations: [
+      { kind: 'validated', other_iri: 'urn:s', state: 'bad', results: 3, at: '2026-11-01T00:00:00Z', mode: 'native' },
+      { kind: 'validated', other_iri: 'urn:s', state: 'ok', results: 0, at: '2026-11-03T00:00:00Z', mode: 'pgrdf' },
+    ] },
+    { iri: 'urn:d2', relations: [{ kind: 'validated', other_iri: 'urn:s', state: 'bad', results: 7, at: '2026-11-05T00:00:00Z' }] },
+    { iri: 'urn:d4', relations: [{ kind: 'validated', other_iri: 'urn:s', state: 'ok', results: 0, at: '2026-11-09T00:00:00Z' }] },
+    { iri: 'urn:d3', relations: [{ kind: 'validated', other_iri: 'urn:other', state: 'ok', at: '2026-11-06T00:00:00Z' }, { kind: 'carved', other_iri: 'urn:s', at: '2026-11-07T00:00:00Z' }] },
+    { iri: 'urn:s', relations: [] },
+  ] });
+  const got = judgedBy(index, 'urn:s');
+  assert.deepEqual(got.map((v) => [v.data, v.state, v.results]), [['urn:d2', 'bad', 7], ['urn:d4', 'ok', 0], ['urn:d1', 'ok', 0]], 'failing first, then newest');
+  assert.equal(got[2].mode, 'pgrdf', 'the newest verdict of d1');
+  assert.deepEqual(judgedBy(index, null), []);
+  assert.deepEqual(judgedBy(index, 'urn:none'), []);
 });

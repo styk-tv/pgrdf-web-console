@@ -13,7 +13,7 @@ import { lensEdges, lensHubs, lensJudges, lensRules, nextMark, readLens, writeLe
 import { cardBelow, sheetHeight } from "./room.js";
 import { describe, isAt, readVisited, remember, writeVisited } from "./visited.js";
 import { IMPORTS_LIMIT, importsFrom, importsQueries } from "./imports.js";
-import { relationsIndex, relationPairs, verdictOf, verdictWords, ago, busyMarks } from "./relations.js";
+import { relationsIndex, relationPairs, verdictOf, verdictWords, ago, busyMarks, judgedBy } from "./relations.js";
 import { History } from "./history.jsx";
 import { TopClasses } from "./top-classes.jsx";
 import { cycle, isArrow, nearest, neighbours } from "./nav.js";
@@ -1046,7 +1046,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     door: { num: door?.engine ? `pgRDF ${door.engine.version}` : null, body: <DoorPanel door={door} totals={totals}/> },
     shacl: {
       num: focusGraph ? LIB.shortenMiddle(focusGraph.replace(/^.*[/#:]/, ""), 18) : null,
-      body: <ShaclPanel graphIri={focusGraph} graphs={graphs} readOnly={door?.posture === "read-only"} toast={say} lens={lens} onLens={(l) => setLens(l ? { ...l, at: Date.now() } : null)}
+      body: <ShaclPanel graphIri={focusGraph} graphs={graphs} judgedBy={judgedBy(rel, focusGraph)} readOnly={door?.posture === "read-only"} toast={say} lens={lens} onLens={(l) => setLens(l ? { ...l, at: Date.now() } : null)}
         onPickGraph={pickIri}
         onPickShape={(iri) => { if (focusGraph) { setSelected(null); setTrail([{ kind: "schema", graph: focusGraph }, { kind: "iri", graph: focusGraph, iri }]); } }}
         onFocus={(g, iri) => { setSelected(null); setTrail([{ kind: "schema", graph: g }, { kind: "iri", graph: g, iri }]); }}/>,

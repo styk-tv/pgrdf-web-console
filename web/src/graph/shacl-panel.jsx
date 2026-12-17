@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { pressable } from "./press.js";
 import * as API from "../lib/api.js";
 import * as LIB from "../lib/lib.js";
+import { ago, verdictWords } from "./relations.js";
 import { appliesFrom, applyQueries, LAYERS, layersFrom, lensFromRead, resultsFrom, shapeQueries } from "../lib/shacl.js";
 import { namespaceOf, localName } from "./model.js";
 
@@ -75,7 +76,7 @@ export function ShaclPanel(props) {
   return <><ShaclBody {...props}/><Capability/></>;
 }
 
-function ShaclBody({ graphIri, graphs, readOnly, onPickGraph, onPickShape, onFocus, toast, lens, onLens }) {
+function ShaclBody({ graphIri, graphs, judgedBy = [], readOnly, onPickGraph, onPickShape, onFocus, toast, lens, onLens }) {
   const [read, setRead] = useState({ for: null });
   const [dataGraph, setDataGraph] = useState("");
   const [armed, setArmed] = useState(false);
@@ -181,6 +182,26 @@ function ShaclBody({ graphIri, graphs, readOnly, onPickGraph, onPickShape, onFoc
               </div>
             </div>
           ))}
+        </>
+      )}
+      {judgedBy.length > 0 && (
+        <>
+          <div className="subh" title="what the engine recorded: the newest verdict per data graph">verdicts recorded against these · {judgedBy.length}</div>
+          {judgedBy.slice(0, 12).map((v) => (
+            <div key={v.data} className="row click" title={`${v.data}\nopen it with the lens on${v.mode ? `\nmode ${v.mode}` : ""}${v.materialization ? ` · inferences ${v.materialization}` : ""}`}
+              {...pressable(() => { if (!lensOn) onLens?.(lensOf()); onPickGraph(v.data); })}>
+              <div className="t">
+                <span className={`led ${v.state === "bad" ? "bad" : v.state === "ok" ? "ok" : "ring"}`}/>
+                <span className="name">{LIB.shortenMiddle(v.data, 30)}</span>
+                <span className={"lab" + (v.state === "bad" ? " badc" : "")}>{verdictWords(v)}</span>
+              </div>
+              <small className="dim">{ago(v.at)}</small>
+            </div>
+          ))}
+          {judgedBy.length > 12 && <div className="dim">… {judgedBy.length - 12} more</div>}
+          {judgedBy.some((v) => v.state === "bad") && (
+            <div className="dim">The record keeps how many results, not which nodes: only validating again names them (and it writes its verdict).</div>
+          )}
         </>
       )}
       {read.capped && <div className="warnc">The reads were capped: some constraints may be missing.</div>}
