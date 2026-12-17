@@ -70,6 +70,19 @@ const short = (iri) => {
   return ns && ns !== iri ? localName(iri, ns) : iri;
 };
 
+/**
+ * The classes a graph's summary already holds, biggest first, read from a glance's `shape`
+ * (which never computes one): `{ state, rows: [{ iri, n, name }], more, at }`. `state` is the
+ * server's word: `cached`, `stale` (from before the last change), `absent` or `computing`.
+ */
+export function heldClasses(shape, max = 6) {
+  const rows = (Array.isArray(shape?.classes?.rows) ? shape.classes.rows : [])
+    .filter((r) => Array.isArray(r) && typeof r[0] === "string" && isIri(r[0]))
+    .map(([iri, n]) => ({ iri, n: Number(n) || 0, name: short(iri) }))
+    .sort((a, b) => b.n - a.n);
+  return { state: shape?.state || "absent", rows: rows.slice(0, max), more: Math.max(0, rows.length - max), at: shape?.classes?.computed_at || null };
+}
+
 export const drillQueries = {
   instances: (graph, cls, limit = INSTANCES) => `SELECT ?s WHERE { GRAPH <${graph}> { ?s a <${cls}> } } LIMIT ${limit}`,
   // DATATYPE and LANG say which objects are literals (a language-tagged literal has no

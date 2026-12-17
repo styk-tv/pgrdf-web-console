@@ -413,3 +413,16 @@ test("a term's own words: names first, English before other languages, each text
   ]);
   assert.deepEqual(w.map((x: { kind: string; text: string }) => [x.kind, x.text]), [['label', 'Activity'], ['label', 'Aktivität'], ['comment', 'An activity is something that occurs over a period of time.']]);
 });
+
+test("a graph's held classes: biggest first, capped, only IRIs, and the server's word on freshness", async () => {
+  const { heldClasses } = await import('../src/graph/drill.js');
+  const O = 'http://www.w3.org/2002/07/owl#';
+  const h = heldClasses({ state: 'stale', classes: { rows: [[`${O}Class`, 59], [`${O}ObjectProperty`, 60], ['_:b0', 99], ['urn:x:A', 3]], computed_at: 't' } }, 2);
+  assert.equal(h.state, 'stale');
+  assert.deepEqual(h.rows.map((r: { iri: string; n: number; name: string }) => [r.name, r.n]), [['owl:ObjectProperty', 60], ['owl:Class', 59]]);
+  assert.equal(h.more, 1, 'the blank node is not counted');
+  assert.equal(h.at, 't');
+  // Nothing held (or no glance at all) is an empty list, never an error.
+  assert.deepEqual(heldClasses({ state: 'absent' }).rows, []);
+  assert.equal(heldClasses(undefined).state, 'absent');
+});

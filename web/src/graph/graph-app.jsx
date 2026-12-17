@@ -10,6 +10,7 @@ import { SECTION_HOPS, isolate, widen } from "./section.js";
 import { IMPORTS_LIMIT, importsFrom, importsQueries } from "./imports.js";
 import { relationsIndex, relationPairs, verdictOf, verdictWords, ago, busyMarks } from "./relations.js";
 import { History } from "./history.jsx";
+import { TopClasses } from "./top-classes.jsx";
 import { cycle, isArrow, nearest, neighbours } from "./nav.js";
 import { Help } from "./help.jsx";
 import { save, stageSvg } from "./export.js";
@@ -1026,11 +1027,12 @@ export default function GraphApp({ chrome, theme, openInText }) {
               {[...outs.map((i) => ["imports →", i, ""]), ...ins.map((i) => ["← imported by", i, ""]), ...recorded].map(([how, i, cls]) => (
                 <div key={how + i}>
                   <span className={cls || "dim"}>{how}</span>{" "}
-                  <button className="lnk" title={`${i}\nselect this graph`} onClick={() => pickGraph(i)}>{localName(i, namespaceOf(i))}</button>
+                  <button className="lnk" title={`${i}\nselect this graph`} onClick={() => pickGraph(i)}>{LIB.shortenMiddle(localName(i, namespaceOf(i)) || i, 26)}</button>
                 </div>
               ))}
             </div>
           )}
+          <TopClasses iri={g.iri} onClass={(cls, count) => { setSelected(null); setTrail([{ kind: "schema", graph: g.iri }, { kind: "class", graph: g.iri, cls, count }]); }}/>
           <History iri={g.iri} key={g.iri}/>
           <div className="acts">
             {quick.slice(0, 4).map((q, i) => (
