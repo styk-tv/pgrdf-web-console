@@ -636,6 +636,7 @@ function App({ chrome = null, openInGraph = null }) {
             onUseQuickQuery={handleUseQuickQuery}
             onRunQuickQuery={handleRunQuickQuery}
             onMaterializeGraph={handleMaterializeGraph}
+            onMap={openInGraph}
             onComputePart={(part, force) => {
               if (selectedRef.current) void computePart(selectedRef.current, part, force, shapeAbort.current?.signal);
             }}

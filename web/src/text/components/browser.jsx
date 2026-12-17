@@ -243,6 +243,7 @@ function GraphDetailView({
   onRunQuickQuery,
   onMaterializeGraph,
   onComputePart,
+  onMap = null,
 }) {
   if (!graph) {
     return (
@@ -273,6 +274,11 @@ function GraphDetailView({
         <button className="head-btn" onClick={() => onMaterializeGraph(graph.iri, "owl-rl")}>
           Materialize OWL-RL
         </button>
+        {onMap && (
+          <button className="head-btn" onClick={() => onMap(graph.iri)} title="open this graph's class map in graph mode">
+            On the map
+          </button>
+        )}
       </BrowserHead>
 
       <div style={{ padding: 14, borderBottom: "1px solid var(--line)", display: "grid", gridTemplateColumns: "minmax(0, 1.2fr) minmax(0, 1fr)", gap: 14 }}>

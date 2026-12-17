@@ -649,6 +649,24 @@ export default function GraphApp({ chrome, theme, openInText }) {
     const q = params.toString();
     history.replaceState(history.state, "", `${location.pathname}${q ? `?${q}` : ""}${location.hash}`);
   }, [selected, trail.length]);
+  // ?lens= follows the lens, so an address carries it; one asked for by the address is read
+  // once on arrival (its shapes may have changed), and the address keeps it while it is read.
+  const lensAsked = useRef(new URLSearchParams(location.search).get("lens"));
+  useEffect(() => {
+    const want = lensAsked.current;
+    if (!want || want === lens?.shapes) { lensAsked.current = null; return; }
+    void lensFor(want).finally(() => { lensAsked.current = null; setLensAskDone((n) => n + 1); });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [lensAskDone, setLensAskDone] = useState(0);
+  useEffect(() => {
+    if (lensAsked.current) return;
+    const params = new URLSearchParams(location.search);
+    const want = lens?.shapes || null;
+    if ((params.get("lens") || null) === want) return;
+    want ? params.set("lens", want) : params.delete("lens");
+    const q = params.toString();
+    history.replaceState(history.state, "", `${location.pathname}${q ? `?${q}` : ""}${location.hash}`);
+  }, [lens?.shapes, lensAskDone]);
   // ?graph= follows the graph in focus, so switching to the workbench (X) opens the same one.
   useEffect(() => {
     const params = new URLSearchParams(location.search);
