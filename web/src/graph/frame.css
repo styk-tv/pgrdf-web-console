@@ -456,6 +456,7 @@
 .kframe.phone.solo .k-dock { z-index: 13; }
 .kframe.phone .k-trail { left: 44px; right: 44px; overflow-x: auto; scrollbar-width: none; }
 .kframe.phone .k-trail .hint { display: none; }
+.kframe.phone .k-trail .k-narrow .field { width: 84px; }
 
 /* ─── places ─── */
 .kframe .k-save { display: flex; gap: 4px; margin-bottom: 6px; }

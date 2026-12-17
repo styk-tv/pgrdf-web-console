@@ -1413,13 +1413,20 @@ export default function GraphApp({ chrome, theme, openInText }) {
           {level?.kind === "schema" && prefs.schemaView === "lists" && model.nodes.some((n) => n.tx != null) && (
             <span className="k-narrow">
               <input className="field" type="search" value={listText} placeholder="narrow the lists" aria-label="show the classes and predicates whose name holds this text; ↵ steps through them"
-                onChange={(e) => setListText(e.target.value)}
+                onChange={(e) => {
+                  setListText(e.target.value);
+                  // a phone's trail scrolls sideways: keep the count beside the field in view
+                  const box = e.currentTarget.parentElement;
+                  requestAnimationFrame(() => box?.scrollIntoView?.({ block: "nearest", inline: "nearest" }));
+                }}
                 onKeyDown={(e) => {
-                  if (e.key === "Escape") { e.stopPropagation(); if (listText) setListText(""); else e.currentTarget.blur(); }
+                  // Esc clears the words; on an empty field it goes on to the frame, which brings
+                  // the keyboard back to the stage like every other field
+                  if (e.key === "Escape") { if (listText) { e.stopPropagation(); setListText(""); } }
                   else if (e.key === "Enter" && narrowed?.hits.length) {
                     e.preventDefault();
-                    const i = narrowed.hits.indexOf(selected);
-                    const next = narrowed.hits[(i + (e.shiftKey ? -1 : 1) + narrowed.hits.length) % narrowed.hits.length];
+                    const n = narrowed.hits.length, i = narrowed.hits.indexOf(selected);
+                    const next = narrowed.hits[i < 0 ? (e.shiftKey ? n - 1 : 0) : (i + (e.shiftKey ? -1 : 1) + n) % n];
                     setSelected(next);
                   }
                 }}/>
