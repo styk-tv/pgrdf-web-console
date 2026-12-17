@@ -91,3 +91,15 @@ test('a place keeps the lens it was saved with (its shapes graph), through a cle
   assert.equal(cleanBookmarks(JSON.parse(JSON.stringify(list)))[0].lens, 'urn:shapes');
   assert.equal(addBookmark([], { name: 'x', trail: [] }, 1000)[0].lens, null);
 });
+
+test('a places file carries each place\'s lens: export, then import into an empty list', async () => {
+  const { addBookmark, exportBookmarks, importBookmarks } = await import('../src/graph/bookmarks.js');
+  const list = addBookmark([], { name: 'alice', trail: [{ kind: 'schema', graph: 'urn:g' }, { kind: 'iri', graph: 'urn:g', iri: 'urn:alice' }], selected: 'c', lens: 'urn:shapes' }, 1000);
+  const back = importBookmarks([], exportBookmarks(list, new Date(2000)));
+  assert.equal(back.error, null);
+  assert.equal(back.added, 1);
+  assert.equal(back.list[0].lens, 'urn:shapes');
+  assert.equal(back.list[0].selected, 'c');
+  const bad = importBookmarks([], JSON.stringify([{ id: 'x', name: 'n', trail: [{ kind: 'schema', graph: 'urn:g' }], lens: { not: 'a name' } }]));
+  assert.equal(bad.list[0].lens, null, 'a lens that is not a graph name is dropped');
+});
