@@ -11,6 +11,8 @@ import { cycle, isArrow, nearest, neighbours } from "./nav.js";
 import { Help } from "./help.jsx";
 import { save, stageSvg } from "./export.js";
 import { ShaclPanel } from "./shacl-panel.jsx";
+import { ViewPanel } from "./view-panel.jsx";
+import { SPACING, TONES, readPrefs, readTone, writePrefs, writeTone } from "./prefs.js";
 import { forSelection } from "../lib/queries.js";
 import { badgeText } from "../lib/shacl.js";
 import { CallsPanel, DoorPanel, DrillCard, GraphsPanel, LogPanel, McpPanel, QueriesPanel, QueryPanel, ResultsPanel } from "./panels.jsx";
@@ -23,6 +25,7 @@ const PANELS = [
   { id: "graphs", edge: "left", title: "graphs", icon: "stack" },
   { id: "queries", edge: "left", title: "quick queries", icon: "query" },
   { id: "shacl", edge: "left", title: "shacl layers", icon: "shield" },
+  { id: "view", edge: "left", title: "view · spacing, motion, tone", icon: "sliders" },
   { id: "mcp", edge: "right", title: "mcp · agents", icon: "agents" },
   { id: "door", edge: "right", title: "door", icon: "door" },
   { id: "calls", edge: "right", title: "calls", icon: "list" },
@@ -30,8 +33,9 @@ const PANELS = [
   { id: "query", edge: "deck", title: "query", icon: "code" },
   { id: "results", edge: "deck", title: "results", icon: "table" },
 ];
-const DEFAULT_OPEN = { graphs: true, queries: true, shacl: false, mcp: true, door: false, calls: true, log: false, query: false, results: false };
+const DEFAULT_OPEN = { graphs: true, queries: true, shacl: false, view: false, mcp: true, door: false, calls: true, log: false, query: false, results: false };
 const PANEL_W = 272;
+const CARD_W = 310;
 
 // A narrow window starts with fewer panels open, so the stage keeps room; after that the
 // user's own choices are remembered.
@@ -83,7 +87,13 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const [running, setRunning] = useState(false);
   const [fitSignal, setFitSignal] = useState(0);
   const [room, setRoom] = useState(null);
-  const [cardAt, setCardAt] = useState(null);
+  // View preferences (spacing, motion, wheel, lines) and the theme's tone, kept in this browser.
+  const [prefs, setPrefsState] = useState(readPrefs);
+  const setPrefs = useCallback((p) => { setPrefsState(p); writePrefs(p); }, []);
+  const [toneTick, setToneTick] = useState(0);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const tone = useMemo(() => readTone(theme), [theme, toneTick]);
+  useEffect(() => { document.documentElement.dataset.tone = tone; }, [tone]);
   const [opened, setOpened] = useState(() => new Set());
   const [closed, setClosed] = useState(() => new Set());
   // The trail below the catalog: [] is the catalog; then a graph, a class, a term, …
@@ -250,7 +260,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const keepOpen = selected?.startsWith("g:") ? selected.slice(2) : null;
   const graphRow = level ? graphs.find((g) => g.iri === level.graph) : null;
   const model = useMemo(() => {
-    if (!level) return catalogModel(graphs, door && !door.error ? door : null, opened, closed, keepOpen, imports);
+    if (!level) return catalogModel(graphs, door && !door.error ? door : null, opened, closed, keepOpen, prefs.imports ? imports : []);
     const d = drill.for === levelKey ? drill : { loading: true };
     const note = d.loading ? "reading…" : d.error ? "could not be read" : "";
     if (level.kind === "schema") return schemaModel(graphRow || { iri: level.graph }, d.classes, d.predicates, note);
@@ -258,7 +268,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     if (level.kind === "rows") return pinned ? rowsModel(pinned.cols, pinned.rows, level.label) : { key: "rows:none", nodes: [], edges: [] };
     return iriModel(level.graph, level.iri, d.out, d.in, note);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [graphs, door, opened, closed, keepOpen, levelKey, drill, graphRow, pinned, imports]);
+  }, [graphs, door, opened, closed, keepOpen, levelKey, drill, graphRow, pinned, imports, prefs.imports]);
   const nodeById = useMemo(() => new Map(model.nodes.map((n) => [n.id, n])), [model]);
   const marks = useMemo(() => {
     if (!lens) return null;
@@ -420,33 +430,13 @@ export default function GraphApp({ chrome, theme, openInText }) {
     navigator.clipboard?.writeText(iri).then(() => say(`copied ${LIB.shortenMiddle(iri, 60)}`, "ok"), () => {});
   }, [graphs, level, push, say]);
 
-  // The card sits beside the selected box, inside the room.
-  useEffect(() => {
-    if (!selected) { setCardAt(null); return; }
-    const place = () => {
-      const el = document.querySelector(`.k-stage g.node[data-id="${CSS.escape(selected)}"]`);
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      const w = 310;
-      const h = document.querySelector(".kframe .k-card")?.offsetHeight || 230;
-      const x0 = room?.x0 ?? 8;
-      const x1 = room?.x1 ?? innerWidth;
-      // Beside the box (right, else left); when neither side has room, below it (else above),
-      // so the card never covers the box it describes.
-      let x = r.right + 12;
-      let y = r.top - 6;
-      if (x + w > x1) x = r.left - w - 12;
-      if (x < x0) {
-        x = Math.max(x0, Math.min(r.left, x1 - w));
-        y = r.bottom + 10 + h <= innerHeight - 8 ? r.bottom + 10 : r.top - h - 10;
-      }
-      y = Math.min(Math.max(48, y), innerHeight - h - 8);
-      setCardAt({ x, y });
-    };
-    place();
-    const t = setInterval(place, 400);
-    return () => clearInterval(t);
-  }, [selected, room]);
+  // The card docks in a corner of the free gap (top right; on a narrow window, along the
+  // bottom) and the camera frames the selection in what is left: it never covers the focus.
+  const narrowRoom = !!room && room.x1 - room.x0 < 700;
+  const sheetH = room ? Math.round(Math.min(300, (room.y1 - room.y0) * 0.42)) : 0;
+  const cardStyle = !room ? null : narrowRoom
+    ? { left: room.x0 + 6, width: room.x1 - room.x0 - 12, bottom: innerHeight - room.y1 + 6, maxHeight: sheetH }
+    : { left: room.x1 - CARD_W - 10, top: room.y0 + 8, maxHeight: room.y1 - room.y0 - 16 };
 
   // ─── keys ───
   useEffect(() => {
@@ -455,6 +445,11 @@ export default function GraphApp({ chrome, theme, openInText }) {
       if (e.key === "Escape") { if (help) closeHelp(); else setSelected(null); return; }
       if (typing(e)) return;
       if (e.key === "i" || e.key === "I") { e.preventDefault(); setGoto((g) => g || { text: "" }); return; }
+      if (e.key === "[" || e.key === "]") {
+        const next = Math.round((prefs.spacing + (e.key === "]" ? SPACING.step : -SPACING.step)) * 10) / 10;
+        if (next >= SPACING.min && next <= SPACING.max) { setPrefs({ ...prefs, spacing: next }); say(`spacing ${next.toFixed(1)}×`); }
+        return;
+      }
       if (e.key === "?" || (e.key === "/" && e.shiftKey)) { help ? closeHelp() : setHelp(true); return; }
       // A box reached by Tab but not yet selected: Enter selects it first.
       const focused = e.target.closest?.(".k-stage g.node")?.dataset.id;
@@ -491,7 +486,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [quick, runQuick, toggle, selectedNode, drillInto, trail.length, goTo, help, closeHelp, selected, model]);
+  }, [quick, runQuick, toggle, selectedNode, drillInto, trail.length, goTo, help, closeHelp, selected, model, prefs, setPrefs, say]);
 
   const findIri = useCallback(async (text) => {
     const iri = text.trim().replace(/^<|>$/g, "");
@@ -534,6 +529,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
         onPickShape={(iri) => { if (focusGraph) { setSelected(null); setTrail([{ kind: "schema", graph: focusGraph }, { kind: "iri", graph: focusGraph, iri }]); } }}
         onFocus={(g, iri) => { setSelected(null); setTrail([{ kind: "schema", graph: g }, { kind: "iri", graph: g, iri }]); }}/>,
     },
+    view: { num: `${prefs.spacing.toFixed(1)}× · ${tone}`, body: <ViewPanel prefs={prefs} setPrefs={setPrefs} tones={TONES[theme]} tone={tone} onTone={(t) => { writeTone(theme, t); setToneTick((n) => n + 1); }}/> },
     log: { num: log.length ? (log.some((x) => x.kind === "bad") ? `${log.filter((x) => x.kind === "bad").length} bad` : log.length) : null, bad: log.some((x) => x.kind === "bad"),
       body: <LogPanel log={log} onClear={() => setLog([])}/> },
     calls: { num: calls.filter((c) => c.state === "running").length ? `${calls.filter((c) => c.state === "running").length} running` : calls.length || null, body: <CallsPanel calls={calls}/> },
@@ -560,7 +556,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
   );
 
   // ─── the card ───
-  const card = selectedNode && cardAt && (() => {
+  const card = selectedNode && cardStyle && (() => {
     const n = selectedNode;
     // Drawn rows keep each link's predicate: the card lists the box's links with theirs.
     const links = level?.kind === "rows"
@@ -624,7 +620,9 @@ export default function GraphApp({ chrome, theme, openInText }) {
 
   return (
     <div className={"kframe" + (bare ? " bare" : "")} data-theme-name={theme}>
-      <Stage model={model} place={levelKey || "catalog"} selected={selected} onSelect={(id) => { anchorRef.current = null; select(id); }} room={room} fitSignal={fitSignal} marks={marks} badges={badges} navRef={navRef}/>
+      <Stage model={model} place={levelKey || "catalog"} selected={selected} onSelect={(id) => { anchorRef.current = null; select(id); }} room={room} fitSignal={fitSignal} marks={marks} badges={badges} navRef={navRef}
+        prefs={prefs}
+        focusRoom={room && selectedNode && !bare ? (narrowRoom ? { ...room, y1: room.y1 - sheetH - 12 } : { ...room, x1: room.x1 - CARD_W - 20 }) : room}/>
       <div className="k-veil"/>
       {lost && (
         <div className="k-banner" role="alert">
@@ -725,7 +723,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
           <button className="ico" title="take the lens off" onClick={() => setLens(null)}>×</button>
         </div>
       )}
-      {card && <div className="k-card" style={{ left: cardAt.x, top: cardAt.y }}>{card}</div>}
+      {card && <div className={"k-card" + (narrowRoom ? " sheet" : "")} style={cardStyle}>{card}</div>}
       {toast && <div className={"k-toast " + toast.kind}>{toast.text}</div>}
       {help && <Help onClose={closeHelp}/>}
     </div>

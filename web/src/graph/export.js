@@ -18,7 +18,8 @@ export function stageSvg(svg) {
   live.forEach((el, i) => {
     const c = copies[i];
     const cs = getComputedStyle(el);
-    if (cs.display === "none" || cs.visibility === "hidden") { drop.push(c); return; }
+    // Hidden elements, and the screen-only ground and glow (data-skip), stay out of the file.
+    if (el.hasAttribute?.("data-skip") || cs.display === "none" || cs.visibility === "hidden") { drop.push(c); return; }
     c.removeAttribute("class");
     c.removeAttribute("tabindex");
     c.removeAttribute("data-id");

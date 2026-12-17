@@ -1,0 +1,51 @@
+import React from "react";
+import { DEFAULTS, MOTION, SPACING, WHEEL } from "./prefs.js";
+
+// The view knobs: how far apart the boxes sit, how the camera moves, what the wheel does, and
+// which lines are drawn. Every change applies at once and is kept in this browser.
+
+function Seg({ value, options, onPick, label }) {
+  return (
+    <div className="k-seg" role="radiogroup" aria-label={label}>
+      {Object.entries(options).map(([key, o]) => (
+        <button key={key} role="radio" aria-checked={value === key} className={value === key ? "on" : ""} title={o.title} onClick={() => onPick(key)}>{o.label}</button>
+      ))}
+    </div>
+  );
+}
+
+function Check({ on, onFlip, children, title }) {
+  return (
+    <label className="k-check" title={title}>
+      <input type="checkbox" checked={on} onChange={(e) => onFlip(e.target.checked)}/>
+      <span>{children}</span>
+    </label>
+  );
+}
+
+export function ViewPanel({ prefs, setPrefs, tones, tone, onTone }) {
+  const set = (k, v) => setPrefs({ ...prefs, [k]: v });
+  return (
+    <div className="k-view">
+      <div className="k-knob">
+        <span className="lab">spacing</span>
+        <input type="range" min={SPACING.min} max={SPACING.max} step={SPACING.step} value={prefs.spacing}
+          aria-label="spacing between boxes" title="how far apart the boxes sit ([ and ] step it)"
+          onChange={(e) => set("spacing", Number(e.target.value))}/>
+        <span className="numf acc">{prefs.spacing.toFixed(1)}×</span>
+        <button className="btn" disabled={prefs.spacing === DEFAULTS.spacing} title={prefs.spacing === DEFAULTS.spacing ? "already at the default spacing" : "back to the default spacing (1.0×)"} onClick={() => set("spacing", DEFAULTS.spacing)}>1×</button>
+      </div>
+      <div className="k-knob"><span className="lab">motion</span><Seg label="motion" value={prefs.motion} options={MOTION} onPick={(v) => set("motion", v)}/></div>
+      <div className="k-knob"><span className="lab">wheel</span><Seg label="wheel" value={prefs.wheel} options={WHEEL} onPick={(v) => set("wheel", v)}/></div>
+      {tones && (
+        <div className="k-knob"><span className="lab">tone</span><Seg label="tone" value={tone} options={tones} onPick={onTone}/></div>
+      )}
+      <div className="k-checks">
+        <Check on={prefs.labels} onFlip={(v) => set("labels", v)} title="the predicate on each drawn row's line, when zoomed in">edge names</Check>
+        <Check on={prefs.imports} onFlip={(v) => set("imports", v)} title="the dashed owl:imports lines between graphs on the catalog">owl:imports lines</Check>
+        <Check on={prefs.grid} onFlip={(v) => set("grid", v)} title="a quiet dotted ground that travels with the world">dotted ground</Check>
+      </div>
+      <small className="dim">Trackpad: two fingers pan, pinch zooms. Mouse: the wheel zooms, drag pans; a quick drag coasts. Touch: one finger pans, two pinch.</small>
+    </div>
+  );
+}

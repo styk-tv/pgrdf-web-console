@@ -25,7 +25,7 @@ function selectors(text: string): string[] {
 test('every rule in frame.css is scoped to graph mode', () => {
   const all = selectors(css);
   assert.ok(all.length > 50, 'the parser found the rules');
-  const loose = all.filter((s) => !/^(\.kframe\b|\.k-[\w-]+|:root\[data-(mode|theme)="[a-z]+"\](\[data-(mode|theme)="[a-z]+"\])? (\.kframe|\.k-|body\b|\.ms\b))|^:root\[data-mode="graph"\]/.test(s));
+  const loose = all.filter((s) => !/^(\.kframe\b|\.k-[\w-]+|:root\[data-(mode|theme|tone)="[a-z]+"\](\[data-(mode|theme|tone)="[a-z]+"\])? (\.kframe|\.k-|body\b|\.ms\b))|^:root\[data-mode="graph"\]/.test(s));
   assert.deepEqual(loose, []);
 });
 

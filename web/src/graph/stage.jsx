@@ -3,10 +3,13 @@ import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY
 import { declutter, labelAt, labelBox, rounded, routeAll } from "./route.js";
 import { forceBoxes } from "./forces.js";
 import { readPlace, writePlace } from "./places.js";
+import { coastStep, flight, frameFocus, nearestNeighbours, pinchView, releaseVelocity, wheelIntent, zoomAbout } from "./camera.js";
+import { DEFAULTS, MOTION } from "./prefs.js";
 
 // The stage: boxes laid out by a force simulation that settles and then stops, joined by
 // right-angle edges. React draws the elements once per model; every tick after that only
-// moves them, so dragging stays smooth.
+// moves them, so dragging stays smooth. The camera flies (out a little, across, in again)
+// rather than jumps; a trackpad pans with two fingers and zooms with a pinch; a swipe coasts.
 
 const KINDS = { door: 0, ns: 1, graph: 2 };
 
@@ -16,10 +19,16 @@ const pinnedBox = (n) => !!n && n.kind !== "door" && n.fx != null;
 // The tab's sessionStorage, or nothing where the browser refuses it.
 const session = () => { try { return globalThis.sessionStorage ?? null; } catch { return null; } };
 
-export function Stage({ model, place = "catalog", selected, onSelect, room, fitSignal, onReady, marks, badges, navRef }) {
+const lerp = (a, b, t) => a + (b - a) * t;
+
+export function Stage({ model, place = "catalog", selected, onSelect, room, focusRoom, fitSignal, onReady, marks, badges, navRef, prefs = DEFAULTS }) {
   const lastPlace = useRef(null);
   const svgRef = useRef(null);
   const worldRef = useRef(null);
+  const gridRef = useRef(null);
+  const dotRef = useRef(null);
+  const glowRef = useRef(null);
+  const glowGradRef = useRef(null);
   const sim = useRef(null);
   const view = useRef({ k: 1, x: 0, y: 0, user: false });
   const glideId = useRef(0);
@@ -27,17 +36,30 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
   const byId = useRef(new Map());
   const roomRef = useRef(room);
   roomRef.current = room;
+  const focusRoomRef = useRef(focusRoom);
+  focusRoomRef.current = focusRoom || room;
+  const modelRef = useRef(model);
+  modelRef.current = model;
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
   // The pointer handlers are bound once; they call whatever onSelect is current.
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const pace = () => MOTION[prefsRef.current?.motion]?.pace ?? 1;
+  const spacing = prefs?.spacing ?? 1;
 
-  // Detail follows the zoom: far out only names, farther out only namespaces.
+  // Detail follows the zoom: far out only names, farther out only namespaces. The dotted
+  // ground moves with the world, its spacing stepping by four so it stays a quiet texture.
   const lod = useRef("");
+  const gridStep = useRef(0);
   const apply = () => {
     const v = view.current;
     const w = worldRef.current;
     if (!w) return;
-    w.setAttribute("transform", `translate(${v.x.toFixed(1)},${v.y.toFixed(1)}) scale(${v.k.toFixed(4)})`);
+    const t = `translate(${v.x.toFixed(1)},${v.y.toFixed(1)}) scale(${v.k.toFixed(4)})`;
+    w.setAttribute("transform", t);
     w.style.setProperty("--k", v.k.toFixed(3));
     const level = v.k < 0.32 ? "lod-far" : v.k < 0.6 ? "lod-mid" : v.k < 0.9 ? "lod-near" : "";
     if (level !== lod.current) {
@@ -45,67 +67,131 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
       if (level) w.classList.add(level);
       lod.current = level;
     }
+    const grid = gridRef.current;
+    if (grid) {
+      let s = 32;
+      while (s * v.k < 22) s *= 4;
+      while (s * v.k > 88) s /= 4;
+      if (s !== gridStep.current) {
+        gridStep.current = s;
+        grid.setAttribute("width", String(s));
+        grid.setAttribute("height", String(s));
+        dotRef.current?.setAttribute("cx", String(s / 2));
+        dotRef.current?.setAttribute("cy", String(s / 2));
+      }
+      dotRef.current?.setAttribute("r", (0.9 / v.k).toFixed(3));
+      grid.setAttribute("patternTransform", t);
+    }
   };
 
-  const fit = (animate = false) => {
+  // The glow at the edge a push travels toward: strong pushes glow brighter, then it fades.
+  const glow = useRef({ x: 0, y: 0, raf: 0 });
+  const fadeGlow = () => {
+    const g = glow.current;
+    g.x *= 0.86;
+    g.y *= 0.86;
+    const m = Math.hypot(g.x, g.y);
+    const el = glowRef.current;
+    const grad = glowGradRef.current;
+    if (el && grad) {
+      grad.setAttribute("cx", (0.5 + 0.52 * (m ? g.x / m : 0)).toFixed(3));
+      grad.setAttribute("cy", (0.5 + 0.52 * (m ? g.y / m : 0)).toFixed(3));
+      el.style.opacity = Math.min(0.6, m / 140).toFixed(3);
+    }
+    g.raf = m > 1.5 ? requestAnimationFrame(fadeGlow) : 0;
+    if (!g.raf && el) el.style.opacity = "0";
+  };
+  const push = (dx, dy) => {
+    if (!pace()) return;
+    const g = glow.current;
+    g.x = g.x * 0.7 + dx;
+    g.y = g.y * 0.7 + dy;
+    if (!g.raf) g.raf = requestAnimationFrame(fadeGlow);
+  };
+
+  // The view that shows every box in the room. `floor` keeps an automatic fit readable: a
+  // big level then reaches past the window and is panned, rather than shrunk to specks.
+  const fitTarget = (floor = 0.06) => {
     const ns = [...byId.current.values()];
-    if (!ns.length || !roomRef.current) return;
+    if (!ns.length || !roomRef.current) return null;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const n of ns) {
       x0 = Math.min(x0, n.x - n.w / 2); x1 = Math.max(x1, n.x + n.w / 2);
       y0 = Math.min(y0, n.y - n.h / 2); y1 = Math.max(y1, n.y + n.h / 2);
     }
     const gap = roomRef.current;
-    const kOf = (r) => Math.max(0.12, Math.min((r.x1 - r.x0) / (x1 - x0 + 40), (r.y1 - r.y0) / (y1 - y0 + 40), 1.25));
+    const kOf = (r) => Math.max(floor, Math.min((r.x1 - r.x0) / (x1 - x0 + 40), (r.y1 - r.y0) / (y1 - y0 + 40), 1.25));
     const r = kOf(gap) < 0.45 && gap.wx0 != null ? { ...gap, x0: gap.wx0, x1: gap.wx1 } : gap;
     const k = kOf(r);
-    const target = { k, x: r.x0 + (r.x1 - r.x0) / 2 - ((x0 + x1) / 2) * k, y: r.y0 + (r.y1 - r.y0) / 2 - ((y0 + y1) / 2) * k };
+    return { k, x: r.x0 + (r.x1 - r.x0) / 2 - ((x0 + x1) / 2) * k, y: r.y0 + (r.y1 - r.y0) / 2 - ((y0 + y1) / 2) * k };
+  };
+  const AUTO_FLOOR = 0.24;
+  const fit = (animate = false, floor = AUTO_FLOOR) => {
+    const target = fitTarget(floor);
+    if (!target) return;
     if (!animate) { glideId.current += 1; Object.assign(view.current, target); apply(); return; }
     glide(target);
   };
+  // While a level lays itself out, the view eases toward the fit instead of jumping to it.
+  const easeFit = () => {
+    const target = fitTarget(AUTO_FLOOR);
+    if (!target) return;
+    const v = view.current;
+    const t = pace() ? 0.14 : 1;
+    v.k = lerp(v.k, target.k, t);
+    v.x = lerp(v.x, target.x, t);
+    v.y = lerp(v.y, target.y, t);
+    apply();
+  };
 
-  // One glide at a time: a newer glide, a fit or the user's own wheel or pan ends it.
+  // One flight at a time: a newer flight, a fit or the user's own wheel, pan or pinch ends it.
   const glide = (target) => {
     const id = (glideId.current += 1);
-    const from = { ...view.current };
+    const p = pace();
+    const r = roomRef.current || { x0: 0, x1: innerWidth, y0: 0, y1: innerHeight };
+    if (!p) { Object.assign(view.current, { k: target.k, x: target.x, y: target.y }); apply(); return; }
+    const f = flight(view.current, target, r, p);
     const t0 = performance.now();
     const step = (t) => {
       if (id !== glideId.current) return;
-      const p = Math.min(1, (t - t0) / 260);
-      const e = 1 - (1 - p) ** 3;
-      view.current.k = from.k + (target.k - from.k) * e;
-      view.current.x = from.x + (target.x - from.x) * e;
-      view.current.y = from.y + (target.y - from.y) * e;
+      const q = Math.min(1, (t - t0) / f.ms);
+      Object.assign(view.current, f.at(q));
       apply();
-      if (p < 1) requestAnimationFrame(step);
+      if (q < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
   };
 
+  // A selected box and its nearest neighbours fly into the free part of the room (the card
+  // takes its corner): the focus is framed, never covered.
+  const focusAt = useRef(0);
+  const frameSelected = () => {
+    const id = selectedRef.current;
+    const n = id && byId.current.get(id);
+    const r = focusRoomRef.current;
+    if (!n || !r) return;
+    const target = frameFocus(view.current, n, nearestNeighbours(byId.current, modelRef.current.edges, id), r);
+    if (!target) return;
+    view.current.user = true;
+    glide(target);
+  };
+  useEffect(() => {
+    if (!selected) return;
+    focusAt.current = performance.now();
+    frameSelected();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected]);
+
   // For the keyboard: where the boxes are, the world point under the middle of the free gap,
-  // and bringing a box into that gap (the zoom stays; the view only moves if the box is out).
+  // and focusing a box (the selection's flight brings it into view).
   if (navRef) navRef.current = {
     pos: () => byId.current,
     centre: () => {
-      const r = roomRef.current;
+      const r = focusRoomRef.current;
       const v = view.current;
       return r ? { x: ((r.x0 + r.x1) / 2 - v.x) / v.k, y: ((r.y0 + r.y1) / 2 - v.y) / v.k } : { x: 0, y: 0 };
     },
-    reveal: (id) => {
-      const n = byId.current.get(id);
-      const r = roomRef.current;
-      els.current.nodes.get(id)?.focus({ preventScroll: true });
-      if (!n || !r) return;
-      const v = view.current;
-      const m = 32;
-      const sx = n.x * v.k + v.x;
-      const sy = n.y * v.k + v.y;
-      const hw = (n.w * v.k) / 2;
-      const hh = (n.h * v.k) / 2;
-      if (sx - hw >= r.x0 + m && sx + hw <= r.x1 - m && sy - hh >= r.y0 + m && sy + hh <= r.y1 - m) return;
-      v.user = true;
-      glide({ k: v.k, x: (r.x0 + r.x1) / 2 - n.x * v.k, y: (r.y0 + r.y1) / 2 - n.y * v.k });
-    },
+    reveal: (id) => { els.current.nodes.get(id)?.focus({ preventScroll: true }); },
   };
 
   // Edges go around the boxes in their way. While the boxes move, every tick gets the small
@@ -116,9 +202,10 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
       const n = pos.get(id);
       if (n) el.setAttribute("transform", `translate(${(n.x - n.w / 2).toFixed(1)},${(n.y - n.h / 2).toFixed(1)})`);
     }
-    const paths = routeAll(model.edges, pos, settled ? { budget: 200000 } : undefined);
+    const edges = modelRef.current.edges;
+    const paths = routeAll(edges, pos, settled ? { budget: 200000 } : undefined);
     const labels = [];
-    for (const e of model.edges) {
+    for (const e of edges) {
       const el = els.current.edges.get(e.id);
       const pts = paths.get(e.id);
       if (el && pts) el.setAttribute("d", rounded(pts));
@@ -140,12 +227,16 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
     }
   };
 
-  // A new model: carry over the positions of boxes that stay, start the new ones near
-  // their parent, and run the simulation until it settles.
+  // A new model (or a new spacing): carry over the positions of boxes that stay, start the
+  // new ones near their parent, and run the simulation until it settles. The more of the
+  // level is already in place, the gentler the restart.
+  const lastSpacing = useRef(spacing);
   useLayoutEffect(() => {
     const here = place;
     const arriving = lastPlace.current !== here;
     lastPlace.current = here;
+    const respaced = lastSpacing.current !== spacing;
+    lastSpacing.current = spacing;
     const old = byId.current;
     const saved = readPlace(session(), here);
     const next = new Map();
@@ -163,11 +254,11 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
       if (was && was === kept) restored += 1;
       const p = next.get(parent.get(n.id));
       const a = (i * 2.399963) % (Math.PI * 2);
-      const r = 40 + KINDS[n.kind] * 120 + (i % 7) * 6;
+      const r = (40 + KINDS[n.kind] * 120 + (i % 7) * 6) * spacing;
       next.set(n.id, {
         ...n,
-        x: was ? was.x : p ? p.x + Math.cos(a) * 60 : Math.cos(a) * r,
-        y: was ? was.y : p ? p.y + Math.sin(a) * 60 : Math.sin(a) * r,
+        x: was ? was.x : p ? p.x + Math.cos(a) * 60 * spacing : Math.cos(a) * r,
+        y: was ? was.y : p ? p.y + Math.sin(a) * 60 * spacing : Math.sin(a) * r,
         fx: was?.fx ?? (n.kind === "door" ? 0 : undefined),
         fy: was?.fy ?? (n.kind === "door" ? 0 : undefined),
       });
@@ -178,62 +269,104 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
     const links = model.edges.filter((e) => !e.soft).map((e) => ({ source: e.from, target: e.to, id: e.id }));
     sim.current?.stop();
     // Graphs keep close to their namespace and only nudge their neighbours; namespaces push
-    // each other far apart, so every namespace reads as its own cluster.
+    // each other far apart, so every namespace reads as its own cluster. The spacing knob
+    // scales every distance; the pull to the middle is light, so a big level spreads out
+    // past the window instead of being squeezed into it.
+    const sp = spacing;
     const s = forceSimulation(nodes)
       .force("link", forceLink(links).id((d) => d.id)
-        .distance((l) => (l.target.kind === "graph" ? 12 + (l.target.w + l.source.w) / 4 : 30 + Math.sqrt(l.target.open ? l.target.count : 1) * 22))
+        .distance((l) => sp * (l.target.kind === "graph" ? 12 + (l.target.w + l.source.w) / 4 : 30 + Math.sqrt(l.target.open ? l.target.count : 1) * 22))
         .strength((l) => (l.target.kind === "graph" ? 1 : 0.6)))
-      .force("near", forceManyBody().strength((d) => (d.kind === "graph" ? -30 : 0)).distanceMax(160))
-      .force("far", forceManyBody().strength((d) => (d.kind === "graph" ? 0 : -120 - Math.sqrt(d.open ? d.count : 1) * 60)).distanceMax(1100))
-      .force("collide", forceCollide((d) => (d.kind === "graph" ? Math.max(d.w * 0.42, 24) + 3 : d.w * 0.45 + 8)).strength(0.85).iterations(2))
-      .force("boxes", forceBoxes(14, 0.7))
-      .force("x", forceX(0).strength(0.06))
-      .force("y", forceY(0).strength(0.09))
+      .force("near", forceManyBody().strength((d) => (d.kind === "graph" ? -30 * sp : 0)).distanceMax(160 * sp))
+      .force("far", forceManyBody().strength((d) => (d.kind === "graph" ? 0 : (-120 - Math.sqrt(d.open ? d.count : 1) * 60) * sp)).distanceMax(1100 * sp))
+      .force("collide", forceCollide((d) => (d.kind === "graph" ? Math.max(d.w * 0.42, 24) + 3 * sp : d.w * 0.45 + 8 * sp)).strength(0.85).iterations(2))
+      .force("boxes", forceBoxes(14 * sp, 0.7))
+      .force("x", forceX(0).strength(0.035))
+      .force("y", forceY(0).strength(0.05))
+      .velocityDecay(0.5)
       .alphaDecay(0.03)
       .alphaMin(0.004);
+    const share = nodes.length ? known / nodes.length : 0;
+    s.alpha(respaced ? 0.7 : Math.max(0.3, 1 - 0.7 * share));
     const remember = () => writePlace(session(), here, nodes, pinnedBox);
-    let ticks = 0;
     s.on("tick", () => {
-      ticks += 1;
       draw();
-      if (!view.current.user && ticks % 8 === 0) fit();
+      if (!view.current.user) easeFit();
     });
-    s.on("end", () => { draw(true); remember(); if (!view.current.user) fit(true); });
+    s.on("end", () => {
+      draw(true);
+      remember();
+      // A selection made a moment ago is framed again where its neighbours came to rest.
+      if (selectedRef.current && performance.now() - focusAt.current < 6000) frameSelected();
+      else if (!view.current.user) fit(true);
+    });
     sim.current = s;
     // Every box back where it was (some from this tab's memory): draw them there and do not
     // lay the level out again; a drag wakes the simulation as usual.
-    if (restored && known === nodes.length) {
+    if (restored && known === nodes.length && !respaced) {
       s.stop();
       s.alpha(0);
       draw(true);
       if (!view.current.user) fit();
     }
-    onReady?.(() => fit(true));
+    onReady?.(() => fit(true, 0.06));
     return () => { s.stop(); if (nodes.length) remember(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model.key]);
+  }, [model.key, spacing]);
 
-  useEffect(() => { if (fitSignal) { view.current.user = false; fit(true); } }, [fitSignal]);
+  useEffect(() => { if (fitSignal) { view.current.user = false; fit(true, 0.06); } }, [fitSignal]);
   useEffect(() => { if (!view.current.user) fit(); }, [room?.x0, room?.x1, room?.y0, room?.y1]);
 
-  // Wheel zooms at the cursor; dragging the background pans; dragging a box moves and pins it.
+  // The wheel: a trackpad pans with two fingers and zooms with a pinch; a mouse wheel zooms at
+  // the cursor (the preference can fix either). Dragging the background pans and a fast
+  // release coasts; dragging a box moves and pins it; two fingers on a touch screen pinch.
   useEffect(() => {
     const svg = svgRef.current;
     const toWorld = (cx, cy) => ({ x: (cx - view.current.x) / view.current.k, y: (cy - view.current.y) / view.current.k });
+    const memo = {};
     const onWheel = (e) => {
       e.preventDefault();
       const v = view.current;
-      const k = Math.max(0.08, Math.min(4, v.k * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0018))));
-      v.x = e.clientX - ((e.clientX - v.x) * k) / v.k;
-      v.y = e.clientY - ((e.clientY - v.y) * k) / v.k;
-      v.k = k;
+      const it = wheelIntent(e, memo, performance.now(), prefsRef.current?.wheel);
+      if (it.kind === "zoom") Object.assign(v, zoomAbout(v, it.factor, e.clientX, e.clientY));
+      else { v.x += it.dx; v.y += it.dy; push(it.dx, it.dy); }
       v.user = true;
       glideId.current += 1;
       apply();
     };
+    const coast = (vel) => {
+      const id = (glideId.current += 1);
+      let last = performance.now();
+      const step = (t) => {
+        if (id !== glideId.current) return;
+        const s = coastStep(vel, Math.min(48, t - last));
+        last = t;
+        view.current.x += s.dx;
+        view.current.y += s.dy;
+        push(s.dx * 0.6, s.dy * 0.6);
+        apply();
+        vel = s;
+        if (!s.done) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    };
+    const touches = new Map();
+    let pinch = null;
     let drag = null;
     const onDown = (e) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      // A press catches a flight or a coast where it is.
+      glideId.current += 1;
+      if (e.pointerType === "touch") {
+        touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (touches.size === 2) {
+          const [a, b] = [...touches.values()];
+          pinch = { a0: a, b0: b, v0: { ...view.current } };
+          drag = null;
+          svg.setPointerCapture(e.pointerId);
+          return;
+        }
+      }
       const g = e.target.closest?.("g.node");
       if (g) {
         const n = byId.current.get(g.dataset.id);
@@ -241,19 +374,32 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
         const w = toWorld(e.clientX, e.clientY);
         drag = { kind: "node", n, dx: n.x - w.x, dy: n.y - w.y, moved: false, sx: e.clientX, sy: e.clientY };
       } else {
-        drag = { kind: "pan", x: e.clientX - view.current.x, y: e.clientY - view.current.y, moved: false, sx: e.clientX, sy: e.clientY };
+        drag = { kind: "pan", x: e.clientX - view.current.x, y: e.clientY - view.current.y, moved: false, sx: e.clientX, sy: e.clientY, samples: [] };
       }
       svg.setPointerCapture(e.pointerId);
     };
     const onMove = (e) => {
+      if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch) {
+        if (touches.size < 2) return;
+        const [a, b] = [...touches.values()];
+        Object.assign(view.current, pinchView(pinch.v0, pinch.a0, pinch.b0, a, b));
+        view.current.user = true;
+        apply();
+        return;
+      }
       if (!drag) return;
-      if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 3) return;
+      if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
       drag.moved = true;
       if (drag.kind === "pan") {
-        view.current.x = e.clientX - drag.x;
-        view.current.y = e.clientY - drag.y;
+        const nx = e.clientX - drag.x;
+        const ny = e.clientY - drag.y;
+        push(nx - view.current.x, ny - view.current.y);
+        view.current.x = nx;
+        view.current.y = ny;
         view.current.user = true;
-        glideId.current += 1;
+        drag.samples.push({ t: performance.now(), x: e.clientX, y: e.clientY });
+        if (drag.samples.length > 12) drag.samples.shift();
         apply();
         return;
       }
@@ -261,15 +407,29 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
       drag.n.fx = w.x + drag.dx;
       drag.n.fy = w.y + drag.dy;
       els.current.nodes.get(drag.n.id)?.classList.add("pinned");
-      sim.current?.alphaTarget(0.18).restart();
+      sim.current?.alphaTarget(0.08).restart();
     };
     const onUp = (e) => {
+      touches.delete(e.pointerId);
+      svg.releasePointerCapture?.(e.pointerId);
+      if (pinch) {
+        // The pinch ends when a finger lifts; the other finger does not then select or pan.
+        if (touches.size < 2) pinch = null;
+        drag = null;
+        return;
+      }
       if (!drag) return;
       const d = drag;
       drag = null;
-      svg.releasePointerCapture?.(e.pointerId);
       sim.current?.alphaTarget(0);
-      if (d.moved) { view.current.user = true; return; }
+      if (d.moved) {
+        view.current.user = true;
+        if (d.kind === "pan" && pace()) {
+          const vel = releaseVelocity(d.samples, performance.now());
+          if (Math.hypot(vel.vx, vel.vy) > 0.25) coast(vel);
+        }
+        return;
+      }
       onSelectRef.current(d.kind === "node" ? d.n.id : null);
     };
     const onDbl = (e) => {
@@ -281,7 +441,7 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
       n.fx = undefined;
       n.fy = undefined;
       g.classList.remove("pinned");
-      sim.current?.alpha(0.3).restart();
+      sim.current?.alpha(0.15).restart();
     };
     svg.addEventListener("wheel", onWheel, { passive: false });
     svg.addEventListener("pointerdown", onDown);
@@ -296,6 +456,8 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
       svg.removeEventListener("pointerup", onUp);
       svg.removeEventListener("pointercancel", onUp);
       svg.removeEventListener("dblclick", onDbl);
+      cancelAnimationFrame(glow.current.raf);
+      glow.current.raf = 0;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -319,7 +481,15 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
         <marker id="k-arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
           <path d="M1,1 L7,4 L1,7" className="k-arrow"/>
         </marker>
+        <pattern id="k-dots" ref={gridRef} patternUnits="userSpaceOnUse" width="32" height="32">
+          <circle ref={dotRef} className="k-dot" cx="16" cy="16" r="1"/>
+        </pattern>
+        <radialGradient id="k-glow-g" ref={glowGradRef} cx="0.5" cy="0.5" r="0.42">
+          <stop offset="0" className="k-glow-in"/>
+          <stop offset="1" className="k-glow-out"/>
+        </radialGradient>
       </defs>
+      {prefs?.grid !== false && <rect className="k-grid" data-skip="" width="100%" height="100%" fill="url(#k-dots)"/>}
       <g ref={worldRef} className={selected ? "k-world focus" : "k-world"}>
         <g className="k-edges">
           {model.edges.map((e) => (
@@ -334,15 +504,17 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
           ))}
         </g>
         {/* An edge's own name (the predicate of a drawn row), on its longest run; near zoom only. */}
-        <g className="k-elabels">
-          {model.edges.filter((e) => e.label).map((e) => (
-            <text
-              key={e.id}
-              ref={(el) => (el ? els.current.labels.set(e.id, el) : els.current.labels.delete(e.id))}
-              className={"k-elabel" + (lit.has(e.id) ? " hl" : "")}
-            >{e.label}</text>
-          ))}
-        </g>
+        {prefs?.labels !== false && (
+          <g className="k-elabels">
+            {model.edges.filter((e) => e.label).map((e) => (
+              <text
+                key={e.id}
+                ref={(el) => (el ? els.current.labels.set(e.id, el) : els.current.labels.delete(e.id))}
+                className={"k-elabel" + (lit.has(e.id) ? " hl" : "")}
+              >{e.label}</text>
+            ))}
+          </g>
+        )}
         <g className="k-nodes">
           {/* Graphs first, hubs on top: a hub's name is never under a graph's box. */}
           {[...model.nodes].sort((a, b) => (a.kind === "graph" ? 0 : 1) - (b.kind === "graph" ? 0 : 1)).map((n) => (
@@ -379,6 +551,7 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
           ))}
         </g>
       </g>
+      <rect ref={glowRef} className="k-glow" data-skip="" width="100%" height="100%" fill="url(#k-glow-g)"/>
     </svg>
   );
 }
