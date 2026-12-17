@@ -47,3 +47,9 @@ test('a comparison says what differs, and says so when nothing does', () => {
   const d = { ground: { common: 3, added: 2, removed: 1 }, by_predicate: [{ p: 'urn:p', added: 2, removed: 1 }], by_type: [], components: { added: 1, removed: 0, common: 0 } };
   assert.equal(whereLine(lvl, diffModel(d, 'urn:a', 'urn:b')), 'A ↔ B · 1 predicate differs · blank-node structures differ');
 });
+
+test('an empty level says so', () => {
+  assert.equal(whereLine({ kind: 'class', graph: 'urn:g', cls: 'urn:C', count: 0 }, classModel('urn:g', 'urn:C', 0, [])), 'class · no instances');
+  assert.equal(whereLine({ kind: 'class', graph: 'urn:g', cls: 'urn:C' }, classModel('urn:g', 'urn:C', null, [])), 'class · no instances');
+  assert.equal(whereLine({ kind: 'iri', graph: 'urn:g', iri: 'urn:t' }, iriModel('urn:g', 'urn:t', [], [], '')), 'term · no links');
+});

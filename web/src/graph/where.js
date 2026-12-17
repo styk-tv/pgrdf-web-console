@@ -26,12 +26,12 @@ export function whereParts(level, model, view = "map") {
   } else if (level.kind === "class") {
     const drawn = count(nodes, "iri", "blank");
     const total = model.count ?? level.count;
-    parts.push("class", total != null ? `${compactCount(drawn)} of ${plural(total, "instance")}` : plural(drawn, "instance"));
+    parts.push("class", total === 0 || (!drawn && total == null) ? "no instances" : total != null ? `${compactCount(drawn)} of ${plural(total, "instance")}` : plural(drawn, "instance"));
   } else if (level.kind === "iri") {
     const sum = (dir) => nodes.filter((n) => n.role === "pred" && n.id.startsWith(`h:${dir}:`)).reduce((a, n) => a + (n.total ?? n.count ?? 0), 0);
     const out = sum("out");
     const inn = sum("in");
-    parts.push("term", `${plural(out, "link")} out, ${compactCount(inn)} in`);
+    parts.push("term", !out && !inn && !model.hidden?.links ? "no links" : `${plural(out, "link")} out, ${compactCount(inn)} in`);
     const preds = count(nodes, "pred");
     if (preds) parts.push(plural(preds, "predicate"));
     const opened = nodes.filter((n) => n.expanded).length;
