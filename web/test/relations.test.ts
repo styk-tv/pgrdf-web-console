@@ -56,3 +56,20 @@ test('history lines say what an act did and who did it', () => {
   assert.equal(ago('2026-12-17T00:00:00Z', Date.parse('2026-12-17T03:00:00Z')), '3 h ago');
   assert.equal(ago('nonsense'), '');
 });
+
+test('a busy graph marks its box, or the closed namespace that holds it, keeping the lens marks', async () => {
+  const { busyMarks } = await import('../src/graph/relations.js');
+  const nodes = [
+    { id: 'g:urn:a:1', kind: 'graph', iri: 'urn:a:1' },
+    { id: 'ns:urn:b:', kind: 'ns', ns: 'urn:b:', open: false },
+    { id: 'ns:urn:c:', kind: 'ns', ns: 'urn:c:', open: true },
+    { id: 'class:urn:a:1', kind: 'graph', role: 'class', iri: 'urn:a:1' },
+  ];
+  const busy = new Map([['urn:a:1', [{ act: 'validate' }]], ['urn:b:2', [{ act: 'load' }]], ['urn:c:3', [{ act: 'load' }]]]);
+  const m = busyMarks(nodes, busy, new Map([['g:urn:a:1', 'lens-target']]));
+  assert.equal(m.get('g:urn:a:1'), 'lens-target busy');
+  assert.equal(m.get('ns:urn:b:'), 'busy');
+  assert.equal(m.has('ns:urn:c:'), false);
+  assert.equal(m.has('class:urn:a:1'), false);
+  assert.equal(busyMarks(nodes, new Map(), null), null);
+});

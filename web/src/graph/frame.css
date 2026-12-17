@@ -139,6 +139,10 @@
 .kframe .k-glow-out { stop-color: var(--accent); stop-opacity: 0; }
 /* Endless animations are stepped: a smooth one repaints the blurred panels every frame. */
 @keyframes k-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+@keyframes k-busy { 0%, 100% { stroke-opacity: 1; } 50% { stroke-opacity: 0.25; } }
+/* The engine is working on this graph now: a stepped amber beat on its outline. */
+.kframe g.node.busy rect.box, .kframe .node.busy.hl:not(.sel) rect.box { stroke: var(--warn); stroke-width: 1.6; animation: k-busy 1.4s steps(2) infinite; }
+@media (prefers-reduced-motion: reduce) { .kframe g.node.busy rect.box { animation: none; stroke-dasharray: 3 2; } }
 @keyframes k-in { from { opacity: 0; transform: translate(var(--from-x, 0), var(--from-y, 0)); } }
 
 /* ─── chrome ─── */

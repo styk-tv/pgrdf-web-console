@@ -7,7 +7,7 @@ import { catalogModel, lifecycle, localName, namespaceOf } from "./model.js";
 import { schemaModel, classMapModel, classModel, diffModel, diffBindings, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, splitFrontier, frontierOf, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { IMPORTS_LIMIT, importsFrom, importsQueries } from "./imports.js";
-import { relationsIndex, relationPairs, verdictOf, verdictWords, ago } from "./relations.js";
+import { relationsIndex, relationPairs, verdictOf, verdictWords, ago, busyMarks } from "./relations.js";
 import { History } from "./history.jsx";
 import { cycle, isArrow, nearest, neighbours } from "./nav.js";
 import { Help } from "./help.jsx";
@@ -232,8 +232,16 @@ export default function GraphApp({ chrome, theme, openInText }) {
     if (o?.outcome === "result") setCalls(o.data.calls || []);
   }, []);
 
+  // What the engine is working on right now, graph by graph (an event when it changes).
+  const [busy, setBusy] = useState(() => new Map());
+  const takeBusy = useCallback((rows) => {
+    const m = new Map();
+    for (const r of rows || []) if (r?.graph_iri) m.set(r.graph_iri, [...(m.get(r.graph_iri) || []), r]);
+    setBusy(m);
+  }, []);
   useEffect(() => {
     void loadDoor(); void loadGraphs(); void loadMcp(); void loadCalls();
+    void API.request("/api/graphs/activity").then((o) => { if (o?.outcome === "result") takeBusy(o.data.busy); });
     let mcpTimer = null;
     const stop = API.subscribe({
       open: () => void loadGraphs(),
@@ -245,6 +253,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
         setCalls((cur) => [c, ...cur.filter((x) => x.id !== c.id)].slice(0, 100));
       },
       mcp: () => { clearTimeout(mcpTimer); mcpTimer = setTimeout(() => void loadMcp(), 150); },
+      activity: (d) => takeBusy(d.busy),
     });
     // Ages and "active in the last 5 minutes" move with the clock, not only with events.
     const tick = setInterval(() => void loadMcp(), 15000);
@@ -351,7 +360,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [graphs, door, opened, closed, keepOpen, levelKey, drill, graphRow, pinned, imports, prefs.imports, flag, expanded, verdicts, relPairs, prefs.verdicts, prefs.schemaView]);
   const nodeById = useMemo(() => new Map(model.nodes.map((n) => [n.id, n])), [model]);
-  const marks = useMemo(() => {
+  const lensMarks = useMemo(() => {
     if (!lens) return null;
     const out = new Map();
     for (const n of model.nodes) {
@@ -361,6 +370,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
     }
     return out;
   }, [lens, model]);
+  // A graph the engine is working on pulses: its box, or the closed namespace that holds it.
+  const marks = useMemo(() => busyMarks(model.nodes, busy, lensMarks), [busy, lensMarks, model]);
   // With the lens on, a targeted class's box carries a badge: its constraints, layer by layer.
   const badges = useMemo(() => {
     if (!lens?.badges) return null;
@@ -845,6 +856,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
             <dt>materialized</dt><dd>{g.materialization}</dd>
             <dt>locked</dt><dd>{g.locked ? "yes" : "no"}</dd>
             <dt>counts</dt><dd>{g.verified ? "verified" : <span className="warnc">unverified</span>}</dd>
+            {busy.has(g.iri) && <><dt>now</dt><dd className="warnc">{busy.get(g.iri).map((r) => `${r.act}${r.declared?.agent || r.declared?.application_name ? ` by ${r.declared.agent || r.declared.application_name}` : ""} · started ${ago(r.started)}`).join("; ")}</dd></>}
             <dt>verdict</dt>
             <dd>{v
               ? <><span className={v.state === "bad" ? "badc" : v.state === "ok" ? "okc" : ""}>{verdictWords(v)}</span>
@@ -923,6 +935,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
             <span className="wide">terms <b>{LIB.compactCount(totals.terms)}</b></span>
           </>}
           {door?.engine && <span className="wide">engine <b>{door.engine.version}</b></span>}
+          {busy.size > 0 && <span className="warnc" title={[...busy].map(([g, rs]) => `${g}: ${rs.map((r) => r.act).join(", ")}`).join("\n")}>busy <b>{busy.size}</b></span>}
           {mcp && !mcp.error && <span className={mcp.exposed ? "acc" : "bad"}>mcp <b>{mcp.exposed ? `${mcp.totals?.active_5m ?? 0} active` : "off"}</b></span>}
         </span>
         <span className="k-chips">
@@ -1008,7 +1021,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
         <div className="k-lens" title={lens.shapes}>
           <span className="led ask"/>lens · {LIB.shortenMiddle(lens.shapes, 34)} · {lens.targets.size} target{lens.targets.size === 1 ? "" : "s"}
           {lens.failing?.size ? <span className="badc"> · {lens.failing.size} failing</span> : null}
-          {marks && <span className="dim"> · {marks.size} on the stage</span>}
+          {lensMarks && <span className="dim"> · {lensMarks.size} on the stage</span>}
           <button className="ico" title="take the lens off" onClick={() => setLens(null)}>×</button>
         </div>
       )}

@@ -59,3 +59,20 @@ export function ago(at, now = Date.now()) {
   if (s < 86400 * 2) return `${Math.round(s / 3600)} h ago`;
   return `${Math.round(s / 86400)} d ago`;
 }
+
+/**
+ * The boxes of graphs the engine is working on now (`busy`: graph IRI → its activity rows),
+ * added to `base` marks: the graph's own box, a level's centre standing for it, or the closed
+ * namespace that holds it.
+ */
+export function busyMarks(nodes, busy, base = null) {
+  if (!busy?.size) return base;
+  const out = new Map(base || []);
+  const add = (id) => out.set(id, `${out.get(id) || ""} busy`.trim());
+  for (const n of nodes) {
+    const iri = n.kind === "graph" && n.role !== "class" && n.role !== "iri" ? (n.iri || n.graph?.iri) : n.id === "c" ? n.graph?.iri : null;
+    if (iri && busy.has(iri)) add(n.id);
+    else if (n.kind === "ns" && n.ns && !n.open && [...busy.keys()].some((g) => g.startsWith(n.ns))) add(n.id);
+  }
+  return out;
+}
