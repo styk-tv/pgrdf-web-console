@@ -311,6 +311,24 @@ export default function GraphApp({ chrome, theme, openInText }) {
   levelKeyRef.current = levelKey;
   const expanded = expansion.for === levelKey ? expansion.items : NO_EXPANSION;
   // A class's instances past the first page, read a page at a time (the "+ N more" box).
+  // A class reached without its count (an address, a place, the visited list) reads it once,
+  // beside its first page and without holding it up; kept for the tab.
+  const counts = useRef(new Map());
+  const [, setCountTick] = useState(0);
+  const classKey = level?.kind === "class" ? `${level.graph}|${level.cls}` : "";
+  const classCount = level?.kind === "class" ? level.count ?? counts.current.get(classKey) ?? null : null;
+  useEffect(() => {
+    if (!classKey || level.count != null || counts.current.has(classKey) || !drillable(level)) return undefined;
+    const ac = new AbortController();
+    API.call("query", { query: drillQueries.classCount(level.graph, level.cls), limit_rows: 1, timeout_s: 20 }, ac.signal).then((o) => {
+      const n = o?.outcome === "result" ? Number(o.data.rows?.[0]?.n) : NaN;
+      if (ac.signal.aborted || !Number.isFinite(n)) return;
+      counts.current.set(classKey, n);
+      setCountTick((t) => t + 1);
+    });
+    return () => ac.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [classKey]);
   const [pagesState, setPages] = useState({ for: "", rows: [], full: false, reading: false });
   const pages = pagesState.for === levelKey ? pagesState : { for: levelKey, rows: [], full: false, reading: false };
   useEffect(() => {
@@ -402,13 +420,13 @@ export default function GraphApp({ chrome, theme, openInText }) {
       const rows = d.rows ? [...d.rows, ...pages.rows] : d.rows;
       // Unknown count: there may be more while the last page read came back full.
       const more = pages.rows.length ? pages.full : (d.rows?.length || 0) >= INSTANCES;
-      return classModel(level.graph, level.cls, level.count, rows, note, { more, paging: pages.reading });
+      return classModel(level.graph, level.cls, classCount, rows, note, { more, paging: pages.reading });
     }
     if (level.kind === "diff") return d.diff ? diffModel(d.diff, level.a, level.b) : { key: `diff:${level.a}:${level.b}:-`, nodes: [{ id: "c", kind: "door", label: "A ↔ B", sub: note || READING, val: "", w: 0, h: 38, state: d.error ? undefined : "reading" }], edges: [] };
     if (level.kind === "rows") return pinned ? rowsModel(pinned.cols, pinned.rows, level.label) : { key: "rows:none", nodes: [], edges: [] };
     return expandModel(iriModel(level.graph, level.iri, d.out, d.in, note, d.degrees, flag), expanded, flag);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [graphs, door, opened, closed, keepOpen, levelKey, drill, graphRow, pinned, imports, prefs.imports, flag, expanded, verdicts, relPairs, prefs.verdicts, prefs.schemaView, pages]);
+  }, [graphs, door, opened, closed, keepOpen, levelKey, drill, graphRow, pinned, imports, prefs.imports, flag, expanded, verdicts, relPairs, prefs.verdicts, prefs.schemaView, pages, classCount]);
   // A section of this level (o): the selection and what is near it, the rest set aside.
   const [sectionState, setSection] = useState(null);
   const section = sectionState?.for === levelKey ? sectionState : null;
@@ -545,10 +563,10 @@ export default function GraphApp({ chrome, theme, openInText }) {
     const got = o.data.rows || [];
     setPages({ for: at, rows: [...pages.rows, ...got], full: got.length >= INSTANCES, reading: false });
     // The box stays selected while there is more (↵ again reads on); with the last page it goes.
-    const left = level.count != null ? offset + got.length < level.count : got.length >= INSTANCES;
+    const left = classCount != null ? offset + got.length < classCount : got.length >= INSTANCES;
     if (!left) { setSelected((id) => (id === "page" ? null : id)); setFitSignal((n) => n + 1); }
     note(got.length ? `${got.length} more instance${got.length === 1 ? "" : "s"} of ${LIB.abbreviate(level.cls)}` : "no more instances");
-  }, [level, levelKey, drill, pages, say, note]);
+  }, [level, levelKey, drill, pages, say, note, classCount]);
   const collapseTerm = useCallback((iri) => {
     setExpansion((prev) => {
       if (prev.for !== levelKey || !prev.items.has(iri)) return prev;

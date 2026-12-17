@@ -93,6 +93,7 @@ export const drillQueries = {
   // A page further on reads from `offset` (no ORDER BY: sorting a big class costs more than the
   // page is worth; a term met twice is drawn once).
   instances: (graph, cls, limit = INSTANCES, offset = 0) => `SELECT ?s WHERE { GRAPH <${graph}> { ?s a <${cls}> } } LIMIT ${limit}${offset > 0 ? ` OFFSET ${offset}` : ""}`,
+  classCount: (graph, cls) => `SELECT (COUNT(DISTINCT ?s) AS ?n) WHERE { GRAPH <${graph}> { ?s a <${cls}> } }`,
   // DATATYPE and LANG say which objects are literals (a language-tagged literal has no
   // DATATYPE on pgRDF 0.6.44, so both are read).
   out: (graph, iri, limit = LINKS) => `SELECT ?p ?o (DATATYPE(?o) AS ?dt) (LANG(?o) AS ?lang) WHERE { GRAPH <${graph}> { <${iri}> ?p ?o } } LIMIT ${limit}`,
@@ -358,7 +359,7 @@ export function classModel(graph, cls, count, rows, note = "", { more = false, p
       : count != null ? `${drawn} of ${compactCount(count)} shown` : `${drawn} shown`;
   }
   sizeNodes(nodes);
-  return { key: `class:${graph}:${cls}:${shown.length}`, nodes, edges };
+  return { key: `class:${graph}:${cls}:${shown.length}:${count ?? "-"}`, nodes, edges, count: count ?? null };
 }
 
 // A term and its links inside the graph: out through one hub per predicate, and in

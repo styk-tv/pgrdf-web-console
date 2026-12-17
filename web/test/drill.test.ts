@@ -499,3 +499,7 @@ test("a box's own words are read with one small query: only the word predicates,
   assert.match(q, /GRAPH <urn:g> \{ VALUES \?p \{ <http:\/\/www\.w3\.org\/2000\/01\/rdf-schema#label> /);
   assert.match(q, /<urn:x:t> \?p \?o \} \} LIMIT 24$/);
 });
+
+test('a class count reads distinct subjects in the one graph', () => {
+  assert.equal(drillQueries.classCount('urn:g', 'urn:C'), 'SELECT (COUNT(DISTINCT ?s) AS ?n) WHERE { GRAPH <urn:g> { ?s a <urn:C> } }');
+});

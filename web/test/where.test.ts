@@ -28,6 +28,8 @@ test('a term says its links out and in from the true counts, and what is hidden'
 test('a class says how many of its instances are drawn', () => {
   const m = classModel('urn:g', 'urn:C', 60, [{ s: 'urn:a' }, { s: 'urn:b' }]);
   assert.equal(whereLine({ kind: 'class', graph: 'urn:g', cls: 'urn:C', count: 60 }, m), 'class · 2 of 60 instances');
+  const counted = classModel('urn:g', 'urn:C', 7, [{ s: 'urn:a' }]);
+  assert.equal(whereLine({ kind: 'class', graph: 'urn:g', cls: 'urn:C' }, counted), 'class · 1 of 7 instances', 'a count read later (not in the trail) is the model\'s');
   const one = classModel('urn:g', 'urn:C', null, [{ s: 'urn:a' }]);
   assert.equal(whereLine({ kind: 'class', graph: 'urn:g', cls: 'urn:C' }, one), 'class · 1 instance');
 });

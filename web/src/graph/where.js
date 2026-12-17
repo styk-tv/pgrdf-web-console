@@ -25,7 +25,8 @@ export function whereParts(level, model, view = "map") {
     if (beside) parts.push(`${plural(beside, "instance")} beside`);
   } else if (level.kind === "class") {
     const drawn = count(nodes, "iri", "blank");
-    parts.push("class", level.count != null ? `${compactCount(drawn)} of ${plural(level.count, "instance")}` : plural(drawn, "instance"));
+    const total = model.count ?? level.count;
+    parts.push("class", total != null ? `${compactCount(drawn)} of ${plural(total, "instance")}` : plural(drawn, "instance"));
   } else if (level.kind === "iri") {
     const sum = (dir) => nodes.filter((n) => n.role === "pred" && n.id.startsWith(`h:${dir}:`)).reduce((a, n) => a + (n.total ?? n.count ?? 0), 0);
     const out = sum("out");
