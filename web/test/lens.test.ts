@@ -96,3 +96,15 @@ test('in the lists, a constrained predicate box is marked too', () => {
   ], edges: [] };
   assert.deepEqual([...lensHubs(model, links).keys()], [`pred:${FOAF}name`]);
 });
+
+test('a shape that targets a node by name: the term itself is marked and asked of', () => {
+  const read2 = { shapes: [{ iri: 'urn:S', targets: [{ kind: 'node', value: 'urn:ada' }], properties: [
+    { iri: 'urn:p', predicate: `${FOAF}name`, constraints: [{ component: 'minCount', text: '1' }] }] }] };
+  const links = constrainedLinks(read2);
+  assert.deepEqual([...links.keys()], [`urn:ada ${FOAF}name`]);
+  const out = [{ p: `${FOAF}name`, o: 'Ada', dt: 'http://www.w3.org/2001/XMLSchema#string', lang: '' }];
+  const m = iriModel('urn:g', 'urn:ada', out, [], '');
+  assert.deepEqual([...lensHubs(m, links).keys()], [`h:out:${FOAF}name`], 'its own predicate box, though it has no class');
+  assert.deepEqual(lensRules(m.nodes.find((n: any) => n.id === 'c'), m, links), ['foaf:name: minCount 1']);
+  assert.deepEqual(lensRules({ id: 'x', role: 'iri', iri: 'urn:ada' }, { nodes: [], edges: [] }, links), ['foaf:name: minCount 1'], 'a term box elsewhere');
+});

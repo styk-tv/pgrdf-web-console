@@ -379,12 +379,15 @@ export const BADGE_LAYERS = [
   { key: 'other', letter: 'P' },
 ];
 
+/** What a shape's targets name directly: its classes (sh:targetClass) and nodes (sh:targetNode). */
+export const namedTargets = (shape) => (shape.targets || []).filter((t) => t.kind === 'class' || t.kind === 'node').map((t) => t.value);
+
 /**
- * For every class the shapes target: how many constraints each layer holds over it, from
- * layersFrom's answer. Map class IRI → { cardinality?: n, valueType?: n, … }.
+ * For every class or node the shapes target: how many constraints each layer holds over it,
+ * from layersFrom's answer. Map IRI → { cardinality?: n, valueType?: n, … }.
  */
 export function badgesFrom({ shapes = [], layers = {} } = {}) {
-  const classesOf = new Map(shapes.map((s) => [s.iri, (s.targets || []).filter((t) => t.kind === 'class').map((t) => t.value)]));
+  const classesOf = new Map(shapes.map((s) => [s.iri, namedTargets(s)]));
   const out = new Map();
   for (const { key } of BADGE_LAYERS) {
     for (const e of layers[key] || []) {
@@ -401,15 +404,15 @@ export function badgesFrom({ shapes = [], layers = {} } = {}) {
 }
 
 /**
- * The links the shapes constrain: for each class a shape targets, each predicate one of its
- * property shapes walks forward (an inverse or longer path is left out), with the constraints
- * as lines. Map "classIRI predicateIRI" → ["minCount 1", "datatype xsd:string", …].
+ * The links the shapes constrain: for each class or node a shape targets, each predicate one
+ * of its property shapes walks forward (an inverse or longer path is left out), with the
+ * constraints as lines. Map "targetIRI predicateIRI" → ["minCount 1", "datatype xsd:string", …].
  */
 export function constrainedLinks({ shapes = [] } = {}) {
   const out = new Map();
   for (const s of shapes) {
     if (s.deactivated) continue;
-    const classes = (s.targets || []).filter((t) => t.kind === 'class').map((t) => t.value);
+    const classes = namedTargets(s);
     for (const p of s.properties || []) {
       if (!p.predicate || p.inverse || p.deactivated) continue;
       const lines = (p.constraints || []).map((c) => `${c.component} ${c.text}`.trim());

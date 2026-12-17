@@ -362,7 +362,7 @@ test('results that arrive as a JSON string are read', () => {
 // @ts-expect-error — the UI is plain JavaScript with no type declarations
 import { badgeText, badgesFrom } from '../src/lib/shacl.js';
 
-test('badges count each layer\'s constraints per targeted class', () => {
+test('badges count each layer\'s constraints per targeted class or named node', () => {
   const read = {
     shapes: [
       { iri: 'urn:s:Person', targets: [{ kind: 'class', value: 'urn:c:Person' }] },
@@ -381,7 +381,7 @@ test('badges count each layer\'s constraints per targeted class', () => {
   assert.deepEqual(b.get('urn:c:Person'), { cardinality: 3, valueType: 1 });
   assert.deepEqual(b.get('urn:c:Org'), { cardinality: 1, valueType: 1 });
   assert.deepEqual(b.get('urn:c:Bare'), {});
-  assert.equal(b.has('urn:n:1'), false, 'node targets are not classes');
+  assert.deepEqual(b.get('urn:n:1'), { cardinality: 1 }, 'a node targeted by name carries a badge too');
   assert.equal(badgesFrom().size, 0);
 });
 

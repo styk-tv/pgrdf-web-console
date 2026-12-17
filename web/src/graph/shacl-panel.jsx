@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { pressable } from "./press.js";
 import * as API from "../lib/api.js";
 import * as LIB from "../lib/lib.js";
-import { badgesFrom, constrainedLinks, LAYERS, layersFrom, resultsFrom, shapeQueries } from "../lib/shacl.js";
+import { badgesFrom, constrainedLinks, LAYERS, layersFrom, namedTargets, resultsFrom, shapeQueries } from "../lib/shacl.js";
 import { namespaceOf, localName } from "./model.js";
 
 // The SHACL layers of the graph in focus: what its shapes target, how many values they allow,
@@ -117,7 +117,8 @@ function ShaclBody({ graphIri, graphs, readOnly, onPickGraph, onPickShape, onFoc
   if (!read.shapes?.length) return <><div className="dim">No SHACL shapes in this graph.</div>{suggest}</>;
 
   const targeted = read.shapes.filter((s) => s.targets?.length).length;
-  const classTargets = new Set(read.shapes.flatMap((s) => (s.targets || []).filter((t) => t.kind === "class").map((t) => t.value)));
+  // What the lens marks: the classes and the named nodes the shapes target.
+  const classTargets = new Set(read.shapes.filter((s) => !s.deactivated).flatMap(namedTargets));
   const lensOn = lens?.shapes === graphIri;
   const badges = badgesFrom(read);
   const links = constrainedLinks(read);
@@ -140,9 +141,9 @@ function ShaclBody({ graphIri, graphs, readOnly, onPickGraph, onPickShape, onFoc
       <div className="subh" title={graphIri}>{read.shapes.length} shape{read.shapes.length === 1 ? "" : "s"} · {targeted} with a target</div>
       <div className="acts" style={{ marginBottom: 4 }}>
         <button className={"btn" + (lensOn ? " primary" : "")} disabled={!classTargets.size}
-          title={classTargets.size ? "mark the classes these shapes target wherever they appear on the stage" : "these shapes target no class"}
+          title={classTargets.size ? "mark the classes and nodes these shapes target wherever they appear on the stage" : "these shapes target no class and no named node (only subjects or objects of a predicate)"}
           onClick={() => onLens?.(lensOn ? null : { shapes: graphIri, targets: classTargets, badges, links, failing: null })}>
-          {lensOn ? "lens on" : "lens"} · {classTargets.size} class{classTargets.size === 1 ? "" : "es"}
+          {lensOn ? "lens on" : "lens"} · {classTargets.size} target{classTargets.size === 1 ? "" : "s"}
         </button>
       </div>
       {read.capped && <div className="warnc">The reads were capped: some constraints may be missing.</div>}

@@ -32,11 +32,14 @@ export function lensHubs(model, links) {
   return out;
 }
 
-/** The classes of the term at the centre of a term level (tags on its box, or its rdf:type group); null elsewhere. */
+/**
+ * What a shape may target the term at the centre of a term level by: its classes (tags on its
+ * box, or its rdf:type group) and the term itself (sh:targetNode). Null elsewhere.
+ */
 function termTypes(model) {
   const centre = model.nodes.find((n) => n.id === "c");
   if (centre?.role !== "iri") return null;
-  const types = new Set(centre.tags || []);
+  const types = new Set([...(centre.tags || []), ...(centre.iri ? [centre.iri] : [])]);
   const byId = new Map(model.nodes.map((n) => [n.id, n]));
   for (const e of model.edges) if (e.from === `h:out:${RDF_TYPE}` && byId.get(e.to)?.iri) types.add(byId.get(e.to).iri);
   return types;
@@ -62,6 +65,8 @@ export function lensRules(n, model, links) {
   };
   if (n.role === "class" && n.iri) return ask(new Set([n.iri]));
   if (n.id === "c" && n.role === "iri") return ask(termTypes(model));
+  // Any other term: only what a shape asks of it by name (its classes are not read here).
+  if (n.role === "iri" && n.iri) return ask(new Set([n.iri]));
   if (n.role === "pred" && n.iri && n.id.startsWith("h:out:")) return ask(termTypes(model), n.iri);
   // A predicate on its own (the lists): what each targeted class is asked of it.
   if (n.role === "pred" && n.iri && !n.id.startsWith("h:")) {
