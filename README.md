@@ -30,11 +30,13 @@ Needs **pgRDF 0.6.42 or later**. The console reads the engine's public SQL surfa
     class's instances beside it.
   - `o` keeps only the selection and what is near it; `⇧O` shows everything again.
   - `⇧click` a second graph to compare the two: what only one of them holds, by predicate.
-  - The **SHACL panel** shows a shapes graph's constraints layer by layer. Its lens marks the
-    classes those shapes target wherever they appear, with a badge per layer, and dashes the
-    links and predicates they constrain. A box's card says what the shapes ask of it, and so
-    do the rows of a constrained predicate. The lens only reads: nothing is validated or
-    written.
+  - The **SHACL panel** shows a shapes graph's constraints layer by layer, and "where these
+    apply" lists the graphs holding what the shapes target. Its lens marks the classes and
+    named nodes those shapes target wherever they appear, with a badge per layer, and dashes
+    the links and predicates they constrain. A box's card says what the shapes ask of it, and
+    so do the rows of a constrained predicate; the line under the trail says when the shapes
+    judge the class or term in view. The lens stays on across a reload in the same tab. It
+    only reads: nothing is validated or written.
   - `i` goes to any IRI (straight there when one graph holds it), or finds a term by its label
     in the graph in focus. `1`–`9` run ready-made queries; their rows land in the results
     deck, where they can be sorted, narrowed, drawn on the stage or saved as CSV. A term

@@ -95,7 +95,7 @@ export function Help({ onClose }) {
             <div className="subh">lines</div>
             <dl className="kv">{LINES.map(([cls, v]) => <React.Fragment key={cls}><dt><svg width="26" height="8" aria-hidden="true"><path className={`k-edge ${cls}`} d="M1,4 H25"/></svg></dt><dd>{v}</dd></React.Fragment>)}</dl>
             <div className="subh">shacl lens badge</div>
-            <p className="dim">A class the chosen shapes target carries its constraints per layer: <b>C</b> cardinality · <b>T</b> value type · <b>R</b> range &amp; string · <b>L</b> enumerations &amp; logic · <b>P</b> property pairs &amp; SPARQL. The pill's “N on the stage” walks what it marks.</p>
+            <p className="dim">A class the chosen shapes target carries its constraints per layer: <b>C</b> cardinality · <b>T</b> value type · <b>R</b> range &amp; string · <b>L</b> enumerations &amp; logic · <b>P</b> property pairs &amp; SPARQL. A node targeted by name carries one too. The pill's “N on the stage” walks what it marks.</p>
           </section>
         </div>
       </div>
