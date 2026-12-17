@@ -522,6 +522,231 @@ async fn an_unknown_shape_part_is_the_cores_refusal() {
     assert_eq!(j["policy"], json!("invalid argument"));
 }
 
+/// A graph with 80 classes, the largest first, as the engine would rank them.
+fn many_classes() -> FakeEngine {
+    let e = bench();
+    e.set(|s| {
+        s.shape.insert(
+            ShapePart::Classes,
+            (0..80).map(|i| (format!("urn:C{i}"), 1000 - i)).collect(),
+        );
+    });
+    e
+}
+
+fn rows_len(j: &Value) -> usize {
+    j["data"]["rows"].as_array().map_or(0, Vec::len)
+}
+
+#[tokio::test]
+async fn without_top_a_shape_part_is_the_top_5_as_before() {
+    let e = many_classes();
+    let s = post(
+        &app(options(&e)),
+        "/api/graphs/shape?iri=urn:g&part=classes",
+    )
+    .await
+    .json();
+    assert_eq!(rows_len(&s), 5);
+    assert_eq!(
+        (s["data"]["top"].clone(), s["data"]["complete"].clone()),
+        (json!(5), json!(false))
+    );
+    assert_eq!(
+        e.calls(|c| c.shape.clone()),
+        vec![("urn:g".to_string(), ShapePart::Classes, 5)]
+    );
+}
+
+#[tokio::test]
+async fn a_shape_part_asked_for_its_top_n_passes_n_to_the_read_and_says_whether_it_is_complete() {
+    let e = many_classes();
+    let a = app(options(&e));
+    let s = post(&a, "/api/graphs/shape?iri=urn:g&part=classes&top=60")
+        .await
+        .json();
+    assert_eq!(rows_len(&s), 60);
+    assert_eq!(
+        (
+            s["data"]["top"].clone(),
+            s["data"]["complete"].clone(),
+            s["data"]["stored"].clone()
+        ),
+        (json!(60), json!(false), json!(true))
+    );
+    let p = post(&a, "/api/graphs/shape?iri=urn:g&part=predicates&top=200")
+        .await
+        .json();
+    assert_eq!(
+        (
+            p["data"]["rows"].clone(),
+            p["data"]["top"].clone(),
+            p["data"]["complete"].clone()
+        ),
+        (json!([["urn:p", 40]]), json!(200), json!(true))
+    );
+    assert_eq!(
+        e.calls(|c| c.shape.clone()),
+        vec![
+            ("urn:g".to_string(), ShapePart::Classes, 60),
+            ("urn:g".to_string(), ShapePart::Predicates, 200)
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_smaller_top_is_cut_from_a_larger_read_already_held_with_no_new_read() {
+    let e = many_classes();
+    let a = app(options(&e));
+    post(&a, "/api/graphs/shape?iri=urn:g&part=classes&top=60").await;
+    for (top, want) in [("10", 10), ("60", 60)] {
+        let s = post(
+            &a,
+            &format!("/api/graphs/shape?iri=urn:g&part=classes&top={top}"),
+        )
+        .await
+        .json();
+        assert_eq!(rows_len(&s), want, "top {top}");
+        assert_eq!(s["data"]["rows"][0], json!(["urn:C0", 1000]));
+        assert_eq!(
+            (
+                s["data"]["from_cache"].clone(),
+                s["data"]["top"].clone(),
+                s["data"]["complete"].clone()
+            ),
+            (json!(true), json!(want), json!(false))
+        );
+    }
+    let d = post(&a, "/api/graphs/shape?iri=urn:g&part=classes")
+        .await
+        .json();
+    assert_eq!(
+        (rows_len(&d), d["data"]["from_cache"].clone()),
+        (5, json!(true))
+    );
+    assert_eq!(e.calls(|c| c.shape.len()), 1);
+}
+
+#[tokio::test]
+async fn a_larger_top_than_the_read_held_reads_again_and_keeps_the_larger_read() {
+    let e = many_classes();
+    let a = app(options(&e));
+    post(&a, "/api/graphs/shape?iri=urn:g&part=classes").await;
+    let s = post(&a, "/api/graphs/shape?iri=urn:g&part=classes&top=60")
+        .await
+        .json();
+    assert_eq!(
+        (
+            rows_len(&s),
+            s["data"]["from_cache"].clone(),
+            s["data"]["stored"].clone()
+        ),
+        (60, json!(false), json!(true))
+    );
+    let again = post(&a, "/api/graphs/shape?iri=urn:g&part=classes&top=30")
+        .await
+        .json();
+    assert_eq!(
+        (rows_len(&again), again["data"]["from_cache"].clone()),
+        (30, json!(true))
+    );
+    assert_eq!(
+        e.calls(|c| c.shape.iter().map(|(_, _, n)| *n).collect::<Vec<_>>()),
+        vec![5, 60]
+    );
+}
+
+#[tokio::test]
+async fn a_larger_top_is_answered_from_a_read_that_already_held_every_row() {
+    // urn:g has one class: the top-5 read held fewer than it asked for, so it is the whole list.
+    let e = bench();
+    let a = app(options(&e));
+    let first = post(&a, "/api/graphs/shape?iri=urn:g&part=classes")
+        .await
+        .json();
+    assert_eq!(first["data"]["complete"], json!(true));
+    let s = post(&a, "/api/graphs/shape?iri=urn:g&part=classes&top=200")
+        .await
+        .json();
+    assert_eq!(
+        (
+            s["data"]["rows"].clone(),
+            s["data"]["from_cache"].clone(),
+            s["data"]["top"].clone(),
+            s["data"]["complete"].clone()
+        ),
+        (json!([["urn:C", 4]]), json!(true), json!(200), json!(true))
+    );
+    assert_eq!(e.calls(|c| c.shape.len()), 1);
+}
+
+#[tokio::test]
+async fn force_reads_again_whatever_top_is_held() {
+    let e = many_classes();
+    let a = app(options(&e));
+    post(&a, "/api/graphs/shape?iri=urn:g&part=classes&top=60").await;
+    let s = post(
+        &a,
+        "/api/graphs/shape?iri=urn:g&part=classes&top=10&force=1",
+    )
+    .await
+    .json();
+    assert_eq!(
+        (rows_len(&s), s["data"]["from_cache"].clone()),
+        (10, json!(false))
+    );
+    assert_eq!(
+        e.calls(|c| c.shape.iter().map(|(_, _, n)| *n).collect::<Vec<_>>()),
+        vec![60, 10]
+    );
+}
+
+#[tokio::test]
+async fn the_glance_shows_the_first_5_of_a_larger_read_as_it_always_did() {
+    let e = many_classes();
+    let a = app(options(&e));
+    post(&a, "/api/graphs/shape?iri=urn:g&part=classes&top=200").await;
+    let g = get(&a, "/api/graphs/glance?iri=urn:g").await;
+    let j = g.json();
+    let classes = &j["data"]["shape"]["classes"];
+    assert_eq!(classes["rows"].as_array().map(Vec::len), Some(5));
+    assert_eq!(classes["rows"][0], json!(["urn:C0", 1000]));
+    assert!(
+        classes.get("top").is_none(),
+        "the glance's shape is what it was: {classes}"
+    );
+    assert!(g.body.len() < 8 * 1024, "{} bytes", g.body.len());
+}
+
+#[tokio::test]
+async fn a_top_that_is_not_a_whole_number_from_1_to_200_is_refused_before_any_read() {
+    let e = many_classes();
+    let a = app(options(&e));
+    for bad in ["0", "201", "-1", "2.5", "abc", "", "99999999999"] {
+        let r = post(
+            &a,
+            &format!("/api/graphs/shape?iri=urn:g&part=classes&top={bad}"),
+        )
+        .await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "top={bad}");
+        assert_eq!(r.json()["policy"], json!("invalid argument"), "top={bad}");
+    }
+    assert_eq!(e.calls(|c| (c.row, c.shape.len())), (0, 0));
+}
+
+#[tokio::test]
+async fn the_class_map_ignores_top() {
+    let r = post(
+        &app(options(&bench())),
+        "/api/graphs/shape?iri=urn:g&part=links&top=abc",
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK);
+    let j = r.json();
+    assert_eq!(j["data"]["part"], json!("links"));
+    assert!(j["data"].get("top").is_none());
+}
+
 #[tokio::test]
 async fn a_glance_stays_within_8_kb_even_when_the_sampled_values_are_large() {
     let e = bench();

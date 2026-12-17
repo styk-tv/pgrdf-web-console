@@ -39,7 +39,10 @@ mod budget {
 const SAMPLE_TRIPLES: u32 = 10;
 /// A sampled term is shown, not stored: it is cut so that a sample is small whatever the graph holds.
 const SAMPLE_TERM_CHARS: usize = 120;
-const SHAPE_TOP: u32 = 5;
+/// How many classes or predicates a summary part lists unless asked for more.
+pub const SHAPE_TOP: u32 = 5;
+/// The most a summary part may be asked for.
+pub const SHAPE_TOP_MAX: u32 = 200;
 const FEED_PAGE: u32 = 1000;
 /// The most acts one page of a graph's history holds, and how many it holds unless asked.
 pub const ACTS_MAX: u32 = 200;
@@ -942,10 +945,13 @@ impl Core {
         answer(self.door(), r)
     }
 
+    /// The `top` classes or predicates of a graph by count, largest first (1 to
+    /// [`SHAPE_TOP_MAX`]; [`SHAPE_TOP`] is what the summary shows).
     pub async fn shape_part(
         &self,
         iri: &str,
         part: &str,
+        top: u32,
         ct: &CancellationToken,
     ) -> Outcome<Vec<(String, i64)>> {
         let r = async {
@@ -957,9 +963,16 @@ impl Core {
                 )
                 .into());
             };
+            if !(1..=SHAPE_TOP_MAX).contains(&top) {
+                return Err(PolicyRefusal::new(
+                    format!("top is how many terms a shape part lists, a whole number from 1 to {SHAPE_TOP_MAX}, got {top}"),
+                    "invalid argument",
+                )
+                .into());
+            }
             self.pass(ct, true).await?;
             self.engine
-                .shape(iri, part, SHAPE_TOP, &RunOpts::new(budget::SHAPE, ct))
+                .shape(iri, part, top, &RunOpts::new(budget::SHAPE, ct))
                 .await
         }
         .await;
@@ -1487,7 +1500,7 @@ mod tests {
                 "{bad}"
             );
             assert_eq!(
-                refused(c.shape_part(bad, "classes", &ct()).await)
+                refused(c.shape_part(bad, "classes", SHAPE_TOP, &ct()).await)
                     .policy
                     .as_deref(),
                 Some("invalid argument"),
@@ -1503,7 +1516,9 @@ mod tests {
                 .insert(ShapePart::Predicates, vec![("urn:p".into(), 9)]);
         });
         assert_eq!(
-            ok(core(&e).shape_part("urn:g", "predicates", &ct()).await),
+            ok(core(&e)
+                .shape_part("urn:g", "predicates", SHAPE_TOP, &ct())
+                .await),
             vec![("urn:p".to_string(), 9)]
         );
         assert_eq!(
@@ -1513,11 +1528,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_shape_part_asked_for_more_than_the_top_5_passes_its_top_to_the_read() {
+        let e = FakeEngine::with(|s| {
+            s.shape.insert(
+                ShapePart::Classes,
+                (0..80).map(|i| (format!("urn:C{i}"), 100 - i)).collect(),
+            );
+        });
+        let c = core(&e);
+        assert_eq!(
+            ok(c.shape_part("urn:g", "classes", 60, &ct()).await).len(),
+            60
+        );
+        assert_eq!(
+            ok(c.shape_part("urn:g", "classes", SHAPE_TOP_MAX, &ct()).await).len(),
+            80
+        );
+        assert_eq!(
+            e.calls(|c| c.shape.clone()),
+            vec![
+                ("urn:g".to_string(), ShapePart::Classes, 60),
+                ("urn:g".to_string(), ShapePart::Classes, SHAPE_TOP_MAX)
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_shape_part_top_outside_1_to_200_is_refused_without_a_read() {
+        let e = FakeEngine::default();
+        let c = core(&e);
+        for top in [0, SHAPE_TOP_MAX + 1, u32::MAX] {
+            assert_eq!(
+                refused(c.shape_part("urn:g", "classes", top, &ct()).await)
+                    .policy
+                    .as_deref(),
+                Some("invalid argument"),
+                "{top}"
+            );
+        }
+        assert!(e.calls(|c| c.shape.is_empty()));
+    }
+
+    #[tokio::test]
     async fn a_shape_part_other_than_classes_or_predicates_is_refused() {
         assert_eq!(
             refused(
                 core(&FakeEngine::default())
-                    .shape_part("urn:g", "colours", &ct())
+                    .shape_part("urn:g", "colours", SHAPE_TOP, &ct())
                     .await
             )
             .policy
@@ -1532,7 +1589,8 @@ mod tests {
         let c = core(&e);
         let token = ct();
         let t2 = token.clone();
-        let run = tokio::spawn(async move { c.shape_part("urn:g", "classes", &t2).await });
+        let run =
+            tokio::spawn(async move { c.shape_part("urn:g", "classes", SHAPE_TOP, &t2).await });
         tokio::time::sleep(Duration::from_millis(20)).await;
         token.cancel();
         assert_eq!(

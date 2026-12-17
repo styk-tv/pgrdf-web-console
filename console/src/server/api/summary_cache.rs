@@ -19,6 +19,38 @@ pub type PartRows = Vec<(String, i64)>;
 pub struct CachedPart {
     pub rows: PartRows,
     pub computed_at: String,
+    /// How many rows the read asked for. Not in the glance, which shows the first
+    /// [`SHAPE_TOP`](crate::core::gate::SHAPE_TOP) whatever was read.
+    #[serde(skip)]
+    pub top: u32,
+}
+
+impl CachedPart {
+    /// The read held fewer rows than it asked for: the graph has no more to list.
+    pub fn complete(&self) -> bool {
+        self.rows.len() < self.top as usize
+    }
+
+    /// This read answers a request for `top` rows without a new one: it asked for at least
+    /// as many, or it already holds every row there is.
+    pub fn answers(&self, top: u32) -> bool {
+        top <= self.top || self.complete()
+    }
+
+    /// The first `top` rows, as a request for `top` rows would have read them.
+    pub fn cut(&self, top: u32) -> CachedPart {
+        CachedPart {
+            rows: self.rows.iter().take(top as usize).cloned().collect(),
+            computed_at: self.computed_at.clone(),
+            top: top.min(self.top),
+        }
+    }
+
+    /// Whether the first `top` rows are every row there is: fewer than asked for, or all
+    /// of a read that already held every row.
+    pub fn complete_at(&self, top: u32) -> bool {
+        self.rows.len() < top as usize || (self.complete() && self.rows.len() <= top as usize)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -49,6 +81,14 @@ impl Summary {
             ShapePart::Classes => self.classes.as_ref(),
             ShapePart::Predicates => self.predicates.as_ref(),
         }
+    }
+
+    /// The summary as the glance shows it: each part cut to its first `top` rows, however
+    /// many a larger read holds.
+    pub fn cut(mut self, top: u32) -> Self {
+        self.classes = self.classes.map(|p| p.cut(top));
+        self.predicates = self.predicates.map(|p| p.cut(top));
+        self
     }
 }
 
@@ -161,12 +201,14 @@ impl SummaryCache {
         }
     }
 
-    /// Returns false, and stores nothing, for a key that cannot be trusted.
+    /// Keeps `rows`, read with `top`, in place of what was held for this part. Returns
+    /// false, and stores nothing, for a key that cannot be trusted.
     pub fn store(
         &mut self,
         key: &ContentKey,
         part: ShapePart,
         rows: PartRows,
+        top: u32,
         computed_at: &str,
     ) -> bool {
         if !key.verified {
@@ -176,6 +218,7 @@ impl SummaryCache {
         let cached = Some(CachedPart {
             rows,
             computed_at: computed_at.to_string(),
+            top,
         });
         match part {
             ShapePart::Classes => e.classes = cached,
@@ -213,7 +256,7 @@ mod tests {
     #[test]
     fn a_part_is_cached_while_the_graph_id_the_count_stamp_and_the_change_sequence_match() {
         let mut c = SummaryCache::new(10);
-        assert!(c.store(&key(1, "t", 3, true), ShapePart::Classes, rows(), "now"));
+        assert!(c.store(&key(1, "t", 3, true), ShapePart::Classes, rows(), 5, "now"));
         let s = c.lookup(&key(1, "t", 3, true));
         assert_eq!(s.state, "cached");
         assert_eq!(s.change_seq, Some(3));
@@ -223,7 +266,7 @@ mod tests {
     #[test]
     fn it_is_stale_and_still_shown_once_the_change_sequence_has_moved() {
         let mut c = SummaryCache::new(10);
-        c.store(&key(1, "t", 3, true), ShapePart::Classes, rows(), "now");
+        c.store(&key(1, "t", 3, true), ShapePart::Classes, rows(), 5, "now");
         let s = c.lookup(&key(1, "t", 4, true));
         assert_eq!(s.state, "stale");
         assert!(s.classes.is_some());
@@ -232,32 +275,33 @@ mod tests {
     #[test]
     fn it_is_stale_once_the_count_stamp_differs() {
         let mut c = SummaryCache::new(10);
-        c.store(&key(1, "t", 3, true), ShapePart::Classes, rows(), "now");
+        c.store(&key(1, "t", 3, true), ShapePart::Classes, rows(), 5, "now");
         assert_eq!(c.lookup(&key(1, "t2", 3, true)).state, "stale");
     }
 
     #[test]
     fn it_is_never_cached_for_a_graph_whose_counts_are_not_verified() {
         let mut c = SummaryCache::new(10);
-        c.store(&key(1, "t", 3, true), ShapePart::Classes, rows(), "now");
+        c.store(&key(1, "t", 3, true), ShapePart::Classes, rows(), 5, "now");
         assert_eq!(c.lookup(&key(1, "t", 3, false)).state, "stale");
     }
 
     #[test]
     fn nothing_is_stored_under_an_unverified_key() {
         let mut c = SummaryCache::new(10);
-        assert!(!c.store(&key(1, "t", 3, false), ShapePart::Classes, rows(), "now"));
+        assert!(!c.store(&key(1, "t", 3, false), ShapePart::Classes, rows(), 5, "now"));
         assert_eq!(c.lookup(&key(1, "t", 3, true)).state, "absent");
     }
 
     #[test]
     fn both_parts_of_one_graph_sit_in_one_entry() {
         let mut c = SummaryCache::new(10);
-        c.store(&key(1, "t", 3, true), ShapePart::Classes, rows(), "a");
+        c.store(&key(1, "t", 3, true), ShapePart::Classes, rows(), 5, "a");
         c.store(
             &key(1, "t", 3, true),
             ShapePart::Predicates,
             vec![("urn:p".into(), 9)],
+            5,
             "b",
         );
         let s = c.lookup(&key(1, "t", 3, true));
@@ -267,15 +311,56 @@ mod tests {
     #[test]
     fn a_part_computed_for_newer_content_drops_what_was_computed_for_older_content() {
         let mut c = SummaryCache::new(10);
-        c.store(&key(1, "t", 3, true), ShapePart::Classes, rows(), "a");
+        c.store(&key(1, "t", 3, true), ShapePart::Classes, rows(), 5, "a");
         c.store(
             &key(1, "t", 4, true),
             ShapePart::Predicates,
             vec![("urn:p".into(), 9)],
+            5,
             "b",
         );
         let s = c.lookup(&key(1, "t", 4, true));
         assert!(s.classes.is_none() && s.predicates.is_some());
+    }
+
+    #[test]
+    fn a_part_answers_a_smaller_top_and_a_larger_one_only_when_it_held_every_row() {
+        let part = |n: i64, top| CachedPart {
+            rows: (0..n).map(|i| (format!("urn:C{i}"), 100 - i)).collect(),
+            computed_at: "t".into(),
+            top,
+        };
+        let full = part(60, 60);
+        assert!(!full.complete());
+        assert!(full.answers(10) && full.answers(60) && !full.answers(61));
+        assert_eq!(full.cut(10).rows, full.rows[..10].to_vec());
+        assert!(!full.complete_at(10) && !full.complete_at(60));
+
+        let whole = part(30, 60);
+        assert!(whole.complete() && whole.answers(200));
+        assert!(whole.complete_at(30) && whole.complete_at(200) && !whole.complete_at(29));
+    }
+
+    #[test]
+    fn the_summary_cut_keeps_the_first_rows_of_each_part_and_says_nothing_of_top() {
+        let mut c = SummaryCache::new(10);
+        let many: PartRows = (0..60).map(|i| (format!("urn:C{i}"), 100 - i)).collect();
+        c.store(
+            &key(1, "t", 3, true),
+            ShapePart::Classes,
+            many.clone(),
+            60,
+            "a",
+        );
+        let s = c.lookup(&key(1, "t", 3, true));
+        assert_eq!(
+            s.classes.as_ref().unwrap().rows.len(),
+            60,
+            "the cache keeps the whole read"
+        );
+        let cut = s.cut(5);
+        assert_eq!(cut.classes.as_ref().unwrap().rows, many[..5].to_vec());
+        assert!(!serde_json::to_string(&cut).unwrap().contains("\"top\""));
     }
 
     fn map() -> ClassMap {
@@ -305,7 +390,7 @@ mod tests {
         assert!(c.links(&key(1, "t", 4, true)).is_none());
         assert!(c.links(&key(1, "t", 3, false)).is_none());
         assert!(!c.store_links(&key(2, "t", 0, false), map(), "then"));
-        c.store(&key(1, "t", 4, true), ShapePart::Classes, rows(), "b");
+        c.store(&key(1, "t", 4, true), ShapePart::Classes, rows(), 5, "b");
         assert!(
             c.links(&key(1, "t", 4, true)).is_none(),
             "newer content dropped the map read for older content"
@@ -316,7 +401,7 @@ mod tests {
     fn the_cache_holds_a_bounded_number_of_graphs_and_lets_the_oldest_go() {
         let mut c = SummaryCache::new(2);
         for id in 1..=3 {
-            c.store(&key(id, "t", 0, true), ShapePart::Classes, rows(), "a");
+            c.store(&key(id, "t", 0, true), ShapePart::Classes, rows(), 5, "a");
         }
         assert_eq!(c.lookup(&key(1, "t", 0, true)).state, "absent");
         assert_eq!(c.lookup(&key(3, "t", 0, true)).state, "cached");

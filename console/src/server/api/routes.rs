@@ -34,7 +34,8 @@ use super::relations_cache::RelationsCache;
 use super::summary_cache::SummaryCache;
 use crate::core::engine::ShapePart;
 use crate::core::gate::{
-    ACTS_DEFAULT, ACTS_MAX, Core, DIFF_MAX_PAGE, DiffRowsAsk, VALIDATE_MODES, key_of,
+    ACTS_DEFAULT, ACTS_MAX, Core, DIFF_MAX_PAGE, DiffRowsAsk, SHAPE_TOP, SHAPE_TOP_MAX,
+    VALIDATE_MODES, key_of,
 };
 use crate::core::outcome::{Outcome, Refusal};
 
@@ -280,7 +281,8 @@ impl Api {
     }
 
     fn held_shape(&self, graph_id: i64, key: &crate::core::gate::ContentKey) -> Value {
-        let held = self.cache.lock().map(|c| c.lookup(key)).ok();
+        // A part read with a larger top is shown as the summary always was: its first few.
+        let held = self.cache.lock().map(|c| c.lookup(key).cut(SHAPE_TOP)).ok();
         let mut v = serde_json::to_value(held).unwrap_or(Value::Null);
         if self
             .computing
@@ -334,10 +336,14 @@ impl Api {
         self.send(&out, &[])
     }
 
+    /// The `top` classes or predicates of a graph, kept for the content they were read on
+    /// with the `top` they were read with. A smaller top is cut from a larger read; a larger
+    /// one reads again, unless the read held every row there is.
     async fn shape_route(
         self: Arc<Self>,
         iri: String,
         part: String,
+        top: u32,
         force: bool,
         ct: CancellationToken,
     ) -> Response {
@@ -354,10 +360,13 @@ impl Api {
                 .as_ref()
                 .filter(|h| h.state == "cached")
                 .and_then(|h| h.part(p))
+                .filter(|have| have.answers(top))
             {
+                let cut = have.cut(top);
                 let out = Outcome::result(
                     &self.door,
-                    json!({"iri": iri, "part": part, "rows": have.rows, "computed_at": have.computed_at,
+                    json!({"iri": iri, "part": part, "rows": cut.rows, "computed_at": have.computed_at,
+                           "top": top, "complete": have.complete_at(top),
                            "change_seq": key.change_seq, "stored": true, "from_cache": true}),
                 );
                 return self.send(&out, &[]);
@@ -366,7 +375,7 @@ impl Api {
 
         let _computing = Computing::start(&self, key.graph_id);
 
-        let computed = self.core.shape_part(&iri, &part, &ct).await;
+        let computed = self.core.shape_part(&iri, &part, top, &ct).await;
         let Some(rows) = computed.data().cloned() else {
             return self.send(&computed, &[]);
         };
@@ -383,13 +392,15 @@ impl Api {
                 .map(|p| {
                     self.cache
                         .lock()
-                        .map(|mut c| c.store(&key, p, rows.clone(), &computed_at))
+                        .map(|mut c| c.store(&key, p, rows.clone(), top, &computed_at))
                         .unwrap_or(false)
                 })
                 .unwrap_or(false);
+        let complete = rows.len() < top as usize;
         let out = Outcome::result(
             &self.door,
             json!({"iri": iri, "part": part, "rows": rows, "computed_at": computed_at,
+                   "top": top, "complete": complete,
                    "change_seq": key.change_seq, "stored": stored, "from_cache": false}),
         );
         self.send(&out, &[])
@@ -954,6 +965,7 @@ pub async fn handle(State(api): State<Arc<Api>>, req: Request) -> Response {
             };
             let force = query.get("force").map(String::as_str) == Some("1");
             if part == "links" {
+                // The class map has limits of its own: `top` is not one of them.
                 return run(Box::pin(api.clone().links_route(
                     iri.clone(),
                     force,
@@ -961,9 +973,21 @@ pub async fn handle(State(api): State<Arc<Api>>, req: Request) -> Response {
                 )))
                 .await;
             }
+            let top = match query.get("top") {
+                None => SHAPE_TOP,
+                Some(t) => match t.parse::<u32>() {
+                    Ok(n) if (1..=SHAPE_TOP_MAX).contains(&n) => n,
+                    _ => {
+                        return api.invalid(&format!(
+                            "top is how many terms a shape part lists, a whole number from 1 to {SHAPE_TOP_MAX}, got '{t}'"
+                        ));
+                    }
+                },
+            };
             run(Box::pin(api.clone().shape_route(
                 iri.clone(),
                 part.clone(),
+                top,
                 force,
                 ct.clone(),
             )))

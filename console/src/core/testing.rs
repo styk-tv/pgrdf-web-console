@@ -461,13 +461,14 @@ impl Engine for FakeEngine {
             o.cancel.cancelled().await;
             return Err(super::door::cancelled());
         }
+        // The engine's LIMIT: at most `limit` rows, largest first as they are held.
         Ok(self
             .state
             .lock()
             .unwrap()
             .shape
             .get(&part)
-            .cloned()
+            .map(|rows| rows.iter().take(limit as usize).cloned().collect())
             .unwrap_or_default())
     }
     async fn feed(
