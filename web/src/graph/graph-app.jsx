@@ -1216,7 +1216,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
         </div>
       )}
       {card && !dockCard && <div className={"k-card" + (narrowRoom ? " sheet" : "")} style={cardStyle}>{card}</div>}
-      {toast && <div className={"k-toast " + toast.kind}>{toast.text}</div>}
+      <div className="k-live" role="status" aria-live="polite">{toast && <div className={"k-toast " + toast.kind}>{toast.text}</div>}</div>
       {help && <Help onClose={closeHelp}/>}
     </div>
   );

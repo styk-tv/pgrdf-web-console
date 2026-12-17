@@ -160,7 +160,13 @@
 .kframe button.ico:hover { color: rgba(var(--ink), 0.95); }
 .kframe button.ico.on { color: rgba(var(--ink), 0.88); }
 .kframe button.ico .badge { position: absolute; top: 1px; right: 0; min-width: 11px; height: 11px; padding: 0 2px; border-radius: 6px; font-size: 7.5px; line-height: 11px; background: var(--accent); color: var(--on-accent); }
-.kframe button:focus-visible, .kframe [tabindex]:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+/* Keyboard focus: two pixels inside the control (never clipped by a scrolling panel), in the
+   ink colour where the control is already filled with the accent. Boxes on the stage show it
+   on their own outline instead. */
+.kframe button:focus-visible, .kframe [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.kframe .btn.primary:focus-visible, .kframe .k-seg button.on:focus-visible { outline-color: var(--fg); }
+.kframe .node:focus-visible { outline: none; }
+.kframe .k-live { width: 0; height: 0; overflow: visible; } /* unpositioned: the toast still places itself on the frame */
 
 .k-top { position: absolute; top: 0; left: 0; right: 0; height: 36px; z-index: 12; display: flex; align-items: center; gap: 16px; padding: 0 10px 0 12px; pointer-events: none; }
 .k-top > * { pointer-events: auto; }
