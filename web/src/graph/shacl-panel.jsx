@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { pressable } from "./press.js";
 import * as API from "../lib/api.js";
 import * as LIB from "../lib/lib.js";
@@ -89,6 +89,9 @@ function ShaclBody({ graphIri, graphs, judgedBy = [], readOnly, onPickGraph, onP
   const [allVerdicts, setAllVerdicts] = useState(false);
   // Many shapes: a field narrows every layer to the rows that hold its words.
   const [narrow, setNarrow] = useState("");
+  // The constraint rows are one Tab stop: ↑/↓ (Home/End) move between them, ↵ picks.
+  const roveBox = useRef(null);
+  const [roveAt, setRoveAt] = useState(0);
 
   // The shapes are read when the panel is open and the focus changes.
   useEffect(() => {
@@ -130,6 +133,10 @@ function ShaclBody({ graphIri, graphs, judgedBy = [], readOnly, onPickGraph, onP
   const targeted = read.shapes.filter((s) => s.targets?.length).length;
   const shaped = LAYERS.filter((l) => l.key !== "results").map((l) => read.layers?.[l.key] || []);
   const rowCount = shaped.reduce((a, xs) => a + xs.length, 0);
+  // Rows drawn in the layers below, in order: the roving Tab stop is one of them.
+  const matchesNarrow = (x) => !narrow.trim() || LIB.matches(`${x.shape || ""} ${x.path || ""} ${x.component || ""} ${x.text || ""}`, narrow);
+  const roveCount = Math.max(1, shaped.reduce((a, xs) => a + Math.min(SHOWN, xs.filter(matchesNarrow).length), 0));
+  let rove = 0;
   const shownCount = narrow.trim() ? shaped.reduce((a, xs) => a + xs.filter((x) => LIB.matches(`${x.shape || ""} ${x.path || ""} ${x.component || ""} ${x.text || ""}`, narrow)).length, 0) : rowCount;
   // What the lens marks: the classes and the named nodes the shapes target.
   const made = { ...lensFromRead(read, graphIri), at: read.at };
@@ -228,6 +235,18 @@ function ShaclBody({ graphIri, graphs, judgedBy = [], readOnly, onPickGraph, onP
           {narrow.trim() && <span className="dim">{shownCount}</span>}
         </div>
       )}
+      <div ref={roveBox} onKeyDown={(e) => {
+        const rows = [...(roveBox.current?.querySelectorAll("[data-rove]") || [])];
+        const i = rows.indexOf(document.activeElement);
+        if (i < 0) return;
+        const to = e.key === "ArrowDown" ? i + 1 : e.key === "ArrowUp" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : null;
+        if (to == null) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const n = Math.max(0, Math.min(rows.length - 1, to));
+        setRoveAt(n);
+        rows[n]?.focus();
+      }}>
       {LAYERS.filter((l) => l.key !== "results").map((layer) => {
         const all = read.layers?.[layer.key] || [];
         const entries = narrow.trim() ? all.filter((x) => LIB.matches(`${x.shape || ""} ${x.path || ""} ${x.component || ""} ${x.text || ""}`, narrow)) : all;
@@ -236,20 +255,25 @@ function ShaclBody({ graphIri, graphs, judgedBy = [], readOnly, onPickGraph, onP
           <React.Fragment key={layer.key}>
             <div className="subh">{layer.label} · {narrow.trim() ? `${entries.length} of ${all.length}` : all.length}</div>
             {!entries.length && <div className="dim">none in this graph</div>}
-            {entries.slice(0, SHOWN).map((x, i) => (
-              <div key={i} className={"row" + (isIri(x.shape) ? " click" : "")} {...pressable(() => onPickShape(x.shape), isIri(x.shape))}
-                title={[x.shape, x.path].filter(Boolean).join("\n")}>
+            {entries.slice(0, SHOWN).map((x, i) => {
+              const me = rove++;
+              const pick = isIri(x.shape) ? pressable(() => onPickShape(x.shape)) : {};
+              return (
+              <div key={i} className={"row" + (isIri(x.shape) ? " click" : "")} {...pick} data-rove="" tabIndex={me === Math.min(roveAt, roveCount - 1) ? 0 : -1}
+                onFocus={() => setRoveAt(me)} title={[x.shape, x.path].filter(Boolean).join("\n")}>
                 <div className="t">
                   <span className={`led ${SEVERITY_LED[x.severity] || "ring"}`}/>
                   <span className="name">{isIri(x.shape) ? short(x.shape) : "(anonymous shape)"}{x.path ? <span className="dim"> · {short(x.path)}</span> : null}</span>
                 </div>
                 <small><span className="lab">{x.component}</span> {x.text}</small>
               </div>
-            ))}
+              );
+            })}
             {entries.length > SHOWN && <div className="dim">… {entries.length - SHOWN} more</div>}
           </React.Fragment>
         );
       })}
+      </div>
 
       <div className="subh">validate a data graph against these shapes</div>
       <select className="field" value={dataGraph} onChange={(e) => { setDataGraph(e.target.value); setArmed(false); }}>
