@@ -78,7 +78,8 @@ export function Help({ onClose }) {
           <section>
             <div className="subh">two modes</div>
             <p><b>graph</b> — the database as a map. Every graph is a box, grouped by namespace. Select one and press ↵ to see its classes and predicates; go closer to instances and to one term's links.</p>
-            <p><b>text</b> — the workbench: write SPARQL, read the SQL it becomes, browse a graph's triples, materialize, validate. Both modes see the same database.</p>
+            <p><b>text</b> — the workbench: write SPARQL, read the SQL it becomes, browse a graph's triples, materialize, validate. Both modes see the same database; a graph's header there opens it “on the map”.</p>
+            <p>A judged graph's card opens it “with its lens” — the shapes that judged it. A copied address keeps the place, the selection and the lens.</p>
             <div className="subh">mouse</div>
             <dl className="kv">{MOUSE.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{v}</dd></React.Fragment>)}</dl>
           </section>

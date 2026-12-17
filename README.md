@@ -38,7 +38,9 @@ Needs **pgRDF 0.6.42 or later**. The console reads the engine's public SQL surfa
     judge the class or term in view. On the catalog it rings the graphs where the shapes apply.
     The panel also lists the verdicts the engine recorded against the shapes, failing ones
     first; the record keeps how many results, not which nodes. A field narrows a long list of
-    constraints to the ones that hold its words. The lens stays on across a
+    constraints to the ones that hold its words. A judged graph's card can open its class map
+    "with its lens": the lens of the shapes that judged it. The address carries the lens, so a
+    copied link brings it along. The lens stays on across a
     reload in the same tab, and a saved place keeps its lens. It only reads: nothing is
     validated or written.
   - A level inside a graph that holds inferred triples says so on its line ("incl. N
@@ -63,7 +65,8 @@ Needs **pgRDF 0.6.42 or later**. The console reads the engine's public SQL surfa
     stage.
 - **Text mode** (key `X`): the workbench. It has the SPARQL editor, the generated SQL, a
   triples browser and the lifecycle actions (materialize, validate and so on). Its reference
-  inspector can open a term "on the map", in graph mode.
+  inspector can open a term "on the map", in graph mode, and the graph's header can open its
+  class map there.
 
 Both modes have a dark and a light theme (key `T`); graph mode has a few tones of each. Press
 `?` in graph mode for every key and for what each colour and line means.
