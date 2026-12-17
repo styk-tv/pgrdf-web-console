@@ -1,5 +1,5 @@
 // The levels below the catalog. Each level is one graph seen closer:
-//   schema — the graph, its classes and its predicates (from the shape cache);
+//   schema — the graph, its classes and its predicates (from the class and predicate summary);
 //   class  — one class and some of its instances;
 //   iri    — one term and its links, out and in, inside that graph.
 // Every query names its graph: without GRAPH, pgRDF reads the union of all graphs.
