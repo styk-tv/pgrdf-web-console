@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
 import { lifecycle, localName, namespaceOf } from "./model.js";
@@ -21,15 +21,46 @@ const copy = (text, toast) => {
 export function GraphsPanel({ graphs, selectedIri, onPick, filterRef, verdicts = null }) {
   const [filter, setFilter] = useState("");
   const shown = useMemo(() => graphs.filter((g) => LIB.matches(g.iri, filter)), [graphs, filter]);
+  const rows = shown.slice(0, 400);
+  // One Tab stop for the list: ↑/↓ (Home/End, PgUp/PgDn) move, ↵ or space selects.
+  const list = useRef(null);
+  const [at, setAt] = useState(0);
+  const here = rows.findIndex((g) => g.iri === selectedIri);
+  useEffect(() => { if (here >= 0) setAt(here); }, [here]);
+  const focusAt = Math.min(at, Math.max(0, rows.length - 1));
+  const move = (i) => {
+    const n = Math.max(0, Math.min(rows.length - 1, i));
+    setAt(n);
+    list.current?.querySelectorAll("[role=option]")[n]?.focus();
+  };
+  const onListKey = (e) => {
+    const i = focusAt;
+    if (e.key === "ArrowDown") move(i + 1);
+    else if (e.key === "ArrowUp") { if (i === 0) filterRef?.current?.focus(); else move(i - 1); }
+    else if (e.key === "Home") move(0);
+    else if (e.key === "End") move(rows.length - 1);
+    else if (e.key === "PageDown") move(i + 10);
+    else if (e.key === "PageUp") move(i - 10);
+    else if ((e.key === "Enter" || e.key === " ") && rows[i]) onPick(rows[i].iri);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
   return (
     <>
       <input ref={filterRef} className="field" placeholder="filter graphs  ( / )" value={filter} onChange={(e) => setFilter(e.target.value)}
-        onKeyDown={(e) => { if (e.key === "Enter" && shown[0]) onPick(shown[0].iri); if (e.key === "Escape") { setFilter(""); e.currentTarget.blur(); } }}/>
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && shown[0]) onPick(shown[0].iri);
+          if (e.key === "Escape") { setFilter(""); e.currentTarget.blur(); }
+          if (e.key === "ArrowDown" && rows.length) { e.preventDefault(); move(here >= 0 ? here : 0); }
+        }}/>
       <div className="subh" style={{ marginTop: 6 }}>{shown.length === graphs.length ? `${graphs.length} graphs` : `${shown.length} of ${graphs.length}`}</div>
-      {shown.slice(0, 400).map((g) => {
+      <div role="listbox" aria-label="graphs" ref={list} onKeyDown={onListKey}>
+      {rows.map((g, i) => {
         const state = lifecycle(g, verdicts?.get(g.iri));
         return (
-          <div key={g.iri} className={"row click" + (g.iri === selectedIri ? " sel" : "")} onClick={() => onPick(g.iri)} title={`${g.iri}\n${state}`}>
+          <div key={g.iri} role="option" aria-selected={g.iri === selectedIri} tabIndex={i === focusAt ? 0 : -1}
+            className={"row click" + (g.iri === selectedIri ? " sel" : "")} onClick={() => { setAt(i); onPick(g.iri); }} title={`${g.iri}\n${state}`}>
             <div className="t">
               <span className={`led ${LED[state] || ""}`}/>
               <span className="name">{LIB.shortenMiddle(g.iri, 40)}</span>
@@ -38,6 +69,7 @@ export function GraphsPanel({ graphs, selectedIri, onPick, filterRef, verdicts =
           </div>
         );
       })}
+      </div>
       {shown.length > 400 && <div className="dim">… {shown.length - 400} more: narrow the filter</div>}
       {!graphs.length && <div className="dim">Reading the catalog…</div>}
       {graphs.length > 0 && !shown.length && <div className="dim">No graph name holds every word of “{filter}”.</div>}
