@@ -380,6 +380,8 @@
 
 /* ─── the view panel ─── */
 .kframe .k-view { display: grid; gap: 7px; }
+.kframe .k-preds-find { display: flex; align-items: center; gap: 6px; margin: 4px 0; font-size: 10px; }
+.kframe .k-preds-find input.field { flex: 1; min-width: 0; }
 .kframe .k-knob { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto auto; gap: 6px; align-items: center; }
 .kframe .k-knob input[type="range"] { width: 100%; accent-color: var(--accent); }
 .kframe .k-knob .k-seg { grid-column: 2 / -1; }

@@ -441,3 +441,12 @@ test('an empty answer says what is empty, on the centre box; a level being read 
   assert.equal(schemaModel({ iri: 'urn:g' }, null, null, READING).nodes[0].state, 'reading');
   assert.equal(classModel('urn:g', 'urn:x:C', null, null, 'could not be read').nodes[0].state, undefined);
 });
+
+test('the predicates field narrows by short or full name, any case', async () => {
+  const { narrowPreds } = await import('../src/graph/flags.js');
+  const ps = [{ p: 'http://www.w3.org/2000/01/rdf-schema#label' }, { p: 'http://www.w3.org/ns/prov#wasGeneratedBy' }, { p: 'urn:x:label2' }];
+  assert.deepEqual(narrowPreds(ps, 'RDFS:').map((x: { p: string }) => x.p), ['http://www.w3.org/2000/01/rdf-schema#label']);
+  assert.equal(narrowPreds(ps, 'label').length, 2);
+  assert.equal(narrowPreds(ps, ' ').length, 3);
+  assert.equal(narrowPreds(ps, 'w3.org/ns/prov').length, 1);
+});

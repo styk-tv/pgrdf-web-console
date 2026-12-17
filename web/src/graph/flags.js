@@ -3,6 +3,15 @@
 // on the term's own box. A preset decides the default; the user's choices override it, per
 // graph, kept in this browser.
 
+import { abbreviate } from "../lib/lib.js";
+
+/** The predicates (`{p}`) whose name, short or full, holds `text`, any case. */
+export function narrowPreds(preds, text) {
+  const t = text.trim().toLowerCase();
+  if (!t) return preds;
+  return preds.filter((p) => p.p.toLowerCase().includes(t) || abbreviate(p.p).toLowerCase().includes(t));
+}
+
 export const NS = {
   rdf: "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
   rdfs: "http://www.w3.org/2000/01/rdf-schema#",

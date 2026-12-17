@@ -1,6 +1,6 @@
-import React from "react";
+import React, { useState } from "react";
 import * as LIB from "../lib/lib.js";
-import { PRESETS, STATES, presetState, stateOf, vocabOf } from "./flags.js";
+import { PRESETS, STATES, narrowPreds, presetState, stateOf, vocabOf } from "./flags.js";
 
 // Which links of the term on the stage are drawn: a preset, then each predicate shown, folded
 // to a count or hidden. Clicking a predicate's name selects its box on the stage.
@@ -12,13 +12,27 @@ const TITLE = {
   hide: "leave it out (the term's card counts what is hidden)",
 };
 
+// A term with more predicates than this gets a field to narrow the list.
+const FIND_FROM = 8;
+
 export function PredsPanel({ preds, flags, onFlags, onPick, hidden }) {
+  const [find, setFind] = useState("");
   if (!preds) return <div className="dim">Explore a term (↵ on a box, or i to go to an IRI) to choose which of its links are drawn.</div>;
   const set = (p, st) => {
     const overrides = { ...flags.overrides };
     // Back to what the preset says: no override needed.
     if (st === presetState(p.p, p.dir, flags.preset)) delete overrides[p.p];
     else overrides[p.p] = st;
+    onFlags({ ...flags, overrides });
+  };
+  const shown = narrowPreds(preds, preds.length > FIND_FROM ? find : "");
+  // Every predicate the field leaves, at once.
+  const setAll = (st) => {
+    const overrides = { ...flags.overrides };
+    for (const p of shown) {
+      if (st === presetState(p.p, p.dir, flags.preset)) delete overrides[p.p];
+      else overrides[p.p] = st;
+    }
     onFlags({ ...flags, overrides });
   };
   const overridden = Object.keys(flags.overrides || {}).length;
@@ -36,7 +50,18 @@ export function PredsPanel({ preds, flags, onFlags, onPick, hidden }) {
         {hidden?.preds ? `${hidden.preds} hidden · ${LIB.fullCount(hidden.links)} links` : "nothing hidden"}
         {overridden > 0 && <> · <button className="lnk" title="forget your choices for this graph; the preset decides again" onClick={() => onFlags({ ...flags, overrides: {} })}>reset {overridden}</button></>}
       </div>
-      {preds.map((p) => {
+      {preds.length > FIND_FROM && (
+        <div className="k-preds-find">
+          <input className="field" type="search" value={find} placeholder={`narrow ${preds.length} predicates`} aria-label="show only the predicates whose name holds this text"
+            onChange={(e) => setFind(e.target.value)}/>
+          {find.trim() && <span className="dim">{shown.length}</span>}
+          {find.trim() && shown.length > 0 && <>
+            <button className="lnk" title={`draw the terms of these ${shown.length} predicates`} onClick={() => setAll("show")}>show</button>
+            <button className="lnk" title={`leave these ${shown.length} predicates out`} onClick={() => setAll("hide")}>hide</button>
+          </>}
+        </div>
+      )}
+      {shown.map((p) => {
         const st = stateOf(p.p, p.dir, flags);
         return (
           <div key={`${p.dir}:${p.p}`} className={"row k-pred" + (st === "hide" ? " off" : "")}>
