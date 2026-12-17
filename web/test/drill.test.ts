@@ -468,3 +468,13 @@ test('a class with more instances than drawn gets a box that reads the next page
   assert.match(drillQueries.instances('urn:g', 'urn:x:C', 40, 80), /LIMIT 40 OFFSET 80$/);
   assert.match(drillQueries.instances('urn:g', 'urn:x:C'), /LIMIT 40$/);
 });
+
+test('a long literal is cut at its end, a long name in its middle', async () => {
+  const { sizeNodes } = await import('../src/graph/model.js');
+  const [lit, name] = sizeNodes([
+    { id: 'l', kind: 'graph', role: 'lit', label: JSON.stringify('An activity is something that occurs over a period of time'), sub: 'literal', val: '' },
+    { id: 'n', kind: 'graph', role: 'iri', label: 'https://example.org/a/very/long/name/of/a/thing', sub: '', val: '' },
+  ]);
+  assert.equal(lit.short, '"An activity is something th…"');
+  assert.ok(name.short.startsWith('https://exam') && name.short.endsWith('name/of/a/thing'), name.short);
+});

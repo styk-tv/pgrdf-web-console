@@ -49,7 +49,11 @@ export const OPEN_UP_TO = 12;
 // A box is as wide as its (shortened) label and value, within limits.
 export function sizeNodes(nodes) {
   for (const n of nodes) {
-    const label = n.label.length > 30 ? `${n.label.slice(0, 12)}…${n.label.slice(-16)}` : n.label;
+    // A name is cut in the middle (its start and its end both say something); a literal, which
+    // reads like a sentence, at the end.
+    const label = n.label.length <= 30 ? n.label
+      : n.role === "lit" ? `${n.label.slice(0, 28).trimEnd()}…"`
+      : `${n.label.slice(0, 12)}…${n.label.slice(-16)}`;
     n.short = label;
     n.w = Math.max(n.kind === "graph" ? 104 : 120, Math.min(250, 26 + textWidth(label, n.kind === "door" ? 12 : 11) + textWidth(n.val, 10) + 12));
     // A level's centre box says what the level holds (or that it is empty): its line is read whole.

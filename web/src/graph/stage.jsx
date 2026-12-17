@@ -703,7 +703,8 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
               className={`node k-${n.kind} s-${n.state || "none"}${n.id === selected ? " sel" : ""}${lit.has(n.id) ? " hl" : ""}${pinnedBox(byId.current.get(n.id)) ? " pinned" : ""}${marks?.get(n.id) ? ` ${marks.get(n.id)}` : ""}`}
               tabIndex={n.id === tabStop ? 0 : -1}
             >
-              <title>{[n.iri || n.label, badges?.get(n.id)?.title].filter(Boolean).join("\n")}</title>
+              {/* The whole name (or literal), what the box says under it, and its count: a cut label is never a dead end. */}
+              <title>{[n.iri || n.value || n.label, [n.sub, n.val].filter(Boolean).join(" · "), badges?.get(n.id)?.title].filter(Boolean).join("\n")}</title>
               <rect className="box" width={n.w} height={n.h} rx={3}/>
               <circle className="led" cx={11} cy={n.h / 2 - (n.kind === "graph" ? 4 : 5)} r={3}/>
               <text className="label" x={20} y={n.h / 2 - (n.kind === "graph" ? 1 : 2)}>{n.short}</text>
