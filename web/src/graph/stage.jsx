@@ -300,6 +300,10 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // One tab stop for the whole stage (the selected box, else the first): Tab reaches the
+  // stage once, and arrows and Tab move inside it.
+  const tabStop = selected && model.nodes.some((n) => n.id === selected) ? selected : model.nodes[0]?.id;
+
   // What the selection lights: the box, its edges and the boxes at their other ends.
   const lit = new Set();
   if (selected) {
@@ -347,7 +351,7 @@ export function Stage({ model, place = "catalog", selected, onSelect, room, fitS
               data-id={n.id}
               ref={(el) => (el ? els.current.nodes.set(n.id, el) : els.current.nodes.delete(n.id))}
               className={`node k-${n.kind} s-${n.state || "none"}${n.id === selected ? " sel" : ""}${lit.has(n.id) ? " hl" : ""}${pinnedBox(byId.current.get(n.id)) ? " pinned" : ""}${marks?.get(n.id) ? ` ${marks.get(n.id)}` : ""}`}
-              tabIndex={0}
+              tabIndex={n.id === tabStop ? 0 : -1}
             >
               <title>{[n.iri || n.label, badges?.get(n.id)?.title].filter(Boolean).join("\n")}</title>
               <rect className="box" width={n.w} height={n.h} rx={3}/>

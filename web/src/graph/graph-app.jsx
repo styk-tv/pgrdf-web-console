@@ -456,6 +456,9 @@ export default function GraphApp({ chrome, theme, openInText }) {
       if (typing(e)) return;
       if (e.key === "i" || e.key === "I") { e.preventDefault(); setGoto((g) => g || { text: "" }); return; }
       if (e.key === "?" || (e.key === "/" && e.shiftKey)) { help ? closeHelp() : setHelp(true); return; }
+      // A box reached by Tab but not yet selected: Enter selects it first.
+      const focused = e.target.closest?.(".k-stage g.node")?.dataset.id;
+      if (e.key === "Enter" && !selectedNode && focused) { e.preventDefault(); setSelected(focused); return; }
       if (e.key === "Enter" && selectedNode) { e.preventDefault(); drillInto(selectedNode); return; }
       if (e.key === "Backspace" && trail.length) { e.preventDefault(); goTo(trail.length - 1); return; }
       // Arrows and Tab move the selection on the stage; inside a panel they keep their usual job.
@@ -464,7 +467,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
       if (nav && onStage && !help && isArrow(e.key)) {
         e.preventDefault();
         const pos = nav.pos();
-        const next = nearest([...pos.values()], pos.get(selected), e.key, nav.centre());
+        const next = nearest([...pos.values()], pos.get(selected ?? focused), e.key, nav.centre());
         if (next) { anchorRef.current = null; setSelected(next); nav.reveal(next); }
         return;
       }
