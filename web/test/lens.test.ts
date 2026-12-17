@@ -74,3 +74,25 @@ test('walking the lens marks goes round, either way', async () => {
   assert.equal(nextMark(ids, 'x'), 'a', 'a selection that is not marked starts at the first');
   assert.equal(nextMark([], 'a'), null);
 });
+
+test('a predicate in the lists: what each targeted class is asked of it', () => {
+  const links = new Map([
+    [`${FOAF}Person ${FOAF}name`, ['minCount 1']],
+    [`${FOAF}Agent ${FOAF}name`, ['datatype xsd:string']],
+    [`${FOAF}Person ${FOAF}age`, ['maxCount 1']],
+  ]);
+  assert.deepEqual(lensRules({ id: `pred:${FOAF}name`, role: 'pred', iri: `${FOAF}name` }, { nodes: [], edges: [] }, links),
+    ['foaf:Person: minCount 1', 'foaf:Agent: datatype xsd:string']);
+  assert.deepEqual(lensRules({ id: `h:in:${FOAF}name`, role: 'pred', iri: `${FOAF}name` }, { nodes: [], edges: [] }, links), [],
+    'a link coming in is not what a shape on the term asks');
+});
+
+test('in the lists, a constrained predicate box is marked too', () => {
+  const links = new Map([[`${FOAF}Person ${FOAF}name`, ['minCount 1']]]);
+  const model = { nodes: [
+    { id: 'c', role: 'graph' },
+    { id: `pred:${FOAF}name`, role: 'pred', iri: `${FOAF}name` },
+    { id: `pred:${FOAF}age`, role: 'pred', iri: `${FOAF}age` },
+  ], edges: [] };
+  assert.deepEqual([...lensHubs(model, links).keys()], [`pred:${FOAF}name`]);
+});

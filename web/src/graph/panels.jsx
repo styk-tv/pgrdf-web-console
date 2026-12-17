@@ -289,6 +289,11 @@ export function ResultsPanel({ result, onPickIri, onDraw, onStage = null }) {
   const sortBy = (j) => set(o.col !== j ? { col: j, dir: 1 } : o.dir === 1 ? { dir: -1 } : { col: -1, dir: 1 });
   return (
     <>
+    {result.rules?.length > 0 && (
+      <div className="k-rows-rules" title="what the lens's shapes ask of these links: read the rows against it (nothing is validated or written)">
+        <span className="led ask"/>the shapes ask: {result.rules.join(" · ")}
+      </div>
+    )}
     <div className="acts k-rows-acts">
       <input className="field k-rows-find" type="search" value={o.text} placeholder="narrow the rows" aria-label="show only the rows that mention this text"
         title="show only the rows that mention this text (an IRI also matches by its short name)" onChange={(e) => set({ text: e.target.value })}/>

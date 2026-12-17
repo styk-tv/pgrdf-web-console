@@ -694,7 +694,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
   }, [measure]);
 
   // ─── queries ───
-  const runQuery = useCallback(async (text = sparql, label = null, limit = 500) => {
+  const runQuery = useCallback(async (text = sparql, label = null, limit = 500, extra = null) => {
     setSparql(text);
     setRunning(true);
     toggle("results", true);
@@ -712,7 +712,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
       say(answer ? LIB.outcomeLine(answer) : "the request was dropped", "bad");
     } else {
       const table = LIB.resultTable(answer.data.rows || [], form === "select" ? parse?.variables : undefined);
-      setResult({ ...table, count: answer.data.row_count ?? table.rows.length, ms, label, capped: !!answer.data.capped });
+      setResult({ ...table, count: answer.data.row_count ?? table.rows.length, ms, label, capped: !!answer.data.capped, ...extra });
       note(`${label || "query"}: ${answer.data.row_count ?? table.rows.length} row${(answer.data.row_count ?? table.rows.length) === 1 ? "" : "s"} · ${ms} ms${answer.data.capped ? " · capped" : ""}`, "ok");
     }
     setRunning(false);
@@ -772,12 +772,14 @@ export default function GraphApp({ chrome, theme, openInText }) {
       if (!level.graph) { say("these rows span graphs: pick a graph first to look closer", "bad"); return; }
       push({ kind: "iri", graph: level.graph, iri: n.iri });
     }
-    else if (n.role === "pred" && n.iri && level.kind === "iri") void runQuery(drillQueries.along(level.graph, level.iri, n.iri, n.id.startsWith("h:in:") ? "in" : "out"), n.label);
-    else if (n.role === "pred" && n.iri) void runQuery(drillQueries.uses(level.graph, n.iri), `uses of ${n.label}`);
+    // With a lens on, the rows come with what its shapes ask of them, to read them against.
+    const rules = n.role === "pred" && lens?.links ? { rules: lensRules(n, model, lens.links) } : null;
+    if (n.role === "pred" && n.iri && level.kind === "iri") void runQuery(drillQueries.along(level.graph, level.iri, n.iri, n.id.startsWith("h:in:") ? "in" : "out"), n.label, 500, rules);
+    else if (n.role === "pred" && n.iri) void runQuery(drillQueries.uses(level.graph, n.iri), `uses of ${n.label}`, 500, rules);
     else if (n.role === "more") void runQuery(drillQueries.along(level.graph, level.iri, n.iri, n.dir), `${n.dir === "in" ? "links in" : "links out"}: ${n.iri}`);
     else if (n.role === "page") void nextPage();
     else if (n.role === "blank") say("a blank node has no name to look it up by: the engine cannot be asked about it on its own");
-  }, [level, push, runQuery, say, diffRows, nextPage]);
+  }, [level, push, runQuery, say, diffRows, nextPage, lens, model]);
 
   // ─── selection ───
   // Clicking a namespace opens or closes it as well as selecting it.

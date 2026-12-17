@@ -17,17 +17,16 @@ export function lensEdges(model, links) {
 }
 
 /**
- * At a term: the predicate boxes going out that a shape constrains for one of the term's
- * classes (its rdf:type, as tags on its box or as the boxes its rdf:type group points at).
- * Map node id → lines.
+ * The predicate boxes a shape constrains: at a term, those going out of it that a shape asks
+ * of one of its classes (rdf:type, as tags on its box or the boxes its rdf:type group points
+ * at); in the lists, any predicate a shape asks of a class. Map node id → lines.
  */
 export function lensHubs(model, links) {
   const out = new Map();
-  const types = termTypes(model);
-  if (!links?.size || !types) return out;
+  if (!links?.size) return out;
   for (const n of model.nodes) {
-    if (n.role !== "pred" || !n.id.startsWith("h:out:")) continue;
-    const lines = [...types].flatMap((t) => links.get(`${t} ${n.iri}`) || []);
+    if (n.role !== "pred") continue;
+    const lines = lensRules(n, model, links);
     if (lines.length) out.set(n.id, lines);
   }
   return out;
@@ -45,8 +44,9 @@ function termTypes(model) {
 
 /**
  * What the lens's shapes ask of one box, for its card: a targeted class (every constrained
- * predicate), the term at the centre (the same, for its classes), or a predicate box going out
- * of it (that predicate's constraints). Lines, without repeats; [] when the box has none.
+ * predicate), the term at the centre (the same, for its classes), a predicate box going out
+ * of it (that predicate's constraints), or a predicate in the lists (per class). Lines,
+ * without repeats; [] when the box has none.
  */
 export function lensRules(n, model, links) {
   if (!n || !links?.size) return [];
@@ -63,6 +63,15 @@ export function lensRules(n, model, links) {
   if (n.role === "class" && n.iri) return ask(new Set([n.iri]));
   if (n.id === "c" && n.role === "iri") return ask(termTypes(model));
   if (n.role === "pred" && n.iri && n.id.startsWith("h:out:")) return ask(termTypes(model), n.iri);
+  // A predicate on its own (the lists): what each targeted class is asked of it.
+  if (n.role === "pred" && n.iri && !n.id.startsWith("h:")) {
+    const out = new Set();
+    for (const [k, lines] of links) {
+      const at = k.indexOf(" ");
+      if (k.slice(at + 1) === n.iri) for (const l of lines) out.add(`${shortTerm(k.slice(0, at))}: ${l}`);
+    }
+    return [...out];
+  }
   return [];
 }
 
