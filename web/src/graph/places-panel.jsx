@@ -40,6 +40,7 @@ export function PlacesPanel({ list, isHere, pathOf, suggested, canSave, whyNot, 
             <span className="lab numf">{ago(b.at)}</span>
           </div>
           <small>{pathOf(b)}</small>
+          {b.line && <small className="dim" title="what this level held when it was saved">{b.line}</small>}
           <div className="acts">
             <button className="lnk" title="rename this place" onClick={(e) => { e.stopPropagation(); setDraft(b.name); setEditing(b.id); }}>rename</button>
             <button className="lnk" title="forget this place" onClick={(e) => { e.stopPropagation(); onRemove(b.id); }}>remove</button>
@@ -51,7 +52,7 @@ export function PlacesPanel({ list, isHere, pathOf, suggested, canSave, whyNot, 
         <div className="k-visited">
           <div className="subh">visited in this tab</div>
           {visited.map((v) => (
-            <button key={JSON.stringify(v.trail)} className="row-lnk" title={`${pathOf(v)}\ngo back there`} onClick={() => onVisit(v.trail)}>
+            <button key={JSON.stringify(v.trail)} className="row-lnk" title={`${pathOf(v)}${v.line ? `\n${v.line}` : ""}\ngo back there`} onClick={() => onVisit(v.trail)}>
               <span className="name">{nameOf(v)}</span> <span className="dim">{ago(v.at)}</span>
             </button>
           ))}

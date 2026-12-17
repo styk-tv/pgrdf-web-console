@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MAX_VISITED, isAt, readVisited, remember, writeVisited } from '../src/graph/visited.js';
+import { MAX_VISITED, describe, isAt, readVisited, remember, writeVisited } from '../src/graph/visited.js';
 
 const g = { kind: 'schema', graph: 'urn:g' };
 const t = (iri: string) => ({ kind: 'iri', graph: 'urn:g', iri });
@@ -27,4 +27,14 @@ test('the list is capped and survives a store that refuses or holds junk', () =>
   m.set('pgrdf.visited', '{not json');
   assert.deepEqual(readVisited(store), []);
   assert.deepEqual(readVisited(null as never), []);
+});
+
+test('a level once read says what it held; nothing else changes', () => {
+  const v = remember(remember([], [g], 1), [g, t('urn:a')], 2);
+  const d = describe(v, [g, t('urn:a')], 'term · 3 links out, 1 in');
+  assert.equal(d[0].line, 'term · 3 links out, 1 in');
+  assert.equal(d[1].line, undefined, 'only the level described');
+  assert.equal(describe(d, [g, t('urn:a')], 'term · 3 links out, 1 in'), d, 'the same line: the same list');
+  assert.equal(describe(d, [g, t('urn:zz')], 'x'), d, 'a level not in the list: the same list');
+  assert.equal(describe(d, [g], ''), d, 'an empty line (still reading) changes nothing');
 });

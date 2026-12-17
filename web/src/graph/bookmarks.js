@@ -10,7 +10,7 @@ const sameTrail = (a, b) => JSON.stringify(a || []) === JSON.stringify(b || []);
 // The same place (same trail, same selection) is one bookmark: saving it again renames it
 // and moves it to the top.
 export function addBookmark(list, b, now = Date.now()) {
-  const entry = { id: b.id || `b${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: String(b.name || "").trim() || "a place", trail: b.trail || [], selected: b.selected || null, lens: b.lens || null, at: now };
+  const entry = { id: b.id || `b${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: String(b.name || "").trim() || "a place", trail: b.trail || [], selected: b.selected || null, lens: b.lens || null, line: lineOf(b.line), at: now };
   const rest = list.filter((x) => !(sameTrail(x.trail, entry.trail) && (x.selected || null) === entry.selected));
   return [entry, ...rest].slice(0, MAX_BOOKMARKS);
 }
@@ -34,12 +34,15 @@ export function suggestName(crumbs, selectedLabel) {
 // The levels a place can be on (drawn rows are data, not a place).
 const LEVELS = new Set(["schema", "class", "iri", "diff"]);
 
+// What the level held when it was saved (the line under the trail), kept short.
+const lineOf = (t) => (typeof t === "string" && t.trim() ? t.trim().slice(0, 160) : null);
+
 // Only well-formed entries survive a read.
 export function cleanBookmarks(raw) {
   if (!Array.isArray(raw)) return [];
   return raw
     .filter((b) => b && typeof b === "object" && typeof b.id === "string" && typeof b.name === "string" && Array.isArray(b.trail))
-    .map((b) => ({ id: b.id, name: b.name, trail: b.trail.filter((l) => l && typeof l === "object" && LEVELS.has(l.kind)), selected: typeof b.selected === "string" ? b.selected : null, lens: typeof b.lens === "string" ? b.lens : null, at: Number(b.at) || 0 }))
+    .map((b) => ({ id: b.id, name: b.name, trail: b.trail.filter((l) => l && typeof l === "object" && LEVELS.has(l.kind)), selected: typeof b.selected === "string" ? b.selected : null, lens: typeof b.lens === "string" ? b.lens : null, line: lineOf(b.line), at: Number(b.at) || 0 }))
     .slice(0, MAX_BOOKMARKS);
 }
 

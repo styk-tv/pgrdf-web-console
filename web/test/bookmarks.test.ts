@@ -46,7 +46,7 @@ test("bookmarks round-trip, keep at most the cap, and junk is dropped", () => {
   assert.equal(readBookmarks(s).length, MAX_BOOKMARKS);
   assert.equal(readBookmarks(s)[0].name, `p${MAX_BOOKMARKS + 4}`);
   m.set(BOOKMARKS_KEY, JSON.stringify([{ id: 1 }, null, { id: "ok", name: "n", trail: [{ kind: "schema" }, 7], selected: 3 }]));
-  assert.deepEqual(readBookmarks(s), [{ id: "ok", name: "n", trail: [{ kind: "schema" }], selected: null, lens: null, at: 0 }]);
+  assert.deepEqual(readBookmarks(s), [{ id: "ok", name: "n", trail: [{ kind: "schema" }], selected: null, lens: null, line: null, at: 0 }]);
   m.set(BOOKMARKS_KEY, "{");
   assert.deepEqual(readBookmarks(s), []);
   assert.deepEqual(cleanBookmarks("x"), []);
@@ -74,4 +74,12 @@ test("places travel as a file: exported, read back, merged without duplicates", 
   // A trail level that is not a place (drawn rows) is dropped on the way in.
   const rows = JSON.stringify([{ id: "x", name: "r", trail: [{ kind: "schema", graph: "urn:g" }, { kind: "rows" }], at: 2 }]);
   assert.deepEqual(importBookmarks([], rows).list[0].trail, [{ kind: "schema", graph: "urn:g" }]);
+});
+
+test("a place keeps what its level held when saved; old places have no line", () => {
+  const [b] = addBookmark([], { name: "x", trail: [{ kind: "schema", graph: "urn:g" }], line: "  class map · 59 classes · 103 links  " }, 5);
+  assert.equal(b.line, "class map · 59 classes · 103 links");
+  assert.equal(cleanBookmarks([{ ...b }])[0].line, "class map · 59 classes · 103 links", "kept through a read");
+  assert.equal(cleanBookmarks([{ id: "a", name: "old", trail: [] }])[0].line, null);
+  assert.equal(cleanBookmarks([{ id: "a", name: "odd", trail: [], line: 7 }])[0].line, null, "only text is a line");
 });

@@ -26,5 +26,14 @@ export function writeVisited(list, store = globalThis.sessionStorage) {
   try { store?.setItem(KEY, JSON.stringify(list.slice(0, MAX_VISITED))); } catch { /* not kept: nothing else breaks */ }
 }
 
+/** The level `trail` is at, once read, says what it holds (the line under the trail); the same list when nothing changes. */
+export function describe(list, trail, line) {
+  if (!line || !Array.isArray(trail) || !trail.length) return list;
+  const k = keyOf(trail);
+  const i = list.findIndex((v) => keyOf(v.trail) === k);
+  if (i < 0 || list[i].line === line) return list;
+  return list.map((v, j) => (j === i ? { ...v, line } : v));
+}
+
 /** True when `v` is the level `trail` is at now. */
 export const isAt = (v, trail) => trail.length > 0 && keyOf(v.trail) === keyOf(trail);

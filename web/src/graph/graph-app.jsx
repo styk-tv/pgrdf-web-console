@@ -9,7 +9,7 @@ import { Stage } from "./stage.jsx";
 import { SECTION_HOPS, isolate, widen } from "./section.js";
 import { whereParts } from "./where.js";
 import { cardBelow, sheetHeight } from "./room.js";
-import { isAt, readVisited, remember, writeVisited } from "./visited.js";
+import { describe, isAt, readVisited, remember, writeVisited } from "./visited.js";
 import { IMPORTS_LIMIT, importsFrom, importsQueries } from "./imports.js";
 import { relationsIndex, relationPairs, verdictOf, verdictWords, ago, busyMarks } from "./relations.js";
 import { History } from "./history.jsx";
@@ -432,6 +432,12 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const section = sectionState?.for === levelKey ? sectionState : null;
   const model = useMemo(() => isolate(fullModel, section), [fullModel, section]);
   const where = useMemo(() => whereParts(level, fullModel, prefs.schemaView), [level, fullModel, prefs.schemaView]);
+  const whereText = where.map((p) => (typeof p === "string" ? p : p.text)).join(" · ");
+  // The visited list says what each level held, once it has been read.
+  useEffect(() => {
+    if (!whereText) return;
+    setVisited((v) => { const next = describe(v, trail, whereText); if (next !== v) writeVisited(next); return next; });
+  }, [whereText, trail]);
   const widenSection = useCallback(() => {
     const next = widen(section, selected);
     if (!next) { say("select a box first: o keeps it and what is near it"); return; }
@@ -508,9 +514,9 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const cantSave = level?.kind === "rows" ? "drawn rows live only in this tab: bookmark the level they came from" : null;
   const saveHere = useCallback((name) => {
     if (cantSave) { say(cantSave, "bad"); return; }
-    setPlaces(addBookmark(places, { name: name || placeName, trail, selected }));
+    setPlaces(addBookmark(places, { name: name || placeName, trail, selected, line: whereText }));
     say(`saved place: ${name || placeName}`, "ok");
-  }, [cantSave, places, placeName, trail, selected, setPlaces, say]);
+  }, [cantSave, places, placeName, trail, selected, setPlaces, say, whereText]);
   // ─── expand in place ───
   const expandTerms = useCallback(async (iris) => {
     if (level?.kind !== "iri") { say("expanding works on a term's links: explore a term first (↵)"); return; }
