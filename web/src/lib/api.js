@@ -29,6 +29,12 @@ export const shape = (iri, part, { force = false, signal } = {}) =>
 /** Runs one tool. Answers with the envelope: the call, the door, the outcome and its data. */
 export const call = (name, args, signal) => request(`/api/call/${enc(name)}`, { method: 'POST', body: { args }, signal });
 
+/** What the engine recorded between graphs: each one's latest verdict, and where it came from. */
+export const relations = (signal) => request('/api/graphs/relations', { signal });
+/** A graph's acts, newest first; `after` is the previous page's `next`. */
+export const acts = (iri, { max = 30, after = null, signal } = {}) =>
+  request(`/api/graphs/acts?iri=${enc(iri)}&max=${max}${after != null ? `&after=${enc(after)}` : ''}`, { signal });
+
 /** The calls the server holds, from both doors, newest first. */
 export const calls = (signal) => request('/api/calls', { signal });
 /** Who is using /mcp, and whether it is on. */

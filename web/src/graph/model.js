@@ -16,8 +16,12 @@ export const localName = (iri, ns) => (iri.startsWith(ns) && iri.length > ns.len
 const textWidth = (s, px) => Math.ceil(String(s).length * px * 0.61);
 
 /** A graph's place in its lifecycle, as one word the stage colours by. */
-export function lifecycle(g) {
+export function lifecycle(g, verdict = null) {
   if (g.locked) return "locked";
+  // The engine's last validation decides; the console's own ledger only when it has none.
+  if (verdict?.state === "bad") return "failing";
+  if (verdict?.state === "ok") return "validated";
+  if (verdict) return "judged";
   if (g.state === "validated") return "validated";
   if (g.materialization && g.materialization !== "never") return "materialized";
   if (g.asserted > 0) return "ingested";
@@ -54,7 +58,7 @@ export function sizeNodes(nodes) {
   return nodes;
 }
 
-export function catalogModel(graphs, door, opened = new Set(), closed = new Set(), keepOpen = null, imports = []) {
+export function catalogModel(graphs, door, opened = new Set(), closed = new Set(), keepOpen = null, imports = [], { verdicts = null, relations = [] } = {}) {
   const nodes = [];
   const edges = [];
   const doorId = "door";
@@ -99,9 +103,10 @@ export function catalogModel(graphs, door, opened = new Set(), closed = new Set(
     if (!shown(g.iri)) continue;
     const parent = parentOf(g.iri);
     const id = `g:${g.iri}`;
+    const state = lifecycle(g, verdicts?.get(g.iri));
     nodes.push({
-      id, kind: "graph", iri: g.iri, label: parent ? localName(g.iri, parent) : g.iri, sub: lifecycle(g),
-      val: compactCount(g.asserted || 0), w: 0, h: 30, state: lifecycle(g), graph: g,
+      id, kind: "graph", iri: g.iri, label: parent ? localName(g.iri, parent) : g.iri, sub: state,
+      val: compactCount(g.asserted || 0), w: 0, h: 30, state, graph: g,
     });
     edges.push({ id: `${parent ? `ns:${parent}` : doorId}>${id}`, from: parent ? `ns:${parent}` : doorId, to: id });
   }
@@ -121,11 +126,27 @@ export function catalogModel(graphs, door, opened = new Set(), closed = new Set(
     drawn.add(`${a}>${b}`);
     edges.push({ id: `imp:${a}>${b}`, from: a, to: b, kind: "imports", soft: true });
   }
+  // What the engine recorded: data → the shapes that judged it (in the verdict's colour), and
+  // source → a graph carved, copied or moved from it. Drawn like imports: no pull on the layout.
+  let rels = 0;
+  for (const r of relations) {
+    const a = boxOf(r.from);
+    const b = boxOf(r.to);
+    const id = `rel:${r.kind}:${a}>${b}`;
+    if (!a || !b || a === b || drawn.has(id)) continue;
+    drawn.add(id);
+    rels += 1;
+    const kind = r.kind === "validated" ? `judged ${r.state === "ok" ? "ok" : r.state === "bad" ? "bad" : "unknown"}` : "derived";
+    const title = r.kind === "validated"
+      ? `validated against ${r.to}: ${r.state === "ok" ? "conforms" : r.state === "bad" ? `fails${r.results != null ? ` (${r.results} results)` : ""}` : "no verdict recorded"}`
+      : `${r.to} was ${r.kind} from ${r.from}`;
+    edges.push({ id, from: a, to: b, kind, soft: true, title });
+  }
   // A graph's bar: its size against the largest graph, on a log scale.
   const most = Math.log10(Math.max(10, ...graphs.map((g) => g.asserted || 0)));
   for (const n of nodes) {
     if (n.kind === "graph") n.size = Math.log10(Math.max(1, n.graph.asserted || 0)) / most;
   }
   sizeNodes(nodes);
-  return { key: `catalog:${graphs.length}:${nodes.length}:${nodes.map((n) => n.id).join("|").length}:${drawn.size}`, nodes, edges };
+  return { key: `catalog:${graphs.length}:${nodes.length}:${nodes.map((n) => n.id).join("|").length}:${drawn.size}:${rels}`, nodes, edges };
 }

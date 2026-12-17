@@ -16,7 +16,7 @@ export const WHEEL = {
 };
 export const SPACING = { min: 0.6, max: 2.2, step: 0.1 };
 
-export const DEFAULTS = { spacing: 1, motion: "calm", wheel: "auto", labels: true, imports: true, grid: true };
+export const DEFAULTS = { spacing: 1, motion: "calm", wheel: "auto", labels: true, imports: true, verdicts: true, grid: true };
 
 const reducedMotion = () => {
   try { return !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches; } catch { return false; }
@@ -30,7 +30,7 @@ export function clean(raw, reduce = false) {
   if (Number.isFinite(s)) p.spacing = Math.round(Math.max(SPACING.min, Math.min(SPACING.max, s)) * 10) / 10;
   if (raw.motion in MOTION) p.motion = raw.motion;
   if (raw.wheel in WHEEL) p.wheel = raw.wheel;
-  for (const k of ["labels", "imports", "grid"]) if (typeof raw[k] === "boolean") p[k] = raw[k];
+  for (const k of ["labels", "imports", "verdicts", "grid"]) if (typeof raw[k] === "boolean") p[k] = raw[k];
   return p;
 }
 

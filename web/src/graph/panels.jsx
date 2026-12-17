@@ -7,7 +7,7 @@ import { EXPAND_PER_PRED } from "./drill.js";
 
 // The panels of graph mode. Each is a body only; the frame gives it a header and a fold.
 
-const LED = { ingested: "cool", materialized: "teal", validated: "ok", locked: "warn", empty: "ring" };
+const LED = { ingested: "cool", materialized: "teal", validated: "ok", failing: "bad", judged: "ask", locked: "warn", empty: "ring" };
 const ago = (iso) => {
   if (!iso) return "—";
   const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
@@ -17,7 +17,7 @@ const copy = (text, toast) => {
   navigator.clipboard?.writeText(text).then(() => toast?.("copied", "ok"), () => toast?.("the browser refused the clipboard", "bad"));
 };
 
-export function GraphsPanel({ graphs, selectedIri, onPick, filterRef }) {
+export function GraphsPanel({ graphs, selectedIri, onPick, filterRef, verdicts = null }) {
   const [filter, setFilter] = useState("");
   const shown = useMemo(() => graphs.filter((g) => LIB.matches(g.iri, filter)), [graphs, filter]);
   return (
@@ -26,9 +26,9 @@ export function GraphsPanel({ graphs, selectedIri, onPick, filterRef }) {
         onKeyDown={(e) => { if (e.key === "Enter" && shown[0]) onPick(shown[0].iri); if (e.key === "Escape") { setFilter(""); e.currentTarget.blur(); } }}/>
       <div className="subh" style={{ marginTop: 6 }}>{shown.length === graphs.length ? `${graphs.length} graphs` : `${shown.length} of ${graphs.length}`}</div>
       {shown.slice(0, 400).map((g) => {
-        const state = lifecycle(g);
+        const state = lifecycle(g, verdicts?.get(g.iri));
         return (
-          <div key={g.iri} className={"row click" + (g.iri === selectedIri ? " sel" : "")} onClick={() => onPick(g.iri)} title={g.iri}>
+          <div key={g.iri} className={"row click" + (g.iri === selectedIri ? " sel" : "")} onClick={() => onPick(g.iri)} title={`${g.iri}\n${state}`}>
             <div className="t">
               <span className={`led ${LED[state] || ""}`}/>
               <span className="name">{LIB.shortenMiddle(g.iri, 40)}</span>
@@ -262,7 +262,7 @@ const shortTerm = (iri) => {
 
 // The card for a box below the catalog. What it offers depends on what the box is.
 const ROLE = { graph: "graph", class: "class", pred: "predicate", iri: "term", lit: "literal", blank: "blank node", hub: "group", more: "more links" };
-export function DrillCard({ n, level, graph, links, onDrill, quick, running, onRun, openInText, toast, hidden, onFlags, onExpand, isExpanded, onPick, onPickIri }) {
+export function DrillCard({ n, level, graph, links, onDrill, quick, running, onRun, openInText, toast, hidden, onFlags, onExpand, isExpanded, onPick, onPickIri, verdict = null }) {
   const name = n.iri || n.value;
   const closer = level && ((n.role === "class") || (n.role === "iri" && n.id !== "c"));
   return (
@@ -272,7 +272,7 @@ export function DrillCard({ n, level, graph, links, onDrill, quick, running, onR
       <dl className="kv">
         {n.role === "graph" && graph && <>
           <dt>asserted</dt><dd>{LIB.fullCount(graph.asserted)}</dd>
-          <dt>state</dt><dd>{lifecycle(graph)}</dd>
+          <dt>state</dt><dd>{lifecycle(graph, verdict)}</dd>
         </>}
         {n.n != null && <><dt>{n.role === "class" ? "instances" : "triples"}</dt><dd>{LIB.fullCount(n.n)}</dd></>}
         {n.count != null && n.role !== "graph" && <><dt>{n.role === "pred" || n.role === "iri" ? "links" : "boxes"}</dt><dd>{n.total != null && n.total !== n.count ? `${n.count} drawn of ${LIB.fullCount(n.total)}` : n.count}</dd></>}

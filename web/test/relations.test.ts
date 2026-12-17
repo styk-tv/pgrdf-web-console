@@ -1,0 +1,58 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { relationsIndex, relationPairs, verdictOf, verdictWords, ago } from '../src/graph/relations.js';
+import { lifecycle, catalogModel } from '../src/graph/model.js';
+import { actLine, whoDid } from '../src/graph/history.jsx';
+
+const data = {
+  key: 9,
+  graphs: [
+    { iri: 'urn:d', verdict: { state: 'bad', conforms: false, results: 3, other_iri: 'urn:s', at: '2026-12-17T00:00:00Z' },
+      relations: [{ kind: 'validated', other_iri: 'urn:s', state: 'bad', results: 3, at: '2026-12-17T00:00:00Z' }] },
+    { iri: 'urn:e', verdict: { state: 'ok', conforms: true, results: 0, other_iri: 'urn:s' },
+      relations: [{ kind: 'validated', other_iri: 'urn:s', state: 'ok' }, { kind: 'carved', other_iri: 'urn:d' }, { kind: 'copied', other_iri: 'urn:gone' }] },
+    { iri: 'urn:s', verdict: null, relations: [] },
+  ],
+};
+
+test('the engine verdict decides the light; the ledger only when the engine has none', () => {
+  const idx = relationsIndex(data);
+  assert.equal(lifecycle({ asserted: 5 }, verdictOf(idx, 'urn:d')), 'failing');
+  assert.equal(lifecycle({ asserted: 5, state: 'validated' }, verdictOf(idx, 'urn:d')), 'failing');
+  assert.equal(lifecycle({ asserted: 5 }, verdictOf(idx, 'urn:e')), 'validated');
+  assert.equal(lifecycle({ asserted: 5 }, { state: 'unknown' }), 'judged');
+  assert.equal(lifecycle({ asserted: 5, state: 'validated' }, verdictOf(idx, 'urn:s')), 'validated');
+  assert.equal(lifecycle({ asserted: 5, locked: true }, verdictOf(idx, 'urn:d')), 'locked');
+  assert.equal(verdictWords(verdictOf(idx, 'urn:d')), 'fails · 3 results');
+  assert.equal(verdictWords(verdictOf(idx, 'urn:e')), 'conforms');
+});
+
+test('relation pairs: data → shapes, source → copy; graphs not held are left out', () => {
+  const pairs = relationPairs(relationsIndex(data), ['urn:d', 'urn:e', 'urn:s']);
+  assert.deepEqual(pairs.map((p) => `${p.kind}:${p.from}>${p.to}`).sort(), ['carved:urn:d>urn:e', 'validated:urn:d>urn:s', 'validated:urn:e>urn:s']);
+  assert.equal(pairs.find((p) => p.from === 'urn:d' && p.kind === 'validated').state, 'bad');
+});
+
+test('the catalog draws verdict lines without pulling the layout, and the failing light', () => {
+  const graphs = ['urn:d', 'urn:e', 'urn:s'].map((iri) => ({ iri, asserted: 10 }));
+  const idx = relationsIndex(data);
+  const verdicts = new Map([...idx].filter(([, g]) => g.verdict).map(([i, g]) => [i, g.verdict]));
+  const m = catalogModel(graphs, null, new Set(), new Set(), null, [], { verdicts, relations: relationPairs(idx, graphs.map((g) => g.iri)) });
+  const judged = m.edges.filter((e) => e.kind?.startsWith('judged'));
+  assert.equal(judged.length, 2);
+  assert.ok(judged.every((e) => e.soft && e.title));
+  assert.ok(judged.some((e) => e.kind === 'judged bad'));
+  assert.equal(m.nodes.find((n) => n.iri === 'urn:d').state, 'failing');
+  const plain = catalogModel(graphs, null);
+  assert.notEqual(plain.key, m.key);
+});
+
+test('history lines say what an act did and who did it', () => {
+  assert.equal(actLine({ act: 'validate', detail: { conforms: false, results: 43, mode: 'pgrdf' } }), 'fails · 43 results · pgrdf');
+  assert.equal(actLine({ act: 'validate', detail: { conforms: true } }), 'conforms');
+  assert.match(actLine({ act: 'materialize', detail: { profile: 'owl-rl', inferred_written: 1200 } }), /owl-rl · 1\.2k inferred/i);
+  assert.equal(whoDid({ declared: { agent: 'bot', application_name: 'app' } }), 'bot');
+  assert.equal(whoDid({ declared: {}, verified: { acting_role: 'r' } }), 'r');
+  assert.equal(ago('2026-12-17T00:00:00Z', Date.parse('2026-12-17T03:00:00Z')), '3 h ago');
+  assert.equal(ago('nonsense'), '');
+});

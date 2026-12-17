@@ -7,6 +7,8 @@ import { catalogModel, lifecycle, localName, namespaceOf } from "./model.js";
 import { schemaModel, classModel, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, splitFrontier, frontierOf, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { IMPORTS_LIMIT, importsFrom, importsQueries } from "./imports.js";
+import { relationsIndex, relationPairs, verdictOf, verdictWords, ago } from "./relations.js";
+import { History } from "./history.jsx";
 import { cycle, isArrow, nearest, neighbours } from "./nav.js";
 import { Help } from "./help.jsx";
 import { save, stageSvg } from "./export.js";
@@ -179,6 +181,24 @@ export default function GraphApp({ chrome, theme, openInText }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [graphs.length]);
 
+  // What the engine recorded between graphs (verdicts, carves, copies): read with the
+  // catalogue and again whenever its newest act moves (the server answers from its cache).
+  const [rel, setRel] = useState(() => new Map());
+  const [relTick, setRelTick] = useState(0);
+  useEffect(() => {
+    if (!graphs.length) return undefined;
+    const ac = new AbortController();
+    API.relations(ac.signal).then((o) => {
+      if (!o || ac.signal.aborted) return;
+      if (o.outcome !== "result") { note(`the engine's record could not be read: ${LIB.outcomeLine(o)}`, "warn"); return; }
+      setRel(relationsIndex(o.data));
+    }, () => {});
+    return () => ac.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [graphs.length, relTick]);
+  const verdicts = useMemo(() => new Map([...rel].filter(([, g]) => g.verdict).map(([iri, g]) => [iri, g.verdict])), [rel]);
+  const relPairs = useMemo(() => relationPairs(rel, graphs.map((g) => g.iri)), [rel, graphs]);
+
   // ─── what the server knows ───
   // Losing the server or the database raises a banner that retries with backoff; the stage
   // keeps what it has. Getting it back says so.
@@ -218,7 +238,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     const stop = API.subscribe({
       open: () => void loadGraphs(),
       error: () => void loadGraphs(),
-      inventory: () => void loadGraphs(),
+      inventory: () => { void loadGraphs(); setRelTick((t) => t + 1); },
       call: (d) => {
         const c = d.call;
         if (!c) return;
@@ -311,7 +331,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const keepOpen = selected?.startsWith("g:") ? selected.slice(2) : null;
   const graphRow = level ? graphs.find((g) => g.iri === level.graph) : null;
   const model = useMemo(() => {
-    if (!level) return catalogModel(graphs, door && !door.error ? door : null, opened, closed, keepOpen, prefs.imports ? imports : []);
+    if (!level) return catalogModel(graphs, door && !door.error ? door : null, opened, closed, keepOpen, prefs.imports ? imports : [], { verdicts, relations: prefs.verdicts ? relPairs : [] });
     const d = drill.for === levelKey ? drill : { loading: true };
     const note = d.loading ? "reading…" : d.error ? "could not be read" : "";
     if (level.kind === "schema") return schemaModel(graphRow || { iri: level.graph }, d.classes, d.predicates, note);
@@ -319,7 +339,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     if (level.kind === "rows") return pinned ? rowsModel(pinned.cols, pinned.rows, level.label) : { key: "rows:none", nodes: [], edges: [] };
     return expandModel(iriModel(level.graph, level.iri, d.out, d.in, note, d.degrees, flag), expanded, flag);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [graphs, door, opened, closed, keepOpen, levelKey, drill, graphRow, pinned, imports, prefs.imports, flag, expanded]);
+  }, [graphs, door, opened, closed, keepOpen, levelKey, drill, graphRow, pinned, imports, prefs.imports, flag, expanded, verdicts, relPairs, prefs.verdicts]);
   const nodeById = useMemo(() => new Map(model.nodes.map((n) => [n.id, n])), [model]);
   const marks = useMemo(() => {
     if (!lens) return null;
@@ -647,7 +667,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
   // ─── panels' bodies ───
   const queryPanel = QueryPanel({ tab: queryTab, setTab: setQueryTab, sparql, setSparql, onRun: (t) => void runQuery(t), running, sql });
   const bodies = {
-    graphs: { num: graphs.length || null, body: <GraphsPanel graphs={graphs} selectedIri={focusGraph} onPick={(iri) => { pickIri(iri); if (phone) setSolo(null); }} filterRef={filterRef}/> },
+    graphs: { num: graphs.length || null, body: <GraphsPanel graphs={graphs} verdicts={verdicts} selectedIri={focusGraph} onPick={(iri) => { pickIri(iri); if (phone) setSolo(null); }} filterRef={filterRef}/> },
     queries: { num: quick.length ? quick.length : null, body: <QueriesPanel graphIri={focusGraph} classIri={focusClass} termIri={focusTerm} items={quick} onRun={runQuick} running={running}/> },
     mcp: { num: mcp && !mcp.error ? (mcp.exposed ? `${mcp.agents?.length ?? 0} seen` : "off") : null, bad: mcp && !mcp.exposed, body: <McpPanel mcp={mcp} onSwitch={switchMcp} switching={switching} toast={say}/> },
     door: { num: door?.engine ? `pgRDF ${door.engine.version}` : null, body: <DoorPanel door={door} totals={totals}/> },
@@ -726,16 +746,24 @@ export default function GraphApp({ chrome, theme, openInText }) {
       hidden={n.id === "c" ? model.hidden : null} onFlags={() => toggle("preds", true)}
       onExpand={level.kind === "iri" && n.role === "iri" && n.iri ? (expanded.has(n.iri) ? () => collapseTerm(n.iri) : () => void expandTerms([n.iri])) : null}
       isExpanded={!!n.iri && expanded.has(n.iri)}
-      onPick={(id) => setSelected(id)} onPickIri={pickIri}
+      onPick={(id) => setSelected(id)} onPickIri={pickIri} verdict={graphRow ? verdictOf(rel, graphRow.iri) : null}
       onRun={runQuick} openInText={openInText} toast={say}/>;
     if (n.kind === "graph") {
       const g = n.graph;
       // owl:imports either way, from every pair read (not only the ones drawn).
       const outs = imports.filter((p) => p.from === g.iri).map((p) => p.to);
       const ins = imports.filter((p) => p.to === g.iri).map((p) => p.from);
+      // The engine's record about it: its verdict, what it judges, what it came from.
+      const v = verdictOf(rel, g.iri);
+      const recorded = [
+        ...relPairs.filter((p) => p.kind === "validated" && p.to === g.iri).map((p) => [`judged ${p.state === "ok" ? "✓" : p.state === "bad" ? "✗" : "?"}`, p.from, p.state === "bad" ? "badc" : ""]),
+        ...relPairs.filter((p) => p.kind !== "validated" && p.to === g.iri).map((p) => [`${p.kind} from`, p.from, ""]),
+        ...relPairs.filter((p) => p.kind !== "validated" && p.from === g.iri).map((p) => [`${p.kind} into`, p.to, ""]),
+      ];
+      const pickGraph = (i) => (graphs.some((x) => x.iri === i) ? setSelected(`g:${i}`) : say(`${LIB.shortenMiddle(i, 60)} is not listed`));
       return (
         <>
-          <h4><span>graph</span><span className="num">{lifecycle(g)}</span></h4>
+          <h4><span>graph</span><span className="num">{lifecycle(g, verdictOf(rel, g.iri))}</span></h4>
           <div className="iri">{g.iri}</div>
           <dl className="kv">
             <dt>asserted</dt><dd>{LIB.fullCount(g.asserted)}</dd>
@@ -743,17 +771,26 @@ export default function GraphApp({ chrome, theme, openInText }) {
             <dt>materialized</dt><dd>{g.materialization}</dd>
             <dt>locked</dt><dd>{g.locked ? "yes" : "no"}</dd>
             <dt>counts</dt><dd>{g.verified ? "verified" : <span className="warnc">unverified</span>}</dd>
+            <dt>verdict</dt>
+            <dd>{v
+              ? <><span className={v.state === "bad" ? "badc" : v.state === "ok" ? "okc" : ""}>{verdictWords(v)}</span>
+                  {v.other_iri && <> · against <button className="lnk" title={`${v.other_iri}\nselect the shapes graph`} onClick={() => pickGraph(v.other_iri)}>{localName(v.other_iri, namespaceOf(v.other_iri))}</button></>}
+                  <span className="dim"> · {ago(v.at)}{v.materialization ? ` · inferences ${v.materialization}` : ""}</span></>
+              : g.state === "validated"
+                ? <span className="warnc" title="the console's own ledger says validated, but the engine holds no validate act for this graph">validated, by the console's ledger only</span>
+                : <span className="dim">never validated</span>}</dd>
           </dl>
-          {(outs.length > 0 || ins.length > 0) && (
+          {(outs.length > 0 || ins.length > 0 || recorded.length > 0) && (
             <div className="links">
-              {[...outs.map((i) => ["imports →", i]), ...ins.map((i) => ["← imported by", i])].map(([how, i]) => (
+              {[...outs.map((i) => ["imports →", i, ""]), ...ins.map((i) => ["← imported by", i, ""]), ...recorded].map(([how, i, cls]) => (
                 <div key={how + i}>
-                  <span className="dim">{how}</span>{" "}
-                  <button className="lnk" title={`${i}\nselect this graph`} onClick={() => setSelected(`g:${i}`)}>{localName(i, namespaceOf(i))}</button>
+                  <span className={cls || "dim"}>{how}</span>{" "}
+                  <button className="lnk" title={`${i}\nselect this graph`} onClick={() => pickGraph(i)}>{localName(i, namespaceOf(i))}</button>
                 </div>
               ))}
             </div>
           )}
+          <History iri={g.iri} key={g.iri}/>
           <div className="acts">
             {quick.slice(0, 4).map((q, i) => (
               <button key={q.key} className={"btn" + (q.warning ? " heavy" : "")} disabled={running} title={`${q.description}${q.warning ? `\n⚠ ${q.warning}` : ""} (${i + 1})`} onClick={() => runQuick(q)}>{q.label}</button>

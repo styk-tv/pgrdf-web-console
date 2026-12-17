@@ -76,6 +76,8 @@
 .kframe .node.s-ingested circle.led { fill: var(--cool); }
 .kframe .node.s-materialized circle.led { fill: var(--teal); }
 .kframe .node.s-validated circle.led { fill: var(--ok); }
+.kframe .node.s-failing circle.led { fill: var(--hot); }
+.kframe .node.s-judged circle.led { fill: var(--ask); }
 .kframe .node.s-locked circle.led { fill: var(--warn); }
 .kframe .node.s-locked rect.box { stroke: rgba(245, 197, 66, 0.55); }
 .kframe .node.s-empty rect.box { stroke-dasharray: 2 3; opacity: 0.65; }
@@ -107,6 +109,13 @@
 .kframe .node:focus-visible rect.box { stroke: var(--accent); }
 .k-edge { fill: none; stroke-width: 1.2; stroke: rgba(var(--ink), 0.24); transition: stroke 0.25s, opacity 0.25s; }
 .k-edge.imports { stroke: var(--ask); stroke-opacity: 0.6; stroke-dasharray: 2 4; }
+/* The engine's record: which shapes judged a graph (in the verdict's colour), what it came from. */
+.k-edge.judged { stroke-opacity: 0.5; stroke-dasharray: 6 3; }
+.k-edge.judged.ok { stroke: var(--ok); }
+.k-edge.judged.bad { stroke: var(--hot); }
+.k-edge.judged.unknown { stroke: var(--ask); }
+.k-edge.derived { stroke: var(--teal); stroke-opacity: 0.55; stroke-dasharray: 1 3; }
+.k-edge.judged.hl, .k-edge.derived.hl { stroke-opacity: 0.95; }
 .k-elabel { font-size: 9px; fill: var(--label); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
 .k-elabel.hl { fill: var(--accent); }
 .k-world.lod-near .k-elabel, .k-world.lod-mid .k-elabel, .k-world.lod-far .k-elabel { display: none; }

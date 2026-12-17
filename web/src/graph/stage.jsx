@@ -541,6 +541,7 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
               markerEnd="url(#k-arr)"
             >
               {e.kind === "imports" && <title>owl:imports</title>}
+              {e.title && <title>{e.title}</title>}
             </path>
           ))}
         </g>

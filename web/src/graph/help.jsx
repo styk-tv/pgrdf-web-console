@@ -33,10 +33,11 @@ const MOUSE = [
 const LIGHTS = [
   ["cool", "ingested: loaded, not yet materialized"],
   ["teal", "materialized: inferences computed (or a predicate)"],
-  ["ok", "validated: its shapes have judged it"],
+  ["ok", "conforms: the engine's last validation passed"],
+  ["bad", "fails: the engine's last validation found results"],
   ["warn", "locked: no more changes"],
   ["acc", "a closed namespace, or an agent's call in flight"],
-  ["ask", "a class"],
+  ["ask", "a class; on a graph, judged with no verdict recorded"],
   ["ring", "empty, idle, or a literal"],
 ];
 
