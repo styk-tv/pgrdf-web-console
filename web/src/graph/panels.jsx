@@ -264,6 +264,8 @@ export function ResultsPanel({ result, onPickIri, onDraw, onStage = null }) {
   if (!result.rows.length) return <div className="dim">No rows. Empty is an answer.</div>;
   const drawable = shown.some(({ r }) => r.some((v) => /^[a-z][a-z0-9+.-]*:\S+$/i.test(v)));
   const narrowed = shown.length !== result.rows.length;
+  // How many different terms of the rows shown are on the stage now.
+  const here = onStage?.size ? new Set(shown.flatMap(({ r }) => r.filter((v) => onStage.has(v)))).size : 0;
   const sortBy = (j) => set(o.col !== j ? { col: j, dir: 1 } : o.dir === 1 ? { dir: -1 } : { col: -1, dir: 1 });
   return (
     <>
@@ -271,6 +273,7 @@ export function ResultsPanel({ result, onPickIri, onDraw, onStage = null }) {
       <input className="field k-rows-find" type="search" value={o.text} placeholder="narrow the rows" aria-label="show only the rows that mention this text"
         title="show only the rows that mention this text (an IRI also matches by its short name)" onChange={(e) => set({ text: e.target.value })}/>
       {narrowed && <span className="dim">{shown.length} of {result.rows.length}</span>}
+      {here > 0 && <span className="dim" title="terms in these rows that are drawn on the stage now (their cells are marked)">{here} on the stage</span>}
       {drawable && <button className="btn" onClick={() => onDraw(shown.map((x) => x.r))} title={`draw the ${shown.length} rows shown on the stage: subject → object, one box per term (up to 150)`}><Icon name="graph" size={9}/>draw on the stage</button>}
       <button className="btn" title={`save the ${shown.length} rows shown, in this order, as a CSV file${result.capped ? " (the answer was capped)" : ""}`}
         onClick={() => save(toCsv(result.cols, shown.map((x) => x.r)), `pgrdf-${(result.label || "rows").replace(/[^\w.-]+/g, "-").replace(/^-|-$/g, "") || "rows"}-${new Date().toISOString().slice(0, 10)}.csv`, "text/csv")}>
