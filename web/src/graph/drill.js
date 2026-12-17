@@ -61,6 +61,10 @@ export function termWords(outRows, max = 4) {
 // GROUP BY ?p rows as a map predicate → count.
 export const degreeMap = (rows) => new Map((rows || []).filter((r) => typeof r.p === "string").map((r) => [r.p, Number(r.n) || 0]));
 
+// A level still being read pulses its centre box (stepped), where the eye already is.
+export const READING = "reading…";
+const readingState = (note) => (note === READING ? "reading" : undefined);
+
 // A well-known namespace is written as its prefix (rdf:type) and needs no sub-line.
 const nsOf = (iri) => (abbreviate(iri) !== iri ? "" : namespaceOf(iri) || "");
 const short = (iri) => {
@@ -147,7 +151,7 @@ export function schemaModel(graph, classes, predicates, note = "") {
   const g = graph || {};
   const center = {
     id: "c", kind: "door", role: "graph", iri: g.iri, label: short(g.iri || "graph"),
-    sub: note || `${compactCount(g.asserted || 0)} asserted`, val: "", w: 0, h: 38, graph: g,
+    sub: note || `${compactCount(g.asserted || 0)} asserted`, val: "", w: 0, h: 38, graph: g, state: readingState(note),
   };
   const nodes = [center];
   const edges = [];
@@ -321,7 +325,7 @@ export function classModel(graph, cls, count, rows, note = "") {
   const center = {
     id: "c", kind: "door", role: "class", iri: cls, label: short(cls),
     sub: note,
-    val: count != null ? compactCount(count) : "", w: 0, h: 38,
+    val: count != null ? compactCount(count) : "", w: 0, h: 38, state: readingState(note),
   };
   const nodes = [center];
   const edges = [];
@@ -337,7 +341,10 @@ export function classModel(graph, cls, count, rows, note = "") {
     edges.push({ id: `${id}>c`, from: id, to: "c" });
   }
   const drawn = nodes.length - 1;
-  if (!note) center.sub = count != null ? `${drawn} of ${compactCount(count)} shown` : `${drawn} shown`;
+  if (!note) {
+    center.sub = !drawn && Array.isArray(rows) ? "no instances here"
+      : count != null ? `${drawn} of ${compactCount(count)} shown` : `${drawn} shown`;
+  }
   sizeNodes(nodes);
   return { key: `class:${graph}:${cls}:${shown.length}`, nodes, edges };
 }
@@ -347,7 +354,9 @@ export function classModel(graph, cls, count, rows, note = "") {
 // `flag` (flags.js flagger) says per predicate and direction: show, fold (the hub and its count,
 // no terms), hide, or tag (rdf:type out: the classes written on the term's own box).
 export function iriModel(graph, iri, outRows, inRows, note = "", degrees = null, flag = null) {
-  const center = { id: "c", kind: "door", role: "iri", iri, label: short(iri), sub: note || nsOf(iri), val: "", w: 0, h: 38 };
+  const center = { id: "c", kind: "door", role: "iri", iri, label: short(iri), sub: note || nsOf(iri), val: "", w: 0, h: 38, state: readingState(note) };
+  // Read, and nothing either way: say so on the term itself, where the eye is.
+  if (!note && Array.isArray(outRows) && Array.isArray(inRows) && !outRows.length && !inRows.length) center.sub = "no links here";
   const nodes = [center];
   const edges = [];
   const seen = new Map([["c", center]]);

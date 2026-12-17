@@ -4,7 +4,7 @@ import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
 import { typing } from "../shell/keys.js";
 import { catalogModel, lifecycle, localName, namespaceOf, zoomPick } from "./model.js";
-import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQueries, nameHits, NAME_SCAN_MAX, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, settleFrontier, frontierOf, withInstances, INSTANCES_BESIDE, termWords, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
+import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQueries, nameHits, NAME_SCAN_MAX, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, settleFrontier, frontierOf, withInstances, INSTANCES_BESIDE, termWords, READING, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { SECTION_HOPS, isolate, widen } from "./section.js";
 import { IMPORTS_LIMIT, importsFrom, importsQueries } from "./imports.js";
@@ -369,14 +369,14 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const fullModel = useMemo(() => {
     if (!level) return catalogModel(graphs, door && !door.error ? door : null, opened, closed, keepOpen, prefs.imports ? imports : [], { verdicts, relations: prefs.verdicts ? relPairs : [] });
     const d = drill.for === levelKey ? drill : { loading: true };
-    const note = d.loading ? "reading…" : d.error ? "could not be read" : "";
+    const note = d.loading ? READING : d.error ? "could not be read" : "";
     if (level.kind === "schema") {
       const map = prefs.schemaView === "map" && d.map ? classMapModel(graphRow || { iri: level.graph }, d.map, d.classes, flag) : null;
       // At this level an expansion is a class with some of its instances beside it.
       return withInstances(map?.nodes.length ? map : schemaModel(graphRow || { iri: level.graph }, d.classes, d.predicates, note), expanded);
     }
     if (level.kind === "class") return classModel(level.graph, level.cls, level.count, d.rows, note);
-    if (level.kind === "diff") return d.diff ? diffModel(d.diff, level.a, level.b) : { key: `diff:${level.a}:${level.b}:-`, nodes: [{ id: "c", kind: "door", label: "A ↔ B", sub: note || "reading…", val: "", w: 0, h: 38 }], edges: [] };
+    if (level.kind === "diff") return d.diff ? diffModel(d.diff, level.a, level.b) : { key: `diff:${level.a}:${level.b}:-`, nodes: [{ id: "c", kind: "door", label: "A ↔ B", sub: note || READING, val: "", w: 0, h: 38, state: d.error ? undefined : "reading" }], edges: [] };
     if (level.kind === "rows") return pinned ? rowsModel(pinned.cols, pinned.rows, level.label) : { key: "rows:none", nodes: [], edges: [] };
     return expandModel(iriModel(level.graph, level.iri, d.out, d.in, note, d.degrees, flag), expanded, flag);
     // eslint-disable-next-line react-hooks/exhaustive-deps

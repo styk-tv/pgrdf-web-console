@@ -52,6 +52,8 @@ export function sizeNodes(nodes) {
     const label = n.label.length > 30 ? `${n.label.slice(0, 12)}…${n.label.slice(-16)}` : n.label;
     n.short = label;
     n.w = Math.max(n.kind === "graph" ? 104 : 120, Math.min(250, 26 + textWidth(label, n.kind === "door" ? 12 : 11) + textWidth(n.val, 10) + 12));
+    // A level's centre box says what the level holds (or that it is empty): its line is read whole.
+    if (n.kind === "door" && n.sub) n.w = Math.max(n.w, Math.min(250, 28 + textWidth(n.sub, 9)));
     const room = Math.floor((n.w - 28) / (9 * 0.61));
     n.subShort = n.sub && n.sub.length > room ? shortenMiddle(n.sub, room) : n.sub;
   }

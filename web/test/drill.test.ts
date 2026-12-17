@@ -426,3 +426,18 @@ test("a graph's held classes: biggest first, capped, only IRIs, and the server's
   assert.deepEqual(heldClasses({ state: 'absent' }).rows, []);
   assert.equal(heldClasses(undefined).state, 'absent');
 });
+
+test('an empty answer says what is empty, on the centre box; a level being read beats there', async () => {
+  const { classModel, iriModel, schemaModel, READING } = await import('../src/graph/drill.js');
+  const none = classModel('urn:g', 'urn:x:C', null, []);
+  assert.equal(none.nodes[0].sub, 'no instances here');
+  assert.equal(classModel('urn:g', 'urn:x:C', 5, [{ s: 'urn:x:a' }]).nodes[0].sub, '1 of 5 shown');
+  const lone = iriModel('urn:g', 'urn:x:t', [], []);
+  assert.match(lone.nodes[0].sub, /^no links here/);
+  // Not read yet (no rows at all) is not "empty".
+  assert.equal(iriModel('urn:g', 'urn:x:t', null, null, READING).nodes[0].sub, READING);
+  assert.equal(iriModel('urn:g', 'urn:x:t', null, null, READING).nodes[0].state, 'reading');
+  assert.equal(classModel('urn:g', 'urn:x:C', null, null, READING).nodes[0].state, 'reading');
+  assert.equal(schemaModel({ iri: 'urn:g' }, null, null, READING).nodes[0].state, 'reading');
+  assert.equal(classModel('urn:g', 'urn:x:C', null, null, 'could not be read').nodes[0].state, undefined);
+});

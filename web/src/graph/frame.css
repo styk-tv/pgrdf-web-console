@@ -152,6 +152,9 @@
 /* The engine is working on this graph now: a stepped amber beat on its outline. */
 .kframe g.node.busy:not(.sel) rect.box, .kframe .node.busy.hl:not(.sel) rect.box { stroke: var(--warn); stroke-width: 1.6; animation: k-busy 1.4s steps(2) infinite; }
 @media (prefers-reduced-motion: reduce) { .kframe g.node.busy:not(.sel) rect.box { animation: none; stroke-dasharray: 3 2; } }
+/* A level being read: its centre box's sub-line beats, stepped, until the answer comes. */
+.kframe g.node.s-reading text.sub { animation: k-pulse 1.2s steps(2) infinite; }
+@media (prefers-reduced-motion: reduce) { .kframe g.node.s-reading text.sub { animation: none; } }
 @keyframes k-in { from { opacity: 0; transform: translate(var(--from-x, 0), var(--from-y, 0)); } }
 
 /* ─── chrome ─── */
