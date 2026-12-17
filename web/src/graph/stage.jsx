@@ -97,7 +97,8 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
         }
       }
       const seen = seenRect(view.current, r);
-      el.classList.toggle("off", !m.frame || allSeen(m.bounds, seen));
+      // A drawing that overshoots the room by a few pixels is all in view, for this purpose.
+      el.classList.toggle("off", !m.frame || allSeen(m.bounds, seen, 16 / view.current.k));
       if (m.frame && p.view) {
         const f = m.frame;
         p.view.setAttribute("x", (seen.x0 * f.s + f.ox).toFixed(1));
