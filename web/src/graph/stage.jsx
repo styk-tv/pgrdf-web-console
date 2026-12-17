@@ -3,7 +3,7 @@ import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY
 import { declutter, farLabels, labelAt, labelBox, rounded, routeAll } from "./route.js";
 import { forceBoxes, overlaps } from "./forces.js";
 import { forgetPlace, readPlace, writePlace } from "./places.js";
-import { coastStep, flight, frameFocus, nearestNeighbours, pinchView, releaseVelocity, wheelIntent, zoomAbout } from "./camera.js";
+import { boxInRoom, coastStep, flight, frameFocus, nearestNeighbours, pinchView, releaseVelocity, wheelIntent, zoomAbout } from "./camera.js";
 import { DEFAULTS, MOTION } from "./prefs.js";
 import { MINI, allSeen, boundsOf, boxesPath, centreOn, cornerRect, fromMini, miniFrame, quietCorner, seenRect } from "./minimap.js";
 
@@ -300,6 +300,23 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
     frameSelected();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected]);
+  // A window that changes size (a phone turned, a window dragged smaller): a selection the new
+  // room no longer holds flies back into it; one still in view stays where it is.
+  const frameRef = useRef(null);
+  frameRef.current = frameSelected;
+  useEffect(() => {
+    let t = 0;
+    const onResize = () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        const n = selectedRef.current && byId.current.get(selectedRef.current);
+        const r = focusRoomRef.current;
+        if (n && r && !boxInRoom(view.current, n, r)) frameRef.current?.();
+      }, 320);
+    };
+    addEventListener("resize", onResize);
+    return () => { removeEventListener("resize", onResize); clearTimeout(t); };
+  }, []);
 
   // For the keyboard: where the boxes are, the world point under the middle of the free gap,
   // and focusing a box (the selection's flight brings it into view).

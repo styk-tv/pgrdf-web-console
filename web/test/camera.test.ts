@@ -129,3 +129,13 @@ test("two fingers keep the world points under them", () => {
   assert.equal(150 * n.k + n.x, 150);
   assert.equal(100 * n.k + n.y, 100);
 });
+
+test('a box is in the room only when all of it is', async () => {
+  const { boxInRoom } = await import('../src/graph/camera.js');
+  const room = { x0: 40, x1: 360, y0: 100, y1: 800 };
+  const box = { x: 100, y: 200, w: 80, h: 30 };
+  assert.equal(boxInRoom({ k: 1, x: 0, y: 0 }, box, room), true);
+  assert.equal(boxInRoom({ k: 1, x: 300, y: 0 }, box, room), false, 'pushed past the right edge');
+  assert.equal(boxInRoom({ k: 2, x: 0, y: 0 }, box, room), true, '200±80 wide still fits');
+  assert.equal(boxInRoom({ k: 4, x: 0, y: 0 }, box, room), false, 'zoomed in, it overflows');
+});

@@ -140,6 +140,13 @@ export function frameFocus(view, box, neighbours, room, { readable = 0.62, ceili
   return still ? null : target;
 }
 
+/** Whether a box, as the view draws it, lies wholly inside the room (screen px). */
+export function boxInRoom(view, box, room) {
+  const sx = box.x * view.k + view.x, sy = box.y * view.k + view.y;
+  const hw = (box.w * view.k) / 2, hh = (box.h * view.k) / 2;
+  return sx - hw >= room.x0 && sx + hw <= room.x1 && sy - hh >= room.y0 && sy + hh <= room.y1;
+}
+
 // The neighbours worth framing: the nearest ones, at most `cap`, so a hub with a hundred
 // links does not pull the camera all the way out. Soft lines (owl:imports) count: a graph's
 // imports are much of why it is selected.
