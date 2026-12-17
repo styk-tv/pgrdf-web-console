@@ -7,6 +7,7 @@ import { catalogModel, lifecycle } from "./model.js";
 import { schemaModel, classModel, iriModel, rowsModel, drillQueries, drillable, crumb, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { Help } from "./help.jsx";
+import { save, stageSvg } from "./export.js";
 import { ShaclPanel } from "./shacl-panel.jsx";
 import { forSelection } from "../lib/queries.js";
 import { CallsPanel, DoorPanel, DrillCard, GraphsPanel, LogPanel, McpPanel, QueriesPanel, QueryPanel, ResultsPanel } from "./panels.jsx";
@@ -577,6 +578,13 @@ export default function GraphApp({ chrome, theme, openInText }) {
         </span>
         <span className="k-end">
           <button className="ico" title="Fit to the window (0)" onClick={() => setFitSignal((n) => n + 1)}><Icon name="fit"/></button>
+          <button className="ico" title="Save the stage as an SVG file" onClick={() => {
+            const text = stageSvg(document.querySelector(".k-stage"));
+            if (!text) { say("nothing on the stage to save", "bad"); return; }
+            const what = (level ? crumb(level) : "catalog").replace(/[^\w.-]+/g, "-").replace(/^-|-$/g, "");
+            save(text, `pgrdf-${what || "stage"}-${new Date().toISOString().slice(0, 10)}.svg`);
+            say("saved the stage as SVG", "ok");
+          }}><Icon name="save"/></button>
           <button className="ico" title="Full screen (F)" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())}><Icon name="full"/></button>
           <button className={"ico" + (bare ? " on" : "")} title="Hide every control (L)" onClick={() => setBare((b) => !b)}><Icon name="eye"/></button>
           <button className={"ico" + (help ? " on" : "")} title="Keys, lights and modes (?)" onClick={() => (help ? closeHelp() : setHelp(true))}><span className="q">?</span></button>

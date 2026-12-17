@@ -24,6 +24,7 @@ const PATHS = {
   text: <><path d="M4 6h16M4 10h16M4 14h10M4 18h7"/></>,
   close: <path d="M6 6l12 12M18 6L6 18"/>,
   log: <path d="M4 6h2M9 6h11M4 12h2M9 12h11M4 18h2M9 18h7"/>,
+  save: <path d="M12 4v11M7 10l5 5 5-5M5 19h14"/>,
   layers: <><path d="M12 3l9 4.5-9 4.5-9-4.5L12 3z"/><path d="M3 12l9 4.5 9-4.5M3 16.5L12 21l9-4.5"/></>,
 };
 
