@@ -5,7 +5,7 @@ import React from "react";
 // Keys by what they are for.
 const KEYS = [
   ["find", [
-    ["/", "filter the graphs"],
+    ["/", "filter the graphs; ↓ walks the list, ↵ selects"],
     ["i", "go to any IRI (where it lives), or find a name in the graph in focus"],
     ["1 – 9", "run a quick query for the graph in focus"],
   ]],
@@ -39,7 +39,7 @@ const MOUSE = [
   ["double-click", "a pinned box: unpin it · a term: add its links beside it"],
   ["⇧click", "a second graph on the catalog: what differs between the two"],
   ["drag the stage", "move around; let go moving and it coasts"],
-  ["two fingers", "trackpad: move around · pinch: zoom"],
+  ["two fingers", "trackpad: move around · pinch: zoom (in: brings more)"],
   ["wheel", "mouse: zoom at the pointer (the view panel can change it)"],
   ["a column's name", "results: sort by it (again: the other way, then as answered); the field above narrows the rows"],
 ];
