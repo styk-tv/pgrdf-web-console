@@ -30,7 +30,8 @@ export function TopClasses({ iri, onClass }) {
   return (
     <div className="links k-bigcls">
       <div className="dim" title={held.at ? `summary computed ${held.at}` : ""}>
-        biggest classes{held.state === "stale" ? <span className="warnc"> · from before the last change</span> : null}
+        biggest classes{held.state === "stale" ? <span className="warnc"> · from before the last change</span>
+          : held.state === "computing" ? <span className="warnc" title="the server is computing this graph's summary now: these may be from before its last change"> · being read again</span> : null}
       </div>
       {held.rows.map((c) => (
         <div key={c.iri}>

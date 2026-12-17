@@ -788,7 +788,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
       if (e.key === "i" || e.key === "I") { e.preventDefault(); setGoto((g) => g || { text: "" }); return; }
       if (e.key === "E" || (e.key === "e" && e.shiftKey)) {
         e.preventDefault();
-        const iri = selectedNode?.iri && expanded.has(selectedNode.iri) ? selectedNode.iri : [...expanded.keys()].pop();
+        const iri = selectedNode?.iri && expanded.has(selectedNode.iri) ? selectedNode.iri
+          : [...expanded.keys()].filter((k) => model.nodes.some((n) => n.iri === k)).pop();
         if (iri) collapseTerm(iri);
         return;
       }
@@ -921,7 +922,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     },
     preds: {
       num: level?.kind === "iri" && model.hidden?.preds ? `${model.hidden.preds} hidden` : level?.kind === "iri" ? flags.preset : null,
-      body: <PredsPanel flags={flags} onFlags={setFlags} hidden={model.hidden}
+      body: <PredsPanel key={levelKey} flags={flags} onFlags={setFlags} hidden={model.hidden}
         preds={level?.kind === "iri" && drill.for === levelKey && !drill.loading ? predList(drill) : null}
         onPick={(p) => { const id = `h:${p.dir}:${p.p}`; if (nodeById.has(id)) { setSelected(id); if (phone) setSolo(null); } else say(`${LIB.abbreviate(p.p)} is not drawn: show it first`); }}/>,
     },
@@ -950,9 +951,9 @@ export default function GraphApp({ chrome, theme, openInText }) {
     results: {
       num: result ? (result.error ? "error" : `${result.count} row${result.count === 1 ? "" : "s"} · ${result.ms} ms${result.capped ? " · capped" : ""}`) : null,
       bad: !!result?.error,
-      body: <ResultsPanel result={result} onPickIri={(iri) => { pickIri(iri); if (phone) setSolo(null); }} onDraw={() => {
+      body: <ResultsPanel result={result} onPickIri={(iri) => { pickIri(iri); if (phone) setSolo(null); }} onDraw={(rows) => {
         if (phone) setSolo(null);
-        setPinned({ cols: result.cols, rows: result.rows });
+        setPinned({ cols: result.cols, rows: rows || result.rows });
         push({ kind: "rows", graph: focusGraph ?? null, label: result.label || "query" });
       }}/>,
     },

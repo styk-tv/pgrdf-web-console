@@ -230,7 +230,7 @@ export function ResultsPanel({ result, onPickIri, onDraw }) {
   if (!result) return <div className="dim">Run a query: its rows land here. Click an IRI to look it up on the stage.</div>;
   if (result.error) return <div className="badc">{result.error}</div>;
   if (!result.rows.length) return <div className="dim">No rows. Empty is an answer.</div>;
-  const drawable = result.rows.some((r) => r.some((v) => /^[a-z][a-z0-9+.-]*:\S+$/i.test(v)));
+  const drawable = shown.some(({ r }) => r.some((v) => /^[a-z][a-z0-9+.-]*:\S+$/i.test(v)));
   const narrowed = shown.length !== result.rows.length;
   const sortBy = (j) => set(o.col !== j ? { col: j, dir: 1 } : o.dir === 1 ? { dir: -1 } : { col: -1, dir: 1 });
   return (
@@ -239,7 +239,7 @@ export function ResultsPanel({ result, onPickIri, onDraw }) {
       <input className="field k-rows-find" type="search" value={o.text} placeholder="narrow the rows" aria-label="show only the rows that mention this text"
         title="show only the rows that mention this text (an IRI also matches by its short name)" onChange={(e) => set({ text: e.target.value })}/>
       {narrowed && <span className="dim">{shown.length} of {result.rows.length}</span>}
-      {drawable && <button className="btn" onClick={onDraw} title="draw these rows on the stage: subject → object, one box per term (up to 150)"><Icon name="graph" size={9}/>draw on the stage</button>}
+      {drawable && <button className="btn" onClick={() => onDraw(shown.map((x) => x.r))} title={`draw the ${shown.length} rows shown on the stage: subject → object, one box per term (up to 150)`}><Icon name="graph" size={9}/>draw on the stage</button>}
       <button className="btn" title={`save the ${shown.length} rows shown, in this order, as a CSV file${result.capped ? " (the answer was capped)" : ""}`}
         onClick={() => save(toCsv(result.cols, shown.map((x) => x.r)), `pgrdf-${(result.label || "rows").replace(/[^\w.-]+/g, "-").replace(/^-|-$/g, "") || "rows"}-${new Date().toISOString().slice(0, 10)}.csv`, "text/csv")}>
         <Icon name="save" size={9}/>csv
@@ -308,6 +308,7 @@ export function DrillCard({ n, level, graph, links, words, onDrill, quick, runni
         {n.role === "lit" && <><dt>{n.sub?.startsWith("@") ? "language" : "datatype"}</dt><dd>{n.sub}</dd></>}
         {n.role === "blank" && <><dt>name</dt><dd className="dim">none of its own (a blank node, local to this graph)</dd></>}
         {(n.ns ?? n.sub) && ["class", "pred", "iri"].includes(n.role) && !n.id.startsWith("h:") && <><dt>namespace</dt><dd>{n.ns ?? n.sub}</dd></>}
+        {n.beside != null && <><dt>beside it</dt><dd>{n.beside} instance{n.beside === 1 ? "" : "s"}{n.besideMore ? <span className="dim"> · more under instances ⟶</span> : null}</dd></>}
         {n.role === "more" && <><dt>{n.dir === "in" ? "links in" : "links out"}</dt><dd>{n.label.replace(/^\+ /, "")} not drawn</dd></>}
         {n.tags?.length > 0 && <><dt>a</dt><dd>{n.tags.map((t, i) => <React.Fragment key={t}>{i ? ", " : ""}{onPickIri
           ? <button className="lnk" title={`${t}\nexplore it`} onClick={() => onPickIri(t)}>{shortTerm(t)}</button>

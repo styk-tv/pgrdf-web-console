@@ -375,7 +375,16 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
     const saved = readPlace(session(), here);
     const next = new Map();
     // Soft edges (imports) are drawn but neither place a new box nor pull on the layout.
-    const parent = new Map(model.edges.filter((e) => !e.soft).map((e) => [e.to, e.from]));
+    // A new box starts beside a box it is linked to that is already placed, whichever end of the
+    // edge that is (an instance's edge points at its class; a link in, at the term).
+    const linked = new Map();
+    for (const e of model.edges) {
+      if (e.soft) continue;
+      if (!linked.has(e.to)) linked.set(e.to, []);
+      if (!linked.has(e.from)) linked.set(e.from, []);
+      linked.get(e.to).push(e.from);
+      linked.get(e.from).push(e.to);
+    }
     let restored = 0;
     let known = 0;
     const unpack = (k) => k && { x: k.x, y: k.y, fx: k.pinned ? k.x : undefined, fy: k.pinned ? k.y : undefined };
@@ -386,7 +395,7 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
       const was = arriving ? (kept || live) : (live || kept);
       if (was) known += 1;
       if (was && was === kept) restored += 1;
-      const p = next.get(parent.get(n.id));
+      const p = (linked.get(n.id) || []).map((id) => next.get(id)).find(Boolean);
       const a = (i * 2.399963) % (Math.PI * 2);
       const r = (40 + KINDS[n.kind] * 120 + (i % 7) * 6) * spacing;
       next.set(n.id, {
