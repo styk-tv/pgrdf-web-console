@@ -18,8 +18,13 @@ export function whereParts(level, model, view = "map") {
       const links = model.edges.filter((e) => e.kind !== "inst" && e.from.startsWith("class:") && e.to.startsWith("class:")).length;
       parts.push("class map", plural(classes, "class", "classes"), plural(links, "link"));
       if (model.left > 0) parts.push(`${compactCount(model.left)} more not drawn`);
-      const f = model.folded?.preds;
-      if (f?.length) parts.push({ text: `${plural(f.length, "predicate")} folded${f.length === 1 ? ` (${abbreviate(f[0])})` : ""}`, flags: true });
+      // Links between classes the flags leave off, in the flags' own words (folded, hidden).
+      const off = model.folded;
+      if (off?.preds.length) {
+        const fold = off.folded ?? off.preds.length, hide = off.hidden ?? 0;
+        const words = [fold && `${plural(fold, "predicate")} folded`, hide && (fold ? `${compactCount(hide)} hidden` : `${plural(hide, "predicate")} hidden`)].filter(Boolean).join(", ");
+        parts.push({ text: `${words}${off.preds.length === 1 ? ` (${abbreviate(off.preds[0])})` : ""}`, flags: true });
+      }
     } else {
       parts.push("two lists", plural(classes, "class", "classes"), plural(count(nodes, "pred"), "predicate"));
     }
@@ -54,8 +59,6 @@ export function whereParts(level, model, view = "map") {
       parts.push("A ↔ B", `${what.join(" and ") || "the counts"} ${p + c === 1 ? "differs" : "differ"}`);
       if (count(nodes, "dblank")) parts.push("blank-node structures differ");
       if (model.left > 0) parts.push(`${compactCount(model.left)} more not drawn`);
-      const f = model.folded?.preds;
-      if (f?.length) parts.push({ text: `${plural(f.length, "predicate")} folded${f.length === 1 ? ` (${abbreviate(f[0])})` : ""}`, flags: true });
     }
   }
   return parts;

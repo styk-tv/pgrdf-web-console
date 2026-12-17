@@ -257,7 +257,9 @@ function ShaclBody({ graphIri, graphs, judgedBy = [], readOnly, onPickGraph, onP
             {!entries.length && <div className="dim">none in this graph</div>}
             {entries.slice(0, SHOWN).map((x, i) => {
               const me = rove++;
-              const pick = isIri(x.shape) ? pressable(() => onPickShape(x.shape)) : {};
+              // A row with no named shape picks nothing: ↵ on it must not reach the stage (it would drill there).
+              const pick = isIri(x.shape) ? pressable(() => onPickShape(x.shape))
+                : { onKeyDown: (e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.stopPropagation(); } } };
               return (
               <div key={i} className={"row" + (isIri(x.shape) ? " click" : "")} {...pick} data-rove="" tabIndex={me === Math.min(roveAt, roveCount - 1) ? 0 : -1}
                 onFocus={() => setRoveAt(me)} title={[x.shape, x.path].filter(Boolean).join("\n")}>

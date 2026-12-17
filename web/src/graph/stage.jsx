@@ -206,6 +206,9 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
       if (keep.has(n.id)) t.removeAttribute("visibility");
       else { t.setAttribute("visibility", "hidden"); hidden.add(n.id); }
     }
+    // A name hidden under the last selection whose box is no longer asked about (it is not
+    // lit now) shows again: otherwise it would stay hidden at every zoom.
+    for (const id of f.hidden) if (!hidden.has(id)) els.current.nodes.get(id)?.querySelector("text.label")?.removeAttribute("visibility");
     f.hidden = hidden;
   };
 

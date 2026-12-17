@@ -1085,14 +1085,18 @@ export default function GraphApp({ chrome, theme, openInText }) {
     },
     preds: {
       num: level?.kind === "iri" && model.hidden?.preds ? `${model.hidden.preds} hidden`
-        : onMap && fullModel.folded ? `${fullModel.folded.preds.length} folded` : level?.kind === "iri" || onMap ? flags.preset : null,
+        : onMap && fullModel.folded ? `${fullModel.folded.preds.length} left off` : level?.kind === "iri" || onMap ? flags.preset : null,
       body: <PredsPanel key={levelKey} flags={flags} onFlags={setFlags} of={onMap ? "map" : "term"}
         hidden={onMap ? (fullModel.folded ? { preds: fullModel.folded.preds.length, links: fullModel.folded.links } : null) : model.hidden}
         preds={level?.kind === "iri" && drill.for === levelKey && !drill.loading ? predList(drill) : onMap ? mapPredList(drill.map) : null}
         onPick={(p) => {
           // On the class map a predicate is a line, not a box: select a class it links.
           const id = onMap ? model.edges.find((e) => e.ps?.includes(p.p))?.from : `h:${p.dir}:${p.p}`;
-          if (id && nodeById.has(id)) { setSelected(id); if (phone) setSolo(null); } else say(`${LIB.abbreviate(p.p)} is not drawn: show it first`);
+          if (id && nodeById.has(id)) { setSelected(id); if (phone) setSolo(null); return; }
+          const st = flag(p.p, p.dir);
+          say(st === "hide" || st === "fold" ? `${LIB.abbreviate(p.p)} is ${st === "fold" ? "folded" : "hidden"}: show it first`
+            : onMap ? `${LIB.abbreviate(p.p)} draws no line between two classes on the stage (a loop on one class, or its classes are not drawn)`
+              : `${LIB.abbreviate(p.p)} is not drawn here`);
         }}/>,
     },
     places: {

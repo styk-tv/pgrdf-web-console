@@ -31,10 +31,15 @@ test('the class map says the links its flags fold, as a way to the predicates pa
   const RDFS = 'http://www.w3.org/2000/01/rdf-schema#';
   const part = { links: [['urn:slot', `${RDFS}domain`, 'urn:type', 2], ['urn:slot', 'urn:uses', 'urn:type', 3]], declared: [], subclass: [], truncated: [] };
   const m = classMapModel({ iri: 'urn:g' }, part, [['urn:slot', 2], ['urn:type', 2]], flagger(DEFAULT_FLAGS));
-  assert.deepEqual(m.folded, { preds: [`${RDFS}domain`], links: 2 });
+  assert.deepEqual(m.folded, { preds: [`${RDFS}domain`], links: 2, folded: 1, hidden: 0 });
   const level = { kind: 'schema', graph: 'urn:g' };
   assert.equal(whereLine(level, m), 'class map · 2 classes · 1 link · 1 predicate folded (rdfs:domain)');
   assert.deepEqual(whereParts(level, m).at(-1), { text: '1 predicate folded (rdfs:domain)', flags: true });
+  // The user's own choices are said in their words: folded and hidden apart.
+  const mixed = classMapModel({ iri: 'urn:g' }, part, [['urn:slot', 2], ['urn:type', 2]], flagger({ preset: 'data', overrides: { 'urn:uses': 'hide' } }));
+  assert.equal(whereParts(level, mixed).at(-1).text, '1 predicate folded, 1 hidden');
+  const hid = classMapModel({ iri: 'urn:g' }, part, [['urn:slot', 2], ['urn:type', 2]], flagger({ preset: 'everything', overrides: { 'urn:uses': 'hide' } }));
+  assert.equal(whereParts(level, hid).at(-1).text, '1 predicate hidden (urn:uses)');
   const all = classMapModel({ iri: 'urn:g' }, part, null, flagger({ preset: 'everything', overrides: {} }));
   assert.equal(all.folded, null);
   assert.equal(whereLine(level, all), 'class map · 2 classes · 1 link', 'both predicates join the one pair');
