@@ -64,6 +64,11 @@ export function sizeNodes(nodes) {
   return nodes;
 }
 
+/** The graphs a namespace gathers, biggest first (the same rule the catalog groups by). */
+export function graphsUnder(graphs, ns) {
+  return graphs.filter((g) => prefixesOf(g.iri).includes(ns)).sort((a, b) => (b.asserted || 0) - (a.asserted || 0));
+}
+
 export function catalogModel(graphs, door, opened = new Set(), closed = new Set(), keepOpen = null, imports = [], { verdicts = null, relations = [] } = {}) {
   const nodes = [];
   const edges = [];

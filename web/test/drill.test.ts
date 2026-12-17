@@ -478,3 +478,17 @@ test('a long literal is cut at its end, a long name in its middle', async () => 
   assert.equal(lit.short, '"An activity is something th…"');
   assert.ok(name.short.startsWith('https://exam') && name.short.endsWith('name/of/a/thing'), name.short);
 });
+
+test('a namespace lists the graphs it gathers, biggest first', async () => {
+  const { graphsUnder, catalogModel } = await import('../src/graph/model.js');
+  const gs = [
+    { iri: 'urn:ds41f:routes:p1', asserted: 5 },
+    { iri: 'urn:ds41f:routes:p2', asserted: 50 },
+    { iri: 'urn:ds41f:atlas:0.9', asserted: 7 },
+    { iri: 'urn:other:x', asserted: 1 },
+  ];
+  const ns = catalogModel(gs, null).nodes.find((n: { kind: string; count: number }) => n.kind === 'ns' && n.count === 2);
+  assert.ok(ns, 'a namespace of two graphs');
+  assert.deepEqual(graphsUnder(gs, ns.ns).map((g: { iri: string }) => g.iri), ['urn:ds41f:routes:p2', 'urn:ds41f:routes:p1']);
+  assert.equal(graphsUnder(gs, 'urn:nothing:').length, 0);
+});

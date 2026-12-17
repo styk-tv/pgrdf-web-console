@@ -3,7 +3,7 @@ import * as API from "../lib/api.js";
 import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
 import { typing } from "../shell/keys.js";
-import { catalogModel, lifecycle, localName, namespaceOf, zoomPick } from "./model.js";
+import { catalogModel, graphsUnder, lifecycle, localName, namespaceOf, zoomPick } from "./model.js";
 import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQueries, nameHits, NAME_SCAN_MAX, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, settleFrontier, frontierOf, withInstances, INSTANCES_BESIDE, termWords, READING, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { SECTION_HOPS, isolate, widen } from "./section.js";
@@ -1096,6 +1096,21 @@ export default function GraphApp({ chrome, theme, openInText }) {
           <h4><span>namespace</span><span className="num">{n.count} graphs</span></h4>
           <div className="iri">{n.ns}</div>
           <dl className="kv"><dt>asserted</dt><dd>{n.val}</dd><dt>shown</dt><dd>{n.open ? "open: its graphs are on the stage" : "closed: click the box to open"}</dd></dl>
+          {/* Its graphs, biggest first: a click selects one (a closed namespace opens for it). */}
+          {(() => {
+            const under = graphsUnder(graphs, n.ns);
+            return under.length > 0 && (
+              <div className="links">
+                {under.slice(0, 16).map((g) => (
+                  <div key={g.iri}>
+                    <button className="lnk" title={`${g.iri}\nselect this graph`} onClick={() => setSelected(`g:${g.iri}`)}>{LIB.shortenMiddle(g.iri.slice(n.ns.length) || g.iri, 34)}</button>
+                    <span className="dim"> {LIB.compactCount(g.asserted || 0)}</span>
+                  </div>
+                ))}
+                {under.length > 16 && <div className="dim">+{under.length - 16} more: open it to see them all</div>}
+              </div>
+            );
+          })()}
           <div className="acts"><button className="btn" onClick={() => select(n.id)}>{n.open ? "close" : "open"}</button></div>
         </>
       );
