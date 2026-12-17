@@ -61,3 +61,19 @@ export function save(text, name, type = "image/svg+xml") {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+// Rows as CSV (RFC 4180): a header of the variable names, every field quoted when it holds a
+// comma, a quote or a line break. A text that a spreadsheet would run as a formula (=, +, -,
+// @ at the start, unless it is a plain number) gets a leading apostrophe.
+const FORMULA = /^[=+\-@\t\r]/;
+const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+export function csvField(v) {
+  let s = v == null ? "" : String(v);
+  if (FORMULA.test(s) && !NUMBER.test(s)) s = `'${s}`;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+export function toCsv(cols, rows) {
+  const lines = [cols.map((c) => csvField(c.label ?? c.v)).join(",")];
+  for (const r of rows) lines.push(r.map(csvField).join(","));
+  return lines.join("\r\n") + "\r\n";
+}

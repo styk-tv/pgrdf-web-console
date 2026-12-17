@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
 import { lifecycle, localName, namespaceOf } from "./model.js";
+import { save, toCsv } from "./export.js";
 
 // The panels of graph mode. Each is a body only; the frame gives it a header and a fold.
 
@@ -224,11 +225,13 @@ export function ResultsPanel({ result, onPickIri, onDraw }) {
   const drawable = result.rows.some((r) => r.some((v) => /^[a-z][a-z0-9+.-]*:\S+$/i.test(v)));
   return (
     <>
-    {drawable && (
-      <div className="acts" style={{ marginBottom: 4 }}>
-        <button className="btn" onClick={onDraw} title="draw these rows on the stage: subject → object, one box per term (up to 150)"><Icon name="graph" size={9}/>draw on the stage</button>
-      </div>
-    )}
+    <div className="acts" style={{ marginBottom: 4 }}>
+      {drawable && <button className="btn" onClick={onDraw} title="draw these rows on the stage: subject → object, one box per term (up to 150)"><Icon name="graph" size={9}/>draw on the stage</button>}
+      <button className="btn" title={`save these ${result.rows.length} rows as a CSV file${result.capped ? " (capped: only the rows shown)" : ""}`}
+        onClick={() => save(toCsv(result.cols, result.rows), `pgrdf-${(result.label || "rows").replace(/[^\w.-]+/g, "-").replace(/^-|-$/g, "") || "rows"}-${new Date().toISOString().slice(0, 10)}.csv`, "text/csv")}>
+        <Icon name="save" size={9}/>csv
+      </button>
+    </div>
     <table className="t">
       <thead><tr><th className="n">#</th>{result.cols.map((c) => <th key={c.v}>?{c.label}</th>)}</tr></thead>
       <tbody>
