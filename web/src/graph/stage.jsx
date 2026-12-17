@@ -501,16 +501,21 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
     // Boxes with a row (the class map's subclass tree) are drawn in rows, top-down.
     const rows = Math.max(0, ...nodes.map((n) => n.layer ?? 0));
     const rowY = (d) => (d.layer - rows / 2) * 120 * sp;
+    const upright = tall > 1.4;
     const s = forceSimulation(nodes)
       .force("link", forceLink(links).id((d) => d.id)
         .distance((l) => sp * (l.target.kind === "graph" ? 12 + (l.target.w + l.source.w) / 4 : 30 + Math.sqrt(l.target.open ? l.target.count : 1) * 22))
-        .strength((l) => (l.target.kind === "graph" ? 1 : 0.6)))
-      .force("near", forceManyBody().strength((d) => (d.kind === "graph" ? -30 * sp : 0)).distanceMax(160 * sp))
-      .force("far", forceManyBody().strength((d) => (d.kind === "graph" ? 0 : (-120 - Math.sqrt(d.open ? d.count : 1) * 60) * sp)).distanceMax(1100 * sp))
-      .force("collide", forceCollide((d) => (d.kind === "graph" ? Math.max(d.w * 0.42, 24) + 3 * sp : d.w * 0.45 + 8 * sp)).strength(0.85).iterations(2))
+        // A box with a spot of its own (a list) is held by its spot, not pulled round its hub.
+        .strength((l) => (l.target.tx != null ? 0.02 : l.target.kind === "graph" ? 1 : 0.6)))
+      .force("near", forceManyBody().strength((d) => (d.kind === "graph" && d.tx == null ? -30 * sp : 0)).distanceMax(160 * sp))
+      .force("far", forceManyBody().strength((d) => (d.kind === "graph" || d.tx != null ? 0 : (-120 - Math.sqrt(d.open ? d.count : 1) * 60) * sp)).distanceMax(1100 * sp))
+      .force("collide", forceCollide((d) => (d.tx != null ? 12 : d.kind === "graph" ? Math.max(d.w * 0.42, 24) + 3 * sp : d.w * 0.45 + 8 * sp)).strength(0.85).iterations(2))
       .force("boxes", forceBoxes(14 * sp, 0.7))
-      .force("x", forceX(0).strength(0.035 * tall))
-      .force("y", forceY((d) => (d.layer != null ? rowY(d) : 0)).strength((d) => (d.layer != null ? 0.2 : 0.05 / tall)))
+      // Boxes with a spot of their own (a graph's two lists) are held there: side by side, or
+      // stacked in an upright room.
+      .force("x", forceX((d) => (d.tx != null ? (upright ? d.ux : d.tx) * sp : 0)).strength((d) => (d.tx != null ? 0.5 : 0.035 * tall)))
+      .force("y", forceY((d) => (d.layer != null ? rowY(d) : d.tx != null ? (upright ? d.uy : d.ty) * sp : 0))
+        .strength((d) => (d.layer != null ? 0.2 : d.tx != null ? 0.5 : 0.05 / tall)))
       .velocityDecay(0.5)
       .alphaDecay(0.03)
       .alphaMin(0.004);

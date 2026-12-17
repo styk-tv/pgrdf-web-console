@@ -550,3 +550,24 @@ test('zooming in near the "+ N more" box of a class reads its next page; far out
   const all = classModel('urn:g', 'urn:C', 2, [{ s: 'urn:a' }, { s: 'urn:b' }]);
   assert.equal(zoomPage(all.nodes, pos, { x: 100, y: 100 }, 1), false, 'no page box: nothing more');
 });
+
+test('the two lists are laid out as lists: classes in columns to the left, predicates to the right, the biggest nearest the graph', async () => {
+  const { schemaModel } = await import('../src/graph/drill.js');
+  const classes = Array.from({ length: 22 }, (_, i) => [`urn:C${i}`, 100 - i]);
+  const preds = Array.from({ length: 51 }, (_, i) => [`urn:p${i}`, 500 - i]);
+  const m = schemaModel({ iri: 'urn:g' }, classes, preds);
+  const leaves = m.nodes.filter((n: { role: string }) => n.role === 'class' || n.role === 'pred');
+  assert.ok(leaves.every((n: { tx: number; ty: number }) => Number.isFinite(n.tx) && Number.isFinite(n.ty)), 'every leaf has a spot');
+  const cls = leaves.filter((n: { role: string }) => n.role === 'class');
+  const prd = leaves.filter((n: { role: string }) => n.role === 'pred');
+  assert.ok(cls.every((n: { tx: number }) => n.tx < 0) && prd.every((n: { tx: number }) => n.tx > 0), 'two sides');
+  const spots = new Set(leaves.map((n: { tx: number; ty: number }) => `${n.tx},${n.ty}`));
+  assert.equal(spots.size, leaves.length, 'one spot each');
+  // The biggest of each list sits in the column nearest the graph.
+  assert.equal(Math.max(...cls.map((n: { tx: number }) => n.tx)), cls[0].tx);
+  assert.equal(Math.min(...prd.map((n: { tx: number }) => n.tx)), prd[0].tx);
+  // Upright (a phone): the same lists stacked, classes above and predicates below.
+  assert.ok(cls.every((n: { uy: number }) => n.uy < 0) && prd.every((n: { uy: number }) => n.uy > 0), 'upright: above and below');
+  const hub = m.nodes.find((n: { id: string }) => n.id === 'h:classes');
+  assert.ok(hub.tx < 0 && hub.tx > cls[0].tx, 'the hub sits between the graph and its list');
+});

@@ -153,6 +153,28 @@ const size = (nodes, rows) => {
   for (const n of nodes) if (n.n != null) n.size = Math.log10(Math.max(1, n.n)) / most;
 };
 
+// Where a list's boxes go: columns of up to LIST_ROWS on `side` (-1 left, 1 right) of the
+// graph, filled down then outward, so the biggest sit nearest it. `tx/ty` side by side; `ux/uy`
+// stacked (an upright room: -1 above, 1 below, two columns). Stage units, before spacing.
+export const LIST_ROWS = 14;
+const LIST_COL = 230, LIST_ROW = 40, LIST_GAP = 200;
+function listSpots(count, side) {
+  const cols = Math.max(1, Math.ceil(count / LIST_ROWS));
+  const rows = Math.ceil(count / cols) || 1;
+  const up = 2;
+  return {
+    hub: { tx: side * (LIST_GAP - 80), ty: 0, ux: 0, uy: side * (LIST_GAP - 110) },
+    at: (i) => {
+      const col = Math.floor(i / rows), row = i % rows;
+      const ucol = i % up, urow = Math.floor(i / up);
+      return {
+        tx: side * (LIST_GAP + (col + 0.5) * LIST_COL), ty: (row - (rows - 1) / 2) * LIST_ROW,
+        ux: (ucol - (Math.min(up, count) - 1) / 2) * LIST_COL, uy: side * (LIST_GAP - 40 + (urow + 0.5) * LIST_ROW),
+      };
+    },
+  };
+}
+
 // The graph in the middle, two hubs, and a box per class and per predicate.
 export function schemaModel(graph, classes, predicates, note = "", complete = null) {
   const g = graph || {};
@@ -168,12 +190,16 @@ export function schemaModel(graph, classes, predicates, note = "", complete = nu
     const cut = complete?.[key] === false;
     const one = { classes: "class", predicates: "predicate" }[key] || key;
     const sub = cut ? `the ${rows.length} biggest` : `${rows.length} ${rows.length === 1 ? one : key}`;
-    const hub = { id: `h:${key}`, kind: "ns", role: "hub", label, sub, val: "", w: 0, h: 34, count: rows.length, open: true, state: "open", cut };
+    // Laid out as lists: classes in columns on one side of the graph, predicates on the other
+    // (stacked above and below in an upright room), the biggest nearest the graph.
+    const side = key === "classes" ? -1 : 1;
+    const spot = listSpots(rows.length, side);
+    const hub = { id: `h:${key}`, kind: "ns", role: "hub", label, sub, val: "", w: 0, h: 34, count: rows.length, open: true, state: "open", cut, ...spot.hub };
     nodes.push(hub);
     edges.push({ id: `c>${hub.id}`, from: "c", to: hub.id });
-    const leaves = rows.map(([iri, n]) => ({
+    const leaves = rows.map(([iri, n], i) => ({
       id: `${role}:${iri}`, kind: "graph", role, iri, label: short(iri), sub: nsOf(iri), val: compactCount(n), n,
-      w: 0, h: 30, state: role,
+      w: 0, h: 30, state: role, ...spot.at(i),
     }));
     size(leaves, rows.map((r) => r[1]));
     for (const leaf of leaves) {
