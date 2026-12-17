@@ -34,6 +34,8 @@ import "./frame.css";
 // Graph mode: the stage fills the window; panels sit on its edges and fold to their rail
 // icon (remembered in this browser); the query and its answer sit on the bottom deck.
 
+// The catalog card names this many verdicts of a shapes graph (plus every failing one).
+const JUDGED_SHOWN = 4;
 const PANELS = [
   { id: "graphs", edge: "left", title: "graphs", icon: "stack" },
   { id: "queries", edge: "left", title: "quick queries", icon: "query" },
@@ -1172,8 +1174,14 @@ export default function GraphApp({ chrome, theme, openInText }) {
       const ins = imports.filter((p) => p.to === g.iri).map((p) => p.from);
       // The engine's record about it: its verdict, what it judges, what it came from.
       const v = verdictOf(rel, g.iri);
+      // What these shapes judged: the failing ones and the newest few; the SHACL panel lists every one.
+      const judgedAll = relPairs.filter((p) => p.kind === "validated" && p.to === g.iri)
+        .sort((a, b) => (b.state === "bad") - (a.state === "bad") || (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
+      const judgedBad = judgedAll.filter((p) => p.state === "bad");
+      const judgedShown = [...judgedBad.slice(0, 2 * JUDGED_SHOWN), ...judgedAll.filter((p) => p.state !== "bad").slice(0, Math.max(0, JUDGED_SHOWN - judgedBad.length))];
+      const judgedMore = judgedAll.length - judgedShown.length;
       const recorded = [
-        ...relPairs.filter((p) => p.kind === "validated" && p.to === g.iri).map((p) => [`judged ${p.state === "ok" ? "✓" : p.state === "bad" ? "✗" : "?"}`, p.from, p.state === "bad" ? "badc" : ""]),
+        ...judgedShown.map((p) => [`judged ${p.state === "ok" ? "✓" : p.state === "bad" ? "✗" : "?"}`, p.from, p.state === "bad" ? "badc" : ""]),
         ...relPairs.filter((p) => p.kind !== "validated" && p.to === g.iri).map((p) => [`${p.kind} from`, p.from, ""]),
         ...relPairs.filter((p) => p.kind !== "validated" && p.from === g.iri).map((p) => [`${p.kind} into`, p.to, ""]),
       ];
@@ -1210,6 +1218,11 @@ export default function GraphApp({ chrome, theme, openInText }) {
                   <button className="lnk" title={`${i}\nselect this graph`} onClick={() => pickGraph(i)}>{LIB.shortenMiddle(localName(i, namespaceOf(i)) || i, 26)}</button>
                 </div>
               ))}
+              {judgedMore > 0 && (
+                <div className="dim">+{judgedMore} more judged ·{" "}
+                  <button className="lnk" title="the SHACL panel lists every verdict recorded against these shapes" onClick={() => toggle("shacl", true)}>the SHACL panel lists them</button>
+                </div>
+              )}
             </div>
           )}
           <TopClasses key={`top:${g.iri}`} iri={g.iri} asserted={g.asserted} onClass={(cls, count) => { setSelected(null); setTrail([{ kind: "schema", graph: g.iri }, { kind: "class", graph: g.iri, cls, count }]); }}/>
