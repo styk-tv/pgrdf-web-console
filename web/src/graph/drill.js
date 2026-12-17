@@ -30,6 +30,34 @@ export function literalSub(r) {
   return "literal";
 }
 
+// A term's own words: its names first, then what it says it is for. Predicates in this order.
+const WORDS = [
+  [`${NS.rdfs}label`, "label"],
+  [`${NS.skos}prefLabel`, "label"],
+  [`${NS.skos}definition`, "definition"],
+  ["http://www.w3.org/ns/prov#definition", "definition"],
+  [`${NS.rdfs}comment`, "comment"],
+  ["http://purl.org/dc/terms/description", "description"],
+  ["http://purl.org/dc/elements/1.1/description", "description"],
+];
+const WORD_RANK = new Map(WORDS.map(([p], i) => [p, i]));
+/**
+ * Up to `max` of a term's own words from its outgoing rows: literals of the predicates above,
+ * names first, English or untagged before other languages, each text once.
+ */
+export function termWords(outRows, max = 4) {
+  const kind = new Map(WORDS);
+  const seen = new Set();
+  const out = [];
+  for (const r of outRows || []) {
+    if (!WORD_RANK.has(r?.p) || typeof r.o !== "string" || !isLiteralRow(r) || seen.has(r.o)) continue;
+    seen.add(r.o);
+    out.push({ p: r.p, kind: kind.get(r.p), text: r.o, lang: typeof r.lang === "string" ? r.lang : "" });
+  }
+  const langRank = (l) => (l === "" || l.startsWith("en") ? 0 : 1);
+  return out.sort((a, b) => WORD_RANK.get(a.p) - WORD_RANK.get(b.p) || langRank(a.lang) - langRank(b.lang)).slice(0, max);
+}
+
 // GROUP BY ?p rows as a map predicate → count.
 export const degreeMap = (rows) => new Map((rows || []).filter((r) => typeof r.p === "string").map((r) => [r.p, Number(r.n) || 0]));
 

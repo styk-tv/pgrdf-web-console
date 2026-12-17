@@ -399,3 +399,17 @@ test('instances drawn beside their class at the schema level, a few at most', as
   assert.equal(m2.nodes.length, 2);
   assert.deepEqual(m2.edges.map((e: { from: string; p: string }) => [e.from, e.p]), [['class:urn:D', 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type']]);
 });
+
+test("a term's own words: names first, English before other languages, each text once", async () => {
+  const { termWords } = await import('../src/graph/drill.js');
+  const R = 'http://www.w3.org/2000/01/rdf-schema#';
+  const w = termWords([
+    { p: `${R}comment`, o: 'An activity is something that occurs over a period of time.', dt: null, lang: 'en' },
+    { p: `${R}label`, o: 'Aktivität', dt: null, lang: 'de' },
+    { p: `${R}label`, o: 'Activity', dt: null, lang: '' },
+    { p: `${R}label`, o: 'Activity', dt: null, lang: 'en' },
+    { p: `${R}seeAlso`, o: 'urn:x', dt: null, lang: '' },
+    { p: `${R}comment`, o: 'urn:not-a-literal', dt: null, lang: '' },
+  ]);
+  assert.deepEqual(w.map((x: { kind: string; text: string }) => [x.kind, x.text]), [['label', 'Activity'], ['label', 'Aktivität'], ['comment', 'An activity is something that occurs over a period of time.']]);
+});

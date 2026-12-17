@@ -262,13 +262,23 @@ const shortTerm = (iri) => {
 
 // The card for a box below the catalog. What it offers depends on what the box is.
 const ROLE = { graph: "graph", class: "class", pred: "predicate", iri: "term", lit: "literal", blank: "blank node", hub: "group", more: "more links" };
-export function DrillCard({ n, level, graph, links, onDrill, quick, running, onRun, openInText, toast, hidden, onFlags, onExpand, isExpanded, onPick, onPickIri, verdict = null }) {
+export function DrillCard({ n, level, graph, links, words, onDrill, quick, running, onRun, openInText, toast, hidden, onFlags, onExpand, isExpanded, onPick, onPickIri, verdict = null }) {
   const name = n.iri || n.value;
   const closer = level && ((n.role === "class") || (n.role === "iri" && n.id !== "c"));
   return (
     <>
       <h4><span>{ROLE[n.role] || n.kind}</span><span className="num">{n.val || ""}</span></h4>
       {name ? <div className="iri">{name}</div> : <div className="iri">{n.label}</div>}
+      {/* The term's own words: what it is called and what it says it is for. */}
+      {words?.length > 0 && (
+        <div className="words">
+          {words.map((w) => (
+            <p key={w.p + w.text} className={w.kind} title={`${shortTerm(w.p)}${w.lang ? ` @${w.lang}` : ""}\n${w.text}`}>
+              {w.text}{w.lang && !w.lang.startsWith("en") ? <span className="dim"> @{w.lang}</span> : null}
+            </p>
+          ))}
+        </div>
+      )}
       <dl className="kv">
         {n.role === "graph" && graph && <>
           <dt>asserted</dt><dd>{LIB.fullCount(graph.asserted)}</dd>

@@ -268,6 +268,9 @@
 .k-card h4 { font-size: 9px; font-weight: 500; letter-spacing: 0.2em; text-transform: uppercase; color: var(--label); border-bottom: 1px solid var(--border); padding-bottom: 4px; margin: 0 0 5px; display: flex; gap: 8px; align-items: center; }
 .k-card h4 .num { margin-left: auto; color: var(--accent); letter-spacing: 0.04em; text-transform: none; }
 .k-card .iri { font-size: 10px; color: var(--cool); overflow-wrap: anywhere; margin-bottom: 4px; user-select: all; }
+.k-card .words { margin: 2px 0 6px; padding: 4px 0 2px 7px; border-left: 2px solid rgba(var(--accent-rgb), 0.45); }
+.k-card .words p { margin: 0 0 3px; color: var(--label); line-height: 1.45; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.k-card .words p.label { color: var(--fg); font-weight: 500; -webkit-line-clamp: 1; }
 .k-card .acts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
 
 .k-toast { position: absolute; z-index: 20; left: 50%; transform: translateX(-50%); top: 44px; max-width: min(760px, 80vw); background: var(--panel); border: 1px solid var(--border-bright);
