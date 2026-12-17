@@ -65,3 +65,11 @@ export function lensRules(n, model, links) {
   if (n.role === "pred" && n.iri && n.id.startsWith("h:out:")) return ask(termTypes(model), n.iri);
   return [];
 }
+
+/** Walking the lens's marks: the one after the current selection (⇧: before), round the end. */
+export function nextMark(ids, current, back = false) {
+  if (!ids?.length) return null;
+  const at = ids.indexOf(current);
+  if (at < 0) return back ? ids[ids.length - 1] : ids[0];
+  return ids[(at + (back ? -1 : 1) + ids.length) % ids.length];
+}

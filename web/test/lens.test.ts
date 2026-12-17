@@ -63,3 +63,14 @@ test('the card of a box says what the shapes ask of it', () => {
   assert.deepEqual(lensRules({ id: 'l1', role: 'lit', value: 'Ada' }, m, links), []);
   assert.deepEqual(lensRules(centre, m, new Map()), []);
 });
+
+test('walking the lens marks goes round, either way', async () => {
+  const { nextMark } = await import('../src/graph/lens.js');
+  const ids = ['a', 'b', 'c'];
+  assert.equal(nextMark(ids, null), 'a');
+  assert.equal(nextMark(ids, null, true), 'c');
+  assert.equal(nextMark(ids, 'c'), 'a');
+  assert.equal(nextMark(ids, 'a', true), 'c');
+  assert.equal(nextMark(ids, 'x'), 'a', 'a selection that is not marked starts at the first');
+  assert.equal(nextMark([], 'a'), null);
+});
