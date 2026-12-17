@@ -5,11 +5,12 @@ import { compactCount } from "../lib/lib.js";
 const plural = (n, one, many = `${one}s`) => `${compactCount(n)} ${n === 1 ? one : many}`;
 const count = (nodes, ...roles) => nodes.filter((n) => roles.includes(n.role)).length;
 
-export function whereLine(level, model, view = "map") {
-  if (!level || !model?.nodes?.length) return "";
+/** The line as its parts; a part `{ text, flags: true }` names hidden predicates (a way to the predicates panel). */
+export function whereParts(level, model, view = "map") {
+  if (!level || !model?.nodes?.length) return [];
   const nodes = model.nodes;
   const centre = nodes.find((n) => n.id === "c");
-  if (centre?.state === "reading") return "";
+  if (centre?.state === "reading") return [];
   const parts = [];
   if (level.kind === "schema") {
     const classes = count(nodes, "class");
@@ -35,7 +36,7 @@ export function whereLine(level, model, view = "map") {
     const opened = nodes.filter((n) => n.expanded).length;
     if (opened) parts.push(`${compactCount(opened)} opened`);
     // Hidden predicates are left out of the counts above; their links are said here, so the sums add up.
-    if (model.hidden?.preds) parts.push(`${plural(model.hidden.preds, "predicate")} hidden${model.hidden.links ? ` (${plural(model.hidden.links, "link")})` : ""}`);
+    if (model.hidden?.preds) parts.push({ text: `${plural(model.hidden.preds, "predicate")} hidden${model.hidden.links ? ` (${plural(model.hidden.links, "link")})` : ""}`, flags: true });
   } else if (level.kind === "rows") {
     parts.push("query rows", plural(nodes.length, "term"), plural(model.edges.length, "link"));
     if (model.dropped) parts.push(`${compactCount(model.dropped)} rows not drawn`);
@@ -46,5 +47,7 @@ export function whereLine(level, model, view = "map") {
       if (model.left > 0) parts.push(`${compactCount(model.left)} more not drawn`);
     }
   }
-  return parts.join(" · ");
+  return parts;
 }
+
+export const whereLine = (level, model, view = "map") => whereParts(level, model, view).map((p) => (typeof p === "string" ? p : p.text)).join(" · ");

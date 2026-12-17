@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { classModel, iriModel, schemaModel, withInstances } from '../src/graph/drill.js';
-import { whereLine } from '../src/graph/where.js';
+import { whereLine, whereParts } from '../src/graph/where.js';
 
 const P = 'http://example.org/p';
 const Q = 'http://example.org/q';
@@ -21,6 +21,8 @@ test('a term says its links out and in from the true counts, and what is hidden'
   const flag = Object.assign((p: string) => (p === Q ? 'hide' : 'show'), { sig: 'q' });
   const hid = iriModel('urn:g', 'urn:t', out, inn, '', degrees, flag);
   assert.equal(whereLine({ kind: 'iri', graph: 'urn:g', iri: 'urn:t' }, hid), 'term · 14 links out, 9 in · 2 predicates · 1 predicate hidden (1 link)');
+  const last = whereParts({ kind: 'iri', graph: 'urn:g', iri: 'urn:t' }, hid).at(-1);
+  assert.deepEqual(last, { text: '1 predicate hidden (1 link)', flags: true }, 'the hidden part leads to the predicates panel');
 });
 
 test('a class says how many of its instances are drawn', () => {

@@ -7,7 +7,7 @@ import { catalogModel, graphsUnder, lifecycle, localName, namespaceOf, zoomPick 
 import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQueries, nameHits, NAME_SCAN_MAX, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, settleFrontier, frontierOf, withInstances, INSTANCES_BESIDE, termWords, READING, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { SECTION_HOPS, isolate, widen } from "./section.js";
-import { whereLine } from "./where.js";
+import { whereParts } from "./where.js";
 import { cardBelow, sheetHeight } from "./room.js";
 import { isAt, readVisited, remember, writeVisited } from "./visited.js";
 import { IMPORTS_LIMIT, importsFrom, importsQueries } from "./imports.js";
@@ -413,7 +413,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const [sectionState, setSection] = useState(null);
   const section = sectionState?.for === levelKey ? sectionState : null;
   const model = useMemo(() => isolate(fullModel, section), [fullModel, section]);
-  const where = useMemo(() => whereLine(level, fullModel, prefs.schemaView), [level, fullModel, prefs.schemaView]);
+  const where = useMemo(() => whereParts(level, fullModel, prefs.schemaView), [level, fullModel, prefs.schemaView]);
   const widenSection = useCallback(() => {
     const next = widen(section, selected);
     if (!next) { say("select a box first: o keeps it and what is near it"); return; }
@@ -1266,7 +1266,16 @@ export default function GraphApp({ chrome, theme, openInText }) {
           {trail.length > 0 && <span className="hint">{drill.for === levelKey && drill.loading ? "reading…" : "↵ closer · ⌫ back"}</span>}
         </nav>
       )}
-      {trail.length > 0 && <div className="k-where" role="status" aria-live="polite">{where}</div>}
+      {trail.length > 0 && (
+        <div className="k-where" role="status" aria-live="polite">
+          {where.map((p, i) => (
+            <React.Fragment key={i}>
+              {i > 0 && " · "}
+              {typeof p === "string" ? p : <button onClick={() => toggle("preds", true)} title="the predicates panel: which links are drawn, folded or hidden">{p.text}</button>}
+            </React.Fragment>
+          ))}
+        </div>
+      )}
       {goto && (
         <div className="k-goto" role="dialog" aria-label="go to an IRI">
           <input className="field" autoFocus placeholder={focusGraph ? `paste an IRI, or type a name to find in ${crumb({ kind: "schema", graph: focusGraph })} · ↵   (Esc closes)` : "paste an IRI, then ↵   (Esc closes)"} value={goto.text}
