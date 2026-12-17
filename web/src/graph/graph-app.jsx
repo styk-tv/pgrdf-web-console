@@ -163,6 +163,12 @@ export default function GraphApp({ chrome, theme, openInText }) {
   // The SHACL lens: a shapes graph's targets (and, after a validation, its failing nodes)
   // marked on whatever level is on the stage.
   const [lens, setLens] = useState(() => readLens());
+  // Every act on the lens counts: an answer read for an older one (a place's lens) is dropped.
+  const lensAct = useRef(0);
+  // A lens from the panel keeps the time its shapes were read (the pill says it).
+  const putLens = useCallback((l) => { lensAct.current += 1; setLens(l ? { ...l, at: l.at ?? Date.now() } : null); }, []);
+  // "Where these apply" answers late: it joins the lens only if that lens is still on.
+  const lensApplies = useCallback((shapes, applies, capped) => setLens((l) => (l?.shapes === shapes ? { ...l, applies, appliesCapped: !!capped } : l)), []);
   useEffect(() => { writeLens(lens); }, [lens]);
   // "Go to an IRI" (key i): where it lives, then explore it there.
   const [goto, setGoto] = useState(null);
@@ -450,8 +456,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const [arrived, setArrived] = useState({ key: "", text: "" });
   useEffect(() => {
     if (!level || !whereText || arrived.key === levelKey) return;
-    setArrived({ key: levelKey, text: `${crumb(level)}: ${whereText}` });
-  }, [level, levelKey, whereText, arrived.key]);
+    setArrived({ key: levelKey, text: `${crumb(level)}: ${[whereText, judged, inferred && `${inferred.text}; links cannot be marked inferred or stored`].filter(Boolean).join(" · ")}` });
+  }, [level, levelKey, whereText, arrived.key, judged, inferred]);
   // The visited list says what each level held, once it has been read.
   useEffect(() => {
     if (!whereText) return;
@@ -616,7 +622,10 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const lensFor = useCallback(async (shapes) => {
     const qs = shapeQueries(shapes);
     if (!qs.length) return;
+    const my = ++lensAct.current;
     const answers = await Promise.all(qs.map((q) => API.call("query", { query: q.sparql, limit_rows: q.limit })));
+    // Another place, or the lens put on or off meanwhile: this answer is no longer wanted.
+    if (my !== lensAct.current) return;
     const bad = answers.find((o) => o?.outcome !== "result");
     if (bad || answers.some((o) => !o)) { say(`the lens of this place could not be read: ${bad ? LIB.outcomeLine(bad) : "the request was dropped"}`, "bad"); return; }
     const made = lensFromRead(layersFrom(...answers), shapes);
@@ -1049,7 +1058,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     door: { num: door?.engine ? `pgRDF ${door.engine.version}` : null, body: <DoorPanel door={door} totals={totals}/> },
     shacl: {
       num: focusGraph ? LIB.shortenMiddle(focusGraph.replace(/^.*[/#:]/, ""), 18) : null,
-      body: <ShaclPanel graphIri={focusGraph} graphs={graphs} judgedBy={judgedBy(rel, focusGraph)} readOnly={door?.posture === "read-only"} toast={say} lens={lens} onLens={(l) => setLens(l ? { ...l, at: Date.now() } : null)}
+      body: <ShaclPanel graphIri={focusGraph} graphs={graphs} judgedBy={judgedBy(rel, focusGraph)} readOnly={door?.posture === "read-only"} toast={say} lens={lens} onLens={putLens} onLensApplies={lensApplies}
         onPickGraph={pickIri}
         onPickShape={(iri) => { if (focusGraph) { setSelected(null); setTrail([{ kind: "schema", graph: focusGraph }, { kind: "iri", graph: focusGraph, iri }]); } }}
         onFocus={(g, iri) => { setSelected(null); setTrail([{ kind: "schema", graph: g }, { kind: "iri", graph: g, iri }]); }}/>,
@@ -1440,7 +1449,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
           )}
           {/* Predicate boxes are already counted "on the stage"; the lines between classes are not. */}
           {lensLinks?.edges.size > 0 && <span className="dim links"> · {lensLinks.edges.size} constrained link{lensLinks.edges.size === 1 ? "" : "s"}</span>}
-          <button className="ico" title="take the lens off" onClick={() => setLens(null)}>×</button>
+          {!level && lens.appliesCapped && <span className="warnc links" title="where these apply found more than 30 graphs: the first 30 are ringed (the SHACL panel lists them)"> · 30 of 30+ ringed</span>}
+          <button className="ico" title="take the lens off" onClick={() => putLens(null)}>×</button>
         </div>
       )}
       {card && !dockCard && <div className={"k-card" + (narrowRoom ? " sheet" : "")} style={cardStyle}>{card}</div>}

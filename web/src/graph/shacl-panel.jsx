@@ -76,13 +76,15 @@ export function ShaclPanel(props) {
   return <><ShaclBody {...props}/><Capability/></>;
 }
 
-function ShaclBody({ graphIri, graphs, judgedBy = [], readOnly, onPickGraph, onPickShape, onFocus, toast, lens, onLens }) {
+function ShaclBody({ graphIri, graphs, judgedBy = [], readOnly, onPickGraph, onPickShape, onFocus, toast, lens, onLens, onLensApplies }) {
   const [read, setRead] = useState({ for: null });
   const [dataGraph, setDataGraph] = useState("");
   const [armed, setArmed] = useState(false);
   const [judged, setJudged] = useState(null);
   // Where these shapes would judge something: read on demand (it looks in every graph).
   const [applies, setApplies] = useState({ for: null });
+  // The verdicts list shows a dozen until asked for all.
+  const [allVerdicts, setAllVerdicts] = useState(false);
 
   // The shapes are read when the panel is open and the focus changes.
   useEffect(() => {
@@ -98,7 +100,7 @@ function ShaclBody({ graphIri, graphs, judgedBy = [], readOnly, onPickGraph, onP
       if (ac.signal.aborted) return;
       const bad = answers.find((o) => o?.outcome !== "result");
       if (bad || answers.some((o) => !o)) { setRead({ for: graphIri, error: bad ? LIB.outcomeLine(bad) : "the request was dropped" }); return; }
-      setRead({ for: graphIri, ...layersFrom(...answers) });
+      setRead({ for: graphIri, at: Date.now(), ...layersFrom(...answers) });
     });
     return () => ac.abort();
   }, [graphIri]);
@@ -122,12 +124,12 @@ function ShaclBody({ graphIri, graphs, judgedBy = [], readOnly, onPickGraph, onP
 
   const targeted = read.shapes.filter((s) => s.targets?.length).length;
   // What the lens marks: the classes and the named nodes the shapes target.
-  const made = lensFromRead(read, graphIri);
+  const made = { ...lensFromRead(read, graphIri), at: read.at };
   const classTargets = made.targets;
   const lensOn = lens?.shapes === graphIri;
   // The lens carries where these shapes apply, once read, so the catalog can ring those graphs.
   const appliesSet = (rows) => new Set(rows.map((r) => r.g));
-  const lensOf = () => ({ ...made, applies: applies.for === graphIri && applies.rows ? appliesSet(applies.rows) : null });
+  const lensOf = () => ({ ...made, applies: applies.for === graphIri && applies.rows ? appliesSet(applies.rows) : null, appliesCapped: applies.for === graphIri && (applies.rows?.length || 0) >= 30 });
   const readApplies = async () => {
     const q = applyQueries(read);
     if (!q.classes && !q.nodes) return;
@@ -139,7 +141,8 @@ function ShaclBody({ graphIri, graphs, judgedBy = [], readOnly, onPickGraph, onP
     if (bad) { setApplies({ for: graphIri, error: LIB.outcomeLine(bad) }); return; }
     const rows = appliesFrom(c?.data, n?.data, graphIri);
     setApplies({ for: graphIri, rows });
-    if (lens?.shapes === graphIri) onLens?.({ ...lens, applies: appliesSet(rows) });
+    // Joins the lens only if this graph's lens is still on when the answer lands.
+    onLensApplies?.(graphIri, appliesSet(rows), rows.length >= 30);
   };
   const validate = async () => {
     if (!armed) { setArmed(true); return; }
@@ -151,7 +154,7 @@ function ShaclBody({ graphIri, graphs, judgedBy = [], readOnly, onPickGraph, onP
     const results = resultsFrom(o);
     setJudged({ verdict: o.data?.verdict, results, data: dataGraph });
     // The failing nodes join the lens, so they show red wherever they are drawn.
-    onLens?.({ ...made, failing: new Set(results.map((r) => r.focus).filter(isIri)) });
+    onLens?.({ ...lensOf(), failing: new Set(results.map((r) => r.focus).filter(isIri)) });
     toast?.(`validated ${short(dataGraph)}: ${o.data?.verdict ?? `${results.length} results`}`, results.length ? "bad" : "ok");
   };
 
@@ -187,7 +190,7 @@ function ShaclBody({ graphIri, graphs, judgedBy = [], readOnly, onPickGraph, onP
       {judgedBy.length > 0 && (
         <>
           <div className="subh" title="what the engine recorded: the newest verdict per data graph">verdicts recorded against these · {judgedBy.length}</div>
-          {judgedBy.slice(0, 12).map((v) => (
+          {(allVerdicts ? judgedBy : judgedBy.slice(0, 12)).map((v) => (
             <div key={v.data} className="row click" title={`${v.data}\nopen it with the lens on${v.mode ? `\nmode ${v.mode}` : ""}${v.materialization ? ` · inferences ${v.materialization}` : ""}`}
               {...pressable(() => { if (!lensOn) onLens?.(lensOf()); onPickGraph(v.data); })}>
               <div className="t">
@@ -198,7 +201,11 @@ function ShaclBody({ graphIri, graphs, judgedBy = [], readOnly, onPickGraph, onP
               <small className="dim">{ago(v.at)}</small>
             </div>
           ))}
-          {judgedBy.length > 12 && <div className="dim">… {judgedBy.length - 12} more</div>}
+          {judgedBy.length > 12 && (
+            <button className="lnk" onClick={() => setAllVerdicts((a) => !a)} title={allVerdicts ? "back to the first dozen" : "every verdict recorded against these shapes"}>
+              {allVerdicts ? "fewer" : `all ${judgedBy.length}`}
+            </button>
+          )}
           {judgedBy.some((v) => v.state === "bad") && (
             <div className="dim">The record keeps how many results, not which nodes: only validating again names them (and it writes its verdict).</div>
           )}

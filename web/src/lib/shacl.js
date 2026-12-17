@@ -476,11 +476,13 @@ export function appliesFrom(classAnswer, nodeAnswer, skip = null) {
 
 /** A lens from one shapes graph's reads: what it marks (named targets), its badges and its constrained links. */
 export function lensFromRead(read, shapesGraph) {
+  // A deactivated shape judges nothing: no target, no badge, no constrained link.
+  const live = { ...(read || {}), shapes: (read?.shapes || []).filter((s) => !s.deactivated) };
   return {
     shapes: shapesGraph,
-    targets: new Set((read?.shapes || []).filter((s) => !s.deactivated).flatMap(namedTargets)),
-    badges: badgesFrom(read || {}),
-    links: constrainedLinks(read || {}),
+    targets: new Set(live.shapes.flatMap(namedTargets)),
+    badges: badgesFrom(live),
+    links: constrainedLinks(live),
     failing: null,
   };
 }

@@ -411,3 +411,17 @@ test('where the shapes apply: one read per kind of target, the shapes graph left
   assert.deepEqual(appliesFrom(null, null), []);
   assert.deepEqual(appliesFrom({ rows: [{ g: 'urn:shapes', n: '2' }, { g: 'urn:g:a', n: '1' }] }, null, 'urn:shapes'), [{ g: 'urn:g:a', classes: 1, nodes: 0 }], 'the shapes graph itself left out');
 });
+
+test('a deactivated shape gives the lens no target, no badge and no constrained link', async () => {
+  const { lensFromRead } = await import('../src/lib/shacl.js');
+  const read = {
+    shapes: [
+      { iri: 'urn:s:on', deactivated: false, targets: [{ kind: 'class', value: 'urn:c:On' }] },
+      { iri: 'urn:s:off', deactivated: true, targets: [{ kind: 'class', value: 'urn:c:Off' }] },
+    ],
+    layers: { cardinality: [{ shape: 'urn:s:on' }, { shape: 'urn:s:off' }] },
+  };
+  const lens = lensFromRead(read, 'urn:shapes');
+  assert.deepEqual([...lens.targets], ['urn:c:On']);
+  assert.deepEqual([...lens.badges.keys()], ['urn:c:On']);
+});

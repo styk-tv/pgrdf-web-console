@@ -112,7 +112,7 @@ test('a shape that targets a node by name: the term itself is marked and asked o
 test('the lens is kept for the tab and comes back the same', async () => {
   const { lensToJson, lensFromJson, readLens, writeLens } = await import('../src/graph/lens.js');
   const lens = { shapes: 'urn:shapes', at: 1000, targets: new Set([`${FOAF}Person`]), badges: new Map([[`${FOAF}Person`, { cardinality: 2 }]]),
-    links: new Map([[`${FOAF}Person ${FOAF}name`, ['minCount 1']]]), failing: null, applies: new Set(['urn:g:data']) };
+    links: new Map([[`${FOAF}Person ${FOAF}name`, ['minCount 1']]]), failing: null, applies: new Set(['urn:g:data']), appliesCapped: true };
   const back = lensFromJson(JSON.parse(JSON.stringify(lensToJson(lens))));
   assert.deepEqual(back, lens);
   const box = new Map<string, string>();
@@ -155,4 +155,15 @@ test('drawn rows: a link is dashed when the shapes ask its predicate of its subj
   assert.equal(marked.has(by('urn:carol', `${FOAF}name`)), false, 'carol has no type in these rows: not claimed');
   assert.deepEqual(marked.get(by('urn:bob', `${FOAF}age`)), ['foaf:age: maxCount 1'], 'bob is a node target by name');
   assert.equal(marked.size, 2);
+});
+
+test("an expanded term's classes kept as tags on its box count for the lens's links, as rdf:type lines do", async () => {
+  const { lensEdges } = await import('../src/graph/lens.js');
+  const links = new Map([[`${FOAF}Person ${FOAF}knows`, ['nodeKind sh:IRI']]]);
+  const model = {
+    nodes: [{ id: 't:urn:bob', tags: [`${FOAF}Person`] }, { id: 't:urn:carol' }],
+    edges: [{ id: 'e1', from: 't:urn:bob', to: 't:urn:carol', p: `${FOAF}knows` }, { id: 'e2', from: 't:urn:carol', to: 't:urn:bob', p: `${FOAF}knows` }],
+  };
+  const out = lensEdges(model, links);
+  assert.deepEqual([...out.keys()], ['e1'], 'bob is typed by his tags; carol is not typed at all');
 });

@@ -13,6 +13,8 @@ export function lensEdges(model, links) {
   const out = new Map();
   if (!links?.size) return out;
   const typesOf = new Map();
+  // A drawn term's classes: its rdf:type rows drawn as lines, or kept as tags on its box.
+  for (const n of model.nodes) if (n.id?.startsWith("t:") && n.tags?.length) typesOf.set(n.id, [...n.tags]);
   for (const e of model.edges) {
     if (e.p !== RDF_TYPE || !e.from?.startsWith("t:") || !e.to?.startsWith("t:")) continue;
     typesOf.set(e.from, [...(typesOf.get(e.from) || []), e.to.slice(2)]);
@@ -119,6 +121,7 @@ export function lensToJson(lens, at = Date.now()) {
     links: [...(lens.links || new Map())],
     failing: lens.failing ? [...lens.failing] : null,
     applies: lens.applies ? [...lens.applies] : null,
+    appliesCapped: !!lens.appliesCapped,
   };
 }
 
@@ -134,6 +137,7 @@ export function lensFromJson(j) {
     links: new Map(pairs(j.links).filter(([, v]) => Array.isArray(v))),
     failing: Array.isArray(j.failing) ? new Set(j.failing) : null,
     applies: Array.isArray(j.applies) ? new Set(j.applies.filter((g) => typeof g === "string")) : null,
+    appliesCapped: j.appliesCapped === true,
   };
 }
 
