@@ -49,6 +49,10 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
   const byId = useRef(new Map());
   const roomRef = useRef(room);
   roomRef.current = room;
+  // Whether a graph's two lists stand stacked (an upright room) or side by side; turning a
+  // phone flips it, and the lists move to the arrangement that fits.
+  const listsUpright = !!room && model.nodes.some((n) => n.tx != null)
+    && (room.y1 - room.y0) / Math.max(1, room.x1 - room.x0) / 0.6 > 1.4;
   const focusRoomRef = useRef(focusRoom);
   focusRoomRef.current = focusRoom || room;
   const modelRef = useRef(model);
@@ -242,6 +246,10 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
   const fitTarget = (floor = 0.06) => {
     const ns = [...byId.current.values()];
     if (!ns.length || !roomRef.current) return null;
+    // A graph's two lists are read by name: the automatic fit stays in the band where names
+    // show (a long list then runs past the room, centred on the graph, and is panned); 0 still
+    // fits everything.
+    if (floor === AUTO_FLOOR && ns.some((n) => n.tx != null)) floor = LIST_FLOOR;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const n of ns) {
       x0 = Math.min(x0, n.x - n.w / 2); x1 = Math.max(x1, n.x + n.w / 2);
@@ -255,6 +263,7 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
     return { k, x: r.x0 + (r.x1 - r.x0) / 2 - ((x0 + x1) / 2) * k, y: r.y0 + (r.y1 - r.y0) / 2 - ((y0 + y1) / 2) * k };
   };
   const AUTO_FLOOR = 0.24;
+  const LIST_FLOOR = 0.34;
   const fit = (animate = false, floor = AUTO_FLOOR) => {
     const target = fitTarget(floor);
     if (!target) return;
@@ -463,6 +472,11 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
       linked.get(e.to).push(e.from);
       linked.get(e.from).push(e.to);
     }
+    // The pull to the middle follows the room's shape: a tall room (a phone held upright)
+    // pulls harder sideways, so the level grows down the screen instead of past its edges.
+    const r = roomRef.current;
+    const tall = r ? Math.min(3, Math.max(1, (r.y1 - r.y0) / Math.max(1, r.x1 - r.x0) / 0.6)) : 1;
+    const upright = tall > 1.4;
     let restored = 0;
     let known = 0;
     const unpack = (k) => k && { x: k.x, y: k.y, fx: k.pinned ? k.x : undefined, fy: k.pinned ? k.y : undefined };
@@ -473,15 +487,18 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
       const kept = n.tx != null && !saved.get(n.id)?.pinned ? null : unpack(saved.get(n.id));
       // Arriving at a level, where the boxes were left here wins; within a level, where they are now.
       const was = arriving ? (kept || live) : (live || kept);
-      if (was) known += 1;
+      // A list box with nowhere to come back to starts at its spot, so a list appears in place
+      // instead of being laid out again from its hub.
+      const spot = !was && n.tx != null ? { x: (upright ? n.ux ?? n.tx : n.tx) * spacing, y: (upright ? n.uy ?? n.ty : n.ty) * spacing } : null;
+      if (was || spot) known += 1;
       if (was && was === kept) restored += 1;
       const p = (linked.get(n.id) || []).map((id) => next.get(id)).find(Boolean);
       const a = (i * 2.399963) % (Math.PI * 2);
       const r = (40 + KINDS[n.kind] * 120 + (i % 7) * 6) * spacing;
       next.set(n.id, {
         ...n,
-        x: was ? was.x : p ? p.x + Math.cos(a) * 60 * spacing : Math.cos(a) * r,
-        y: was ? was.y : p ? p.y + Math.sin(a) * 60 * spacing : Math.sin(a) * r,
+        x: was ? was.x : spot ? spot.x : p ? p.x + Math.cos(a) * 60 * spacing : Math.cos(a) * r,
+        y: was ? was.y : spot ? spot.y : p ? p.y + Math.sin(a) * 60 * spacing : Math.sin(a) * r,
         fx: was?.fx ?? (n.kind === "door" ? 0 : undefined),
         fy: was?.fy ?? (n.kind === "door" ? 0 : undefined),
       });
@@ -496,14 +513,9 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
     // scales every distance; the pull to the middle is light, so a big level spreads out
     // past the window instead of being squeezed into it.
     const sp = spacing;
-    // The pull to the middle follows the room's shape: a tall room (a phone held upright)
-    // pulls harder sideways, so the level grows down the screen instead of past its edges.
-    const r = roomRef.current;
-    const tall = r ? Math.min(3, Math.max(1, (r.y1 - r.y0) / Math.max(1, r.x1 - r.x0) / 0.6)) : 1;
     // Boxes with a row (the class map's subclass tree) are drawn in rows, top-down.
     const rows = Math.max(0, ...nodes.map((n) => n.layer ?? 0));
     const rowY = (d) => (d.layer - rows / 2) * 120 * sp;
-    const upright = tall > 1.4;
     const s = forceSimulation(nodes)
       .force("link", forceLink(links).id((d) => d.id)
         .distance((l) => sp * (l.target.kind === "graph" ? 12 + (l.target.w + l.source.w) / 4 : 30 + Math.sqrt(l.target.open ? l.target.count : 1) * 22))
@@ -551,7 +563,7 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
     onReady?.(() => fit(true, 0.06));
     return () => { s.stop(); if (nodes.length) remember(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model.key, spacing]);
+  }, [model.key, spacing, listsUpright]);
 
   useEffect(() => { if (fitSignal) { view.current.user = false; fit(true, 0.06); } }, [fitSignal]);
   useEffect(() => { if (!view.current.user) fit(); }, [room?.x0, room?.x1, room?.y0, room?.y1]);
