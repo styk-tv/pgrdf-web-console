@@ -43,7 +43,11 @@ export function whereParts(level, model, view = "map") {
   } else if (level.kind === "diff") {
     if (model.same) parts.push("A ↔ B", "the same triples");
     else {
-      parts.push("A ↔ B", plural(count(nodes, "dpred"), "predicate"), plural(count(nodes, "dclass"), "class", "classes"));
+      const p = count(nodes, "dpred");
+      const c = count(nodes, "dclass");
+      const what = [p && plural(p, "predicate"), c && plural(c, "class", "classes")].filter(Boolean);
+      parts.push("A ↔ B", `${what.join(" and ") || "the counts"} ${p + c === 1 ? "differs" : "differ"}`);
+      if (count(nodes, "dblank")) parts.push("blank-node structures differ");
       if (model.left > 0) parts.push(`${compactCount(model.left)} more not drawn`);
     }
   }

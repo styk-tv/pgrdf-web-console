@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { classModel, iriModel, schemaModel, withInstances } from '../src/graph/drill.js';
+import { classModel, diffModel, iriModel, schemaModel, withInstances } from '../src/graph/drill.js';
 import { whereLine, whereParts } from '../src/graph/where.js';
 
 const P = 'http://example.org/p';
@@ -37,4 +37,11 @@ test('the two lists count classes and predicates, and instances drawn beside a c
   assert.equal(whereLine({ kind: 'schema', graph: 'urn:g' }, m, 'lists'), 'two lists · 2 classes · 1 predicate');
   const beside = withInstances(m, new Map([['urn:A', [{ s: 'urn:x' }, { s: 'urn:y' }]]]));
   assert.equal(whereLine({ kind: 'schema', graph: 'urn:g' }, beside, 'map'), 'two lists · 2 classes · 1 predicate · 2 instances beside', 'no class map drawn: still the lists');
+});
+
+test('a comparison says what differs, and says so when nothing does', () => {
+  const lvl = { kind: 'diff', a: 'urn:a', b: 'urn:b' };
+  assert.equal(whereLine(lvl, diffModel({ ground: { common: 9 } }, 'urn:a', 'urn:b')), 'A ↔ B · the same triples');
+  const d = { ground: { common: 3, added: 2, removed: 1 }, by_predicate: [{ p: 'urn:p', added: 2, removed: 1 }], by_type: [], components: { added: 1, removed: 0, common: 0 } };
+  assert.equal(whereLine(lvl, diffModel(d, 'urn:a', 'urn:b')), 'A ↔ B · 1 predicate differs · blank-node structures differ');
 });
