@@ -85,11 +85,12 @@ function predList(d) {
   return [...out.values()].sort((a, b) => (a.dir === b.dir ? b.n - a.n : a.dir === "out" ? -1 : 1));
 }
 
-function Panel({ def, num, numBad, onFold, tabs, recent, children }) {
+function Panel({ def, num, numBad, onFold, onRoom, tabs, recent, children }) {
   return (
     <section className={"k-panel" + (recent ? " recent" : "")} data-panel={def.id}>
       <h3>
-        <span>{def.title}</span>{tabs}
+        {/* In a crowded dock, its title gives this panel the room (the others keep their heads). */}
+        {onRoom && !recent ? <button className="htitle" title="give this panel the room in its dock" onClick={onRoom}>{def.title}</button> : <span>{def.title}</span>}{tabs}
         {num != null && <span className={"num" + (numBad ? " bad" : "")}>{num}</span>}
         <button className="hbtn" title="put away" onClick={onFold}><Icon name="fold" size={11}/></button>
       </h3>
@@ -1097,7 +1098,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const edgeOf = (id) => PANELS.find((p) => p.id === id)?.edge;
   const shown = (id) => (phone ? solo === id : open[id] && sideShown(edgeOf(id)));
   const panel = (def) => shown(def.id) && (
-    <Panel key={def.id} def={def} recent={recent[def.edge] === def.id} num={bodies[def.id].num} numBad={bodies[def.id].bad} tabs={bodies[def.id].tabs} onFold={() => toggle(def.id, false)}>
+    <Panel key={def.id} def={def} recent={recent[def.edge] === def.id} onRoom={def.edge === "deck" ? null : () => setRecent((r) => ({ ...r, [def.edge]: def.id }))} num={bodies[def.id].num} numBad={bodies[def.id].bad} tabs={bodies[def.id].tabs} onFold={() => toggle(def.id, false)}>
       {bodies[def.id].body}
     </Panel>
   );

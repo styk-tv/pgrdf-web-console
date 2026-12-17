@@ -217,6 +217,8 @@
 .k-panel h3 .num.bad { color: var(--hot); }
 .k-panel h3 button.hbtn { flex: none; width: 15px; height: 15px; border: 0; padding: 0; background: none; color: var(--label); cursor: pointer; display: grid; place-items: center; }
 .k-panel h3 button.hbtn:hover { color: var(--accent); }
+.k-panel h3 button.htitle { border: 0; padding: 0; background: none; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; cursor: pointer; text-align: left; }
+.k-panel h3 button.htitle:hover, .k-panel h3 button.htitle:focus-visible { color: var(--accent); }
 .k-body { overflow-y: auto; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--border-bright) transparent; }
 .kframe .subh { font-size: 8.5px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); margin: 7px 0 2px; }
 .kframe .subh:first-child { margin-top: 0; }
