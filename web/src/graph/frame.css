@@ -372,6 +372,8 @@
 .kframe .node.lens-target rect.box { stroke: var(--ask); stroke-width: 1.8; stroke-dasharray: 5 2; }
 .kframe .node.lens-fail rect.box { stroke: var(--hot); stroke-width: 2; }
 .kframe .node.lens-path rect.box { stroke: var(--ask); stroke-width: 1.4; stroke-dasharray: 2 2; }
+/* A folded namespace holding a graph the lens applies to: its own dashes, in the lens colour (beats the closed hub's ink). */
+.kframe .node.k-ns.s-closed.lens-path rect.box { stroke: var(--ask); stroke-width: 1.6; stroke-dasharray: 3 2; }
 .kframe .k-edge.lens-path { stroke: var(--ask); stroke-opacity: 0.85; stroke-dasharray: 2 3; }
 .kframe .node.lens-fail circle.led { fill: var(--hot); }
 .k-lens { position: absolute; z-index: 12; top: var(--lens-top, 90px); left: calc(var(--deck-l, 40px) + 4px); display: flex; align-items: center; gap: 6px;
