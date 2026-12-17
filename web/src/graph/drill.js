@@ -213,7 +213,10 @@ export function classModel(graph, cls, count, rows, note = "") {
     if (typeof s !== "string") continue;
     const id = `t:${s}`;
     if (nodes.some((n) => n.id === id)) continue;
-    nodes.push({ id, kind: "graph", role: isIri(s) ? "iri" : "lit", iri: isIri(s) ? s : undefined, label: short(s), sub: nsOf(s), val: "", w: 0, h: 30, state: "iri" });
+    // An instance without a name (a class expression, say) is a blank node: named as one.
+    nodes.push(isIri(s)
+      ? { id, kind: "graph", role: "iri", iri: s, label: short(s), sub: nsOf(s), val: "", w: 0, h: 30, state: "iri" }
+      : { id, kind: "graph", role: "blank", value: s, label: `_:${s.slice(0, 8)}${s.length > 8 ? "…" : ""}`, sub: "blank node", val: "", w: 0, h: 30, state: "blank" });
     edges.push({ id: `${id}>c`, from: id, to: "c" });
   }
   const drawn = nodes.length - 1;

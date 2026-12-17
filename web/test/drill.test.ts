@@ -62,6 +62,11 @@ test('the class level: instances point at their class, each drawn once', () => {
   assert.equal(m.nodes.length, 3);
   assert.equal(m.nodes[0].sub, '2 of 16 shown');
   assert.ok(m.edges.every((e: { to: string }) => e.to === 'c'));
+  // A nameless instance is named as a blank node, not by its raw id.
+  const b = classModel(G, 'urn:c', 1, [{ s: 'b0ae714a7f8b4f71' }]).nodes[1];
+  assert.equal(b.role, 'blank');
+  assert.equal(b.label, '_:b0ae714a…');
+  assert.equal(b.sub, 'blank node');
 });
 
 test('the IRI level: links out through a hub per predicate, links in through another', () => {

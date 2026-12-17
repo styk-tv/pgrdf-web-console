@@ -621,6 +621,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     else if (n.role === "pred" && n.iri && level.kind === "iri") void runQuery(drillQueries.along(level.graph, level.iri, n.iri, n.id.startsWith("h:in:") ? "in" : "out"), n.label);
     else if (n.role === "pred" && n.iri) void runQuery(drillQueries.uses(level.graph, n.iri), `uses of ${n.label}`);
     else if (n.role === "more") void runQuery(drillQueries.along(level.graph, level.iri, n.iri, n.dir), `${n.dir === "in" ? "links in" : "links out"}: ${n.iri}`);
+    else if (n.role === "blank") say("a blank node has no name to look it up by: the engine cannot be asked about it on its own");
   }, [level, push, runQuery, say, diffRows]);
 
   // ─── selection ───
