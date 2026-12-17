@@ -31,3 +31,18 @@ export function forceBoxes(gap = 14, strength = 0.7) {
   force.initialize = (n) => { nodes = n; };
   return force;
 }
+
+/** How many pairs of boxes overlap by more than `slack` each way (boxes centred on x, y). */
+export function overlaps(nodes, slack = 2) {
+  let n = 0;
+  for (let i = 0; i < nodes.length; i++) {
+    const a = nodes[i];
+    for (let j = i + 1; j < nodes.length; j++) {
+      const b = nodes[j];
+      const ix = (a.w + b.w) / 2 - Math.abs(a.x - b.x);
+      const iy = (a.h + b.h) / 2 - Math.abs(a.y - b.y);
+      if (ix > slack && iy > slack) n += 1;
+    }
+  }
+  return n;
+}

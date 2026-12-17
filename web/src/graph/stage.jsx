@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef } from "react";
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from "d3-force";
 import { declutter, farLabels, labelAt, labelBox, rounded, routeAll } from "./route.js";
-import { forceBoxes } from "./forces.js";
+import { forceBoxes, overlaps } from "./forces.js";
 import { readPlace, writePlace } from "./places.js";
 import { coastStep, flight, frameFocus, nearestNeighbours, pinchView, releaseVelocity, wheelIntent, zoomAbout } from "./camera.js";
 import { DEFAULTS, MOTION } from "./prefs.js";
@@ -398,8 +398,10 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
     });
     sim.current = s;
     // Every box back where it was (some from this tab's memory): draw them there and do not
-    // lay the level out again; a drag wakes the simulation as usual.
-    if (restored && known === nodes.length && !respaced) {
+    // lay the level out again; a drag wakes the simulation as usual. Boxes that came back on
+    // top of each other (their sizes changed since) are first eased apart.
+    if (restored && known === nodes.length && !respaced && overlaps(nodes) > 0) s.alpha(0.2);
+    else if (restored && known === nodes.length && !respaced) {
       s.stop();
       s.alpha(0);
       draw(true);

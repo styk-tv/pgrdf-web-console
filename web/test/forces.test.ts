@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 // @ts-expect-error — the UI is plain JavaScript with no type declarations
-import { forceBoxes } from '../src/graph/forces.js';
+import { forceBoxes, overlaps } from '../src/graph/forces.js';
 
 type Box = { x: number; y: number; w: number; h: number; vx: number; vy: number };
 const box = (x: number, y: number, w = 100, h = 30): Box => ({ x, y, w, h, vx: 0, vy: 0 });
@@ -45,4 +45,12 @@ test('a pile of boxes spreads out until no two overlap', () => {
   for (let i = 0; i < pile.length; i++) {
     for (let j = i + 1; j < pile.length; j++) assert.ok(!overlap(pile[i], pile[j], 0), `boxes ${i} and ${j} still overlap`);
   }
+});
+
+test('overlapping boxes are counted pair by pair; touching ones are not', () => {
+  const box = (x: number, y: number) => ({ x, y, w: 100, h: 20 });
+  assert.equal(overlaps([box(0, 0), box(50, 5), box(300, 0)]), 1);
+  assert.equal(overlaps([box(0, 0), box(101, 0)]), 0);
+  assert.equal(overlaps([box(0, 0), box(99, 0)]), 0);
+  assert.equal(overlaps([box(0, 0), box(0, 0), box(0, 0)]), 3);
 });

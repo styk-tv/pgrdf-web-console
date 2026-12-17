@@ -355,6 +355,10 @@ export default function GraphApp({ chrome, theme, openInText }) {
   // bookmark): then the stage flies to that instead.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (!selected) setFitSignal((n) => n + 1); }, [levelKey]);
+  // Inside a graph its quick queries matter more than the list of every graph: they get the
+  // left dock's room; back on the catalog, the list has it again.
+  const inside = !!level;
+  useEffect(() => { setRecent((r) => (r.left === "graphs" || r.left === "queries" ? { ...r, left: inside ? "queries" : "graphs" } : r)); }, [inside]);
 
   const keepOpen = selected?.startsWith("g:") ? selected.slice(2) : null;
   const graphRow = level ? graphs.find((g) => g.iri === level.graph) : null;
