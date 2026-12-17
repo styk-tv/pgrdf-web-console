@@ -500,6 +500,14 @@ test("a box's own words are read with one small query: only the word predicates,
   assert.match(q, /<urn:x:t> \?p \?o \} \} LIMIT 24$/);
 });
 
+test('a frontier is read with FILTER IN, never VALUES (VALUES scans the whole graph on 0.6.44)', () => {
+  const out = drillQueries.frontierOut('urn:g', ['urn:a', 'urn:b']);
+  const inn = drillQueries.frontierIn('urn:g', ['urn:a', 'urn:b'], 9);
+  assert.match(out, /GRAPH <urn:g> \{ \?x \?p \?o FILTER\(\?x IN \(<urn:a>, <urn:b>\)\) \} \} LIMIT 600$/);
+  assert.match(inn, /GRAPH <urn:g> \{ \?s \?p \?x FILTER\(\?x IN \(<urn:a>, <urn:b>\)\) \} \} LIMIT 9$/);
+  assert.doesNotMatch(out + inn, /VALUES/);
+});
+
 test('a class count reads distinct subjects in the one graph', () => {
   assert.equal(drillQueries.classCount('urn:g', 'urn:C'), 'SELECT (COUNT(DISTINCT ?s) AS ?n) WHERE { GRAPH <urn:g> { ?s a <urn:C> } }');
 });

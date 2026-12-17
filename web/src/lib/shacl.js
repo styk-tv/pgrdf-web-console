@@ -446,10 +446,13 @@ export function applyQueries({ shapes = [] } = {}) {
   const classes = of('class');
   const nodes = of('node');
   // No FILTER on ?g: the engine cannot translate one on a graph variable (0.6.44); appliesFrom leaves the shapes graph out.
-  const q = (values, pattern) => `SELECT ?g (COUNT(DISTINCT ?s) AS ?n) WHERE { VALUES ${values} GRAPH ?g { ${pattern} } } GROUP BY ?g ORDER BY DESC(?n) LIMIT 31`;
+  // FILTER IN on the term, not VALUES: VALUES joins as "v IS NULL OR v = id" and scans every
+  // quad in the store (12 named nodes: 10.5 s), IN keeps to the index (22 ms, the same answer).
+  const list = (xs) => xs.map((x) => `<${x}>`).join(', ');
+  const q = (pattern) => `SELECT ?g (COUNT(DISTINCT ?s) AS ?n) WHERE { GRAPH ?g { ${pattern} } } GROUP BY ?g ORDER BY DESC(?n) LIMIT 31`;
   return {
-    classes: classes.length ? q(`?c { ${classes.map((c) => `<${c}>`).join(' ')} }`, '?s a ?c') : null,
-    nodes: nodes.length ? q(`?s { ${nodes.map((c) => `<${c}>`).join(' ')} }`, '?s ?p ?o') : null,
+    classes: classes.length ? q(`?s a ?c FILTER(?c IN (${list(classes)}))`) : null,
+    nodes: nodes.length ? q(`?s ?p ?o FILTER(?s IN (${list(nodes)}))`) : null,
   };
 }
 

@@ -101,9 +101,11 @@ export const drillQueries = {
   // How many links each predicate really has, out of and into one term (the drawn rows are capped).
   degreeOut: (graph, iri, limit = 300) => `SELECT ?p (COUNT(*) AS ?n) WHERE { GRAPH <${graph}> { <${iri}> ?p ?o } } GROUP BY ?p LIMIT ${limit}`,
   degreeIn: (graph, iri, limit = 300) => `SELECT ?p (COUNT(*) AS ?n) WHERE { GRAPH <${graph}> { ?s ?p <${iri}> } } GROUP BY ?p LIMIT ${limit}`,
-  // The links of several terms at once (a frontier), out of and into them.
-  frontierOut: (graph, iris, limit = 600) => `SELECT ?x ?p ?o (DATATYPE(?o) AS ?dt) (LANG(?o) AS ?lang) WHERE { VALUES ?x { ${iris.map((i) => `<${i}>`).join(" ")} } GRAPH <${graph}> { ?x ?p ?o } } LIMIT ${limit}`,
-  frontierIn: (graph, iris, limit = 600) => `SELECT ?x ?s ?p WHERE { VALUES ?x { ${iris.map((i) => `<${i}>`).join(" ")} } GRAPH <${graph}> { ?s ?p ?x } } LIMIT ${limit}`,
+  // The links of several terms at once (a frontier), out of and into them. FILTER IN, not
+  // VALUES: on 0.6.44 VALUES joins as "v IS NULL OR v = id", which scans the whole graph
+  // (3 terms in a 12M-triple graph: 1.66 s), while IN keeps to the index (4 ms, same rows).
+  frontierOut: (graph, iris, limit = 600) => `SELECT ?x ?p ?o (DATATYPE(?o) AS ?dt) (LANG(?o) AS ?lang) WHERE { GRAPH <${graph}> { ?x ?p ?o FILTER(?x IN (${iris.map((i) => `<${i}>`).join(", ")})) } } LIMIT ${limit}`,
+  frontierIn: (graph, iris, limit = 600) => `SELECT ?x ?s ?p WHERE { GRAPH <${graph}> { ?s ?p ?x FILTER(?x IN (${iris.map((i) => `<${i}>`).join(", ")})) } } LIMIT ${limit}`,
   uses: (graph, pred, limit = 50) => `SELECT ?s ?o WHERE { GRAPH <${graph}> { ?s <${pred}> ?o } } LIMIT ${limit}`,
   // Every link of one predicate from (out) or to (in) one term.
   along: (graph, iri, pred, dir, limit = 500) => (dir === "in"

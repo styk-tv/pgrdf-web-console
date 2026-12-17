@@ -400,9 +400,10 @@ test('where the shapes apply: one read per kind of target, the shapes graph left
     { iri: 'urn:s:3', deactivated: true, targets: [{ kind: 'class', value: 'urn:c:Off' }] },
   ] };
   const q = applyQueries(read);
-  assert.match(q.classes, /VALUES \?c \{ <urn:c:Person> \}/, 'each class once; a deactivated shape left out');
-  assert.doesNotMatch(q.classes, /FILTER/, 'no FILTER on a graph variable: the engine cannot translate it');
-  assert.match(q.nodes, /VALUES \?s \{ <urn:n:ada> \}/);
+  assert.match(q.classes, /FILTER\(\?c IN \(<urn:c:Person>\)\)/, 'each class once; a deactivated shape left out');
+  assert.doesNotMatch(q.classes, /\?g (!=|IN)/, 'no FILTER on a graph variable: the engine cannot translate it');
+  assert.doesNotMatch(q.classes + q.nodes, /VALUES/, 'VALUES scans every quad on 0.6.44; IN keeps to the index');
+  assert.match(q.nodes, /FILTER\(\?s IN \(<urn:n:ada>\)\)/);
   assert.equal(applyQueries({ shapes: [] }).classes, null);
   assert.equal(applyQueries({ shapes: [{ iri: 'x', targets: [{ kind: 'class', value: 'bad iri>' }] }] }).classes, null, 'a name SPARQL cannot hold is left out');
   const rows = appliesFrom({ rows: [{ g: 'urn:g:a', n: '3' }, { g: 'urn:g:b', n: '12' }] }, { rows: [{ g: 'urn:g:a', n: '1' }] });
