@@ -29,10 +29,12 @@ export function whereParts(level, model, view = "map") {
     parts.push("class", total === 0 || (!drawn && total == null) ? "no instances" : total != null ? `${compactCount(drawn)} of ${plural(total, "instance")}` : plural(drawn, "instance"));
   } else if (level.kind === "iri") {
     const sum = (dir) => nodes.filter((n) => n.role === "pred" && n.id.startsWith(`h:${dir}:`)).reduce((a, n) => a + (n.total ?? n.count ?? 0), 0);
-    const out = sum("out");
+    // rdf:type drawn as tags on the term's own box are links out too.
+    const tags = nodes.find((n) => n.id === "c")?.tags?.length || 0;
+    const out = sum("out") + tags;
     const inn = sum("in");
     parts.push("term", !out && !inn && !model.hidden?.links ? "no links" : `${plural(out, "link")} out, ${compactCount(inn)} in`);
-    const preds = count(nodes, "pred");
+    const preds = count(nodes, "pred") + (tags ? 1 : 0);
     if (preds) parts.push(plural(preds, "predicate"));
     const opened = nodes.filter((n) => n.expanded).length;
     if (opened) parts.push(`${compactCount(opened)} opened`);

@@ -53,3 +53,10 @@ test('an empty level says so', () => {
   assert.equal(whereLine({ kind: 'class', graph: 'urn:g', cls: 'urn:C' }, classModel('urn:g', 'urn:C', null, [])), 'class · no instances');
   assert.equal(whereLine({ kind: 'iri', graph: 'urn:g', iri: 'urn:t' }, iriModel('urn:g', 'urn:t', [], [], '')), 'term · no links');
 });
+
+test('rdf:type drawn as tags counts among the links out', () => {
+  const T = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
+  const flag = Object.assign((p: string) => (p === T ? 'tag' : 'show'), { sig: 't' });
+  const m = iriModel('urn:g', 'urn:t', [{ p: T, o: 'urn:K' }, { p: P, o: 'urn:a' }], [], '', null, flag);
+  assert.equal(whereLine({ kind: 'iri', graph: 'urn:g', iri: 'urn:t' }, m), 'term · 2 links out, 0 in · 2 predicates');
+});

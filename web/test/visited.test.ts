@@ -38,3 +38,14 @@ test('a level once read says what it held; nothing else changes', () => {
   assert.equal(describe(d, [g, t('urn:zz')], 'x'), d, 'a level not in the list: the same list');
   assert.equal(describe(d, [g], ''), d, 'an empty line (still reading) changes nothing');
 });
+
+test('drawn rows are not a level to come back to; a class is one level with or without its count', () => {
+  const rows = { kind: 'rows', label: 'query' };
+  assert.deepEqual(remember([], [g, rows], 1), [], 'rows are left out');
+  const c = (count?: number | null) => ({ kind: 'class', graph: 'urn:g', cls: 'urn:C', ...(count === undefined ? {} : { count }) });
+  let v = remember([], [g, c(60)], 1);
+  v = remember(v, [g, c()], 2);
+  v = remember(v, [g, c(null)], 3);
+  assert.equal(v.length, 1, 'met once');
+  assert.ok(isAt(v[0], [g, c(60)]), 'here, however it was reached');
+});

@@ -19,7 +19,7 @@ export function TopClasses({ iri, asserted = 0, onClass }) {
     const o = await API.shape(iri, "classes");
     if (o?.outcome !== "result") { setReading({ busy: false, error: LIB.outcomeLine(o) }); return; }
     setReading({ busy: false, error: null });
-    setHeld(heldClasses({ state: "cached", classes: { rows: o.data.rows, computed_at: o.data.computed_at } }));
+    setHeld(heldClasses({ state: "cached", classes: { rows: o.data.rows, computed_at: o.data.computed_at || new Date().toISOString() } }));
   };
   useEffect(() => {
     setHeld(null);
@@ -34,7 +34,9 @@ export function TopClasses({ iri, asserted = 0, onClass }) {
   if (!held.rows.length) {
     return (
       <div className="links k-bigcls">
-        {held.state === "computing" ? <div className="dim">its summary is being computed now</div> : (
+        {held.state === "computing" ? <div className="dim">its summary is being computed now</div> : held.at && (held.state === "cached" || held.state === "stale") ? (
+          <div className="dim">classes: none — no typed instances in this graph</div>
+        ) : (
           <div className="dim">
             classes: not summarized yet ·{" "}
             <button className="lnk" disabled={reading.busy} onClick={() => void readNow()}

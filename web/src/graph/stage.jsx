@@ -25,7 +25,10 @@ const lerp = (a, b, t) => a + (b - a) * t;
 // What a screen reader says a box is: its kind, its whole name, and what is written under it.
 const KIND_WORD = { door: "centre", ns: "namespace", graph: "graph" };
 const ROLE_WORD = { class: "class", pred: "predicate", iri: "term", lit: "literal", blank: "blank node", hub: "group", more: "more links", page: "more instances", graph: "graph", diff: "comparison", dpred: "predicate that differs", dclass: "class that differs", dblank: "blank nodes that differ" };
-const spoken = (n) => [ROLE_WORD[n.role] || KIND_WORD[n.kind] || "box", n.iri || n.value || n.label, n.sub, n.val].filter(Boolean).join(", ");
+const spoken = (n) => {
+  const name = String(n.iri || n.value || n.label || "");
+  return [ROLE_WORD[n.role] || KIND_WORD[n.kind] || "box", name.length > 120 ? `${name.slice(0, 117)}…` : name, n.sub, n.val].filter(Boolean).join(", ");
+};
 
 export function Stage({ model, place = "catalog", label = "the stage", selected, onSelect, onDouble, onSettle, room, focusRoom, fitSignal, onReady, marks, badges, navRef, mini = false, prefs = DEFAULTS }) {
   const lastPlace = useRef(null);

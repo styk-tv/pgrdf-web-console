@@ -312,7 +312,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const expanded = expansion.for === levelKey ? expansion.items : NO_EXPANSION;
   // A class's instances past the first page, read a page at a time (the "+ N more" box).
   // A class reached without its count (an address, a place, the visited list) reads it once,
-  // beside its first page and without holding it up; kept for the tab.
+  // beside its first page and without holding it up; kept while graph mode is open.
   const counts = useRef(new Map());
   const [, setCountTick] = useState(0);
   const classKey = level?.kind === "class" ? `${level.graph}|${level.cls}` : "";
@@ -431,7 +431,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const [sectionState, setSection] = useState(null);
   const section = sectionState?.for === levelKey ? sectionState : null;
   const model = useMemo(() => isolate(fullModel, section), [fullModel, section]);
-  const where = useMemo(() => whereParts(level, fullModel, prefs.schemaView), [level, fullModel, prefs.schemaView]);
+  const levelFailed = !!level && drill.for === levelKey && !!drill.error;
+  const where = useMemo(() => (levelFailed ? [] : whereParts(level, fullModel, prefs.schemaView)), [level, fullModel, prefs.schemaView, levelFailed]);
   const whereText = where.map((p) => (typeof p === "string" ? p : p.text)).join(" · ");
   // The visited list says what each level held, once it has been read.
   useEffect(() => {
@@ -481,7 +482,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
   }, [lens, model]);
   const selectedNode = selected ? nodeById.get(selected) : null;
   // The terms drawn on the stage now (the results deck marks them).
-  const stageIris = useMemo(() => new Set(model.nodes.map((n) => n.iri).filter(Boolean)), [model]);
+  // The centre is where you are, not a box to select: its IRI is not marked.
+  const stageIris = useMemo(() => new Set(model.nodes.filter((n) => n.id !== "c").map((n) => n.iri).filter(Boolean)), [model]);
   // A selected class or term that is not the centre: its own words, read once (a moment after
   // the selection settles, so walking with the arrows asks for little) and kept for this tab.
   const wordsCache = useRef(new Map());
@@ -638,9 +640,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const deckOpen = PANELS.some((p) => p.edge === "deck" && open[p.id]);
 
   const measure = useCallback(() => {
-    // Inside a graph the trail runs along the top: the stage starts below it.
-    // Inside a graph the trail and the line under it sit above the drawing.
-    const top = (inside || !!section) && !bare ? 88 : 52;
+    // Inside a graph the trail and the line under it sit above the drawing; the lens pill below them.
+    const top = ((inside || !!section) && !bare ? 88 : 52) + (lens && !bare ? 26 : 0);
     const small = innerWidth < 760;
     setPhone(small);
     setMiddling(!small && innerWidth < 1280);
@@ -669,7 +670,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     const least = innerWidth * 0.6;
     if (x1 - x0 < least) { const c = (x0 + x1) / 2; wx0 = Math.max(8, c - least / 2); wx1 = Math.min(innerWidth - 8, c + least / 2); }
     setRoom({ x0, x1, wx0, wx1, y0: top, y1: innerHeight - (deckH ? deckH + 22 : 14) });
-  }, [bare, leftOpen, rightOpen, deckOpen, inside, !!section]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [bare, leftOpen, rightOpen, deckOpen, inside, !!section, !!lens]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => { measure(); }, [measure, result, queryTab]);
   useEffect(() => {
     addEventListener("resize", measure);
@@ -991,7 +992,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
       body: <PlacesPanel list={places} isHere={(b) => isHere(b, trail, selected)} suggested={placeName} canSave={!cantSave} whyNot={cantSave}
         pathOf={(b) => ["catalog", ...b.trail.map(crumb)].join(" › ")}
         visited={visited.filter((v) => !isAt(v, trail))} nameOf={(v) => crumb(v.trail[v.trail.length - 1])}
-        onVisit={(t) => { setSelected(null); setTrail(t); }}
+        onVisit={(t) => { setSelected(null); setTrail(t); if (innerWidth < 760) setSolo(null); }}
         onSave={saveHere} onGo={goPlace}
         onRename={(id, n) => setPlaces(renameBookmark(places, id, n))}
         onRemove={(id) => setPlaces(removeBookmark(places, id))}
@@ -1167,7 +1168,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
               <div className="links">
                 {under.slice(0, 16).map((g) => (
                   <div key={g.iri}>
-                    <button className="lnk" title={`${g.iri}\nselect this graph`} onClick={() => setSelected(`g:${g.iri}`)}>{LIB.shortenMiddle(g.iri.slice(n.ns.length) || g.iri, 34)}</button>
+                    <button className="lnk" title={`${g.iri}\nselect this graph`} onClick={() => select(`g:${g.iri}`)}>{LIB.shortenMiddle(g.iri.slice(n.ns.length) || g.iri, 34)}</button>
                     <span className="dim"> {LIB.compactCount(g.asserted || 0)}</span>
                   </div>
                 ))}
@@ -1278,7 +1279,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
         </nav>
       )}
       {trail.length > 0 && (
-        <div className="k-where" role="status" aria-live="polite">
+        <div className="k-where">
           {where.map((p, i) => (
             <React.Fragment key={i}>
               {i > 0 && " · "}

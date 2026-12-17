@@ -361,7 +361,7 @@
 .kframe .node.lens-target rect.box { stroke: var(--ask); stroke-width: 1.8; stroke-dasharray: 5 2; }
 .kframe .node.lens-fail rect.box { stroke: var(--hot); stroke-width: 2; }
 .kframe .node.lens-fail circle.led { fill: var(--hot); }
-.k-lens { position: absolute; z-index: 12; top: 70px; left: calc(var(--deck-l, 40px) + 4px); display: flex; align-items: center; gap: 6px;
+.k-lens { position: absolute; z-index: 12; top: 90px; left: calc(var(--deck-l, 40px) + 4px); display: flex; align-items: center; gap: 6px;
   background: var(--panel); border: 1px solid var(--border); padding: 2px 4px 2px 8px; font-size: 10px; color: var(--label); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 .k-lens .led { top: 0; }
 .kframe.bare .k-lens { display: none; }

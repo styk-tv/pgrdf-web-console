@@ -4,11 +4,17 @@
 const KEY = "pgrdf.visited";
 export const MAX_VISITED = 20;
 
-const keyOf = (trail) => JSON.stringify(trail[trail.length - 1]);
+// A level by what it is: a class is the same level whether its count came with it or not.
+const keyOf = (trail) => {
+  const { count, ...level } = trail[trail.length - 1] || {};
+  return JSON.stringify(level);
+};
 
 /** The list with `trail` (a level gone to now) first, met once (the newest way there wins). */
 export function remember(list, trail, at = Date.now(), max = MAX_VISITED) {
   if (!Array.isArray(trail) || !trail.length) return list;
+  // Drawn rows live only on this page's stage: not a level to come back to.
+  if (trail[trail.length - 1]?.kind === "rows") return list;
   const k = keyOf(trail);
   return [{ trail, at }, ...list.filter((v) => keyOf(v.trail) !== k)].slice(0, max);
 }
