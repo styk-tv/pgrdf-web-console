@@ -11,9 +11,26 @@ export const INSTANCES = 40;
 export const PER_HUB = 12;
 export const LINKS = 100;
 
-// The rows do not say IRI or literal. A term is taken as an IRI when it has a scheme, no
-// spaces and nothing SPARQL cannot write between < and >.
+// A term is taken as an IRI when it has a scheme, no spaces and nothing SPARQL cannot write
+// between < and >. Where a row carries ?dt / ?lang, those decide instead (isLiteralRow).
 export const isIri = (t) => typeof t === "string" && /^[a-z][a-z0-9+.-]*:\S+$/i.test(t) && sparqlSafe(t);
+
+// An object read with DATATYPE (?dt) and LANG (?lang): a literal has one or the other. Rows
+// without those columns fall back to the shape of the text.
+export function isLiteralRow(r, value = r.o) {
+  if ("dt" in r || "lang" in r) return (r.dt != null && r.dt !== "") || (typeof r.lang === "string" && r.lang !== "");
+  return !isIri(value);
+}
+
+// What a literal box says under its value: its datatype or its language.
+export function literalSub(r) {
+  if (typeof r?.lang === "string" && r.lang) return `@${r.lang}`;
+  if (typeof r?.dt === "string" && r.dt) return abbreviate(r.dt);
+  return "literal";
+}
+
+// GROUP BY ?p rows as a map predicate → count.
+export const degreeMap = (rows) => new Map((rows || []).filter((r) => typeof r.p === "string").map((r) => [r.p, Number(r.n) || 0]));
 
 // A well-known namespace is written as its prefix (rdf:type) and needs no sub-line.
 const nsOf = (iri) => (abbreviate(iri) !== iri ? "" : namespaceOf(iri) || "");
@@ -26,8 +43,13 @@ const short = (iri) => {
 
 export const drillQueries = {
   instances: (graph, cls, limit = INSTANCES) => `SELECT ?s WHERE { GRAPH <${graph}> { ?s a <${cls}> } } LIMIT ${limit}`,
-  out: (graph, iri, limit = LINKS) => `SELECT ?p ?o WHERE { GRAPH <${graph}> { <${iri}> ?p ?o } } LIMIT ${limit}`,
+  // DATATYPE and LANG say which objects are literals (a language-tagged literal has no
+  // DATATYPE on pgRDF 0.6.44, so both are read).
+  out: (graph, iri, limit = LINKS) => `SELECT ?p ?o (DATATYPE(?o) AS ?dt) (LANG(?o) AS ?lang) WHERE { GRAPH <${graph}> { <${iri}> ?p ?o } } LIMIT ${limit}`,
   in: (graph, iri, limit = LINKS) => `SELECT ?s ?p WHERE { GRAPH <${graph}> { ?s ?p <${iri}> } } LIMIT ${limit}`,
+  // How many links each predicate really has, out of and into one term (the drawn rows are capped).
+  degreeOut: (graph, iri, limit = 300) => `SELECT ?p (COUNT(*) AS ?n) WHERE { GRAPH <${graph}> { <${iri}> ?p ?o } } GROUP BY ?p LIMIT ${limit}`,
+  degreeIn: (graph, iri, limit = 300) => `SELECT ?p (COUNT(*) AS ?n) WHERE { GRAPH <${graph}> { ?s ?p <${iri}> } } GROUP BY ?p LIMIT ${limit}`,
   uses: (graph, pred, limit = 50) => `SELECT ?s ?o WHERE { GRAPH <${graph}> { ?s <${pred}> ?o } } LIMIT ${limit}`,
   // Every link of one predicate from (out) or to (in) one term.
   along: (graph, iri, pred, dir, limit = 500) => (dir === "in"
@@ -130,7 +152,7 @@ export function classModel(graph, cls, count, rows, note = "") {
 
 // A term and its links inside the graph: out through one hub per predicate, and in
 // through one hub per predicate. A term met twice is drawn once.
-export function iriModel(graph, iri, outRows, inRows, note = "") {
+export function iriModel(graph, iri, outRows, inRows, note = "", degrees = null) {
   const center = { id: "c", kind: "door", role: "iri", iri, label: short(iri), sub: note || nsOf(iri), val: "", w: 0, h: 38 };
   const nodes = [center];
   const edges = [];
@@ -155,15 +177,24 @@ export function iriModel(graph, iri, outRows, inRows, note = "") {
     return id;
   };
   let literals = 0;
-  const leaf = (term) => {
-    if (term === iri) return "c";
-    const asIri = isIri(term);
-    const id = asIri ? `t:${term}` : `l:${literals++}`;
+  // A term is an IRI, a literal or a blank node. A subject is never a literal; an object
+  // read with ?dt/?lang is a literal when it has either, and otherwise an IRI or a blank node.
+  const kindOf = (term, row, side) => {
+    if (side === "out" && row && ("dt" in row || "lang" in row)) return isLiteralRow(row, term) ? "lit" : isIri(term) ? "iri" : "blank";
+    if (side === "in") return isIri(term) ? "iri" : "blank";
+    return isIri(term) ? "iri" : "lit";
+  };
+  const leaf = (term, row = null, side = "out") => {
+    const kind = kindOf(term, row, side);
+    if (term === iri && kind === "iri") return "c";
+    const id = kind === "iri" ? `t:${term}` : kind === "blank" ? `b:${term}` : `l:${literals++}`;
     if (!seen.has(id)) {
       const text = String(term);
-      const n = asIri
+      const n = kind === "iri"
         ? { id, kind: "graph", role: "iri", iri: term, label: short(term), sub: nsOf(term), val: "", w: 0, h: 30, state: "iri" }
-        : { id, kind: "graph", role: "lit", value: text, label: JSON.stringify(text.length > 40 ? `${text.slice(0, 38)}…` : text), sub: "literal", val: "", w: 0, h: 30, state: "lit" };
+        : kind === "blank"
+          ? { id, kind: "graph", role: "blank", value: text, label: `_:${text.slice(0, 8)}${text.length > 8 ? "…" : ""}`, sub: "blank node", val: "", w: 0, h: 30, state: "blank" }
+          : { id, kind: "graph", role: "lit", value: text, label: JSON.stringify(text.length > 40 ? `${text.slice(0, 38)}…` : text), sub: row ? literalSub(row) : "literal", val: "", w: 0, h: 30, state: "lit" };
       seen.set(id, n);
       nodes.push(n);
     }
@@ -180,12 +211,27 @@ export function iriModel(graph, iri, outRows, inRows, note = "") {
   for (const r of outRows || []) {
     if (typeof r.p !== "string" || r.o == null) continue;
     const h = hub("out", r.p, 1);
-    if (room(h, r.o)) edge(h, leaf(r.o));
+    if (room(h, r.o)) edge(h, leaf(r.o, r, "out"));
   }
   for (const r of inRows || []) {
     if (typeof r.p !== "string" || typeof r.s !== "string") continue;
     const h = hub("in", r.p, 1);
-    if (room(h, r.s)) edge(leaf(r.s), h);
+    if (room(h, r.s)) edge(leaf(r.s, null, "in"), h);
+  }
+  // With the true counts read, every predicate shows (even past the rows' cap), its box says
+  // "drawn of total", and its "+ N more" knows N.
+  if (degrees) {
+    for (const dir of ["out", "in"]) {
+      for (const [p, total] of degrees[dir] || []) {
+        const id = hub(dir, p, 0);
+        const h = seen.get(id);
+        h.total = total;
+        const shown = drawn.get(id) || 0;
+        h.val = total > shown ? `${shown} of ${compactCount(total)}` : String(total);
+        if (total > shown) hidden.set(id, total - shown);
+        else hidden.delete(id);
+      }
+    }
   }
   for (const [h, n] of hidden) {
     const owner = seen.get(h);
@@ -194,7 +240,7 @@ export function iriModel(graph, iri, outRows, inRows, note = "") {
     h.startsWith("h:in:") ? edge(id, h) : edge(h, id);
   }
   sizeNodes(nodes);
-  return { key: `iri:${graph}:${iri}:${outRows?.length ?? "-"}:${inRows?.length ?? "-"}`, nodes, edges };
+  return { key: `iri:${graph}:${iri}:${outRows?.length ?? "-"}:${inRows?.length ?? "-"}:${degrees ? "d" : ""}`, nodes, edges };
 }
 
 // A query's rows drawn as a graph: subject → object for each row, the predicate kept on the

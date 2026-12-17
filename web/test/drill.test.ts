@@ -11,6 +11,8 @@ test('every drill query names its graph, so it never reads the union of all grap
     drillQueries.out(G, 'urn:ds41f/C.L0.E0'),
     drillQueries.in(G, 'urn:ds41f/C.L0.E0'),
     drillQueries.uses(G, 'urn:ds41f#to'),
+    drillQueries.degreeOut(G, 'urn:ds41f/C.L0.E0'),
+    drillQueries.degreeIn(G, 'urn:ds41f/C.L0.E0'),
   ]) {
     assert.match(q, new RegExp(`GRAPH <${G}>`));
     assert.match(q, /LIMIT \d+$/);
@@ -164,4 +166,47 @@ test('where an IRI lives: one row per graph, the graph in focus first, then the 
   const list = whereFrom([{ g: 'urn:g1', n: '2' }, { g: 'urn:g2', n: '9' }], [{ g: 'urn:g1', n: '1' }, { g: 'urn:g3', n: '30' }], 'urn:g1');
   assert.deepEqual(list.map((e: { g: string }) => e.g), ['urn:g1', 'urn:g3', 'urn:g2']);
   assert.deepEqual(list[0], { g: 'urn:g1', out: 2, in: 1 });
+});
+
+test('a literal is told by DATATYPE or LANG, not by how its text looks', async () => {
+  const { isLiteralRow, literalSub } = await import('../src/graph/drill.js');
+  assert.equal(isLiteralRow({ o: 'http://example.org/x', dt: null, lang: '' }), false);
+  // An xsd:anyURI-looking string is still a literal.
+  assert.equal(isLiteralRow({ o: 'http://example.org/x', dt: 'http://www.w3.org/2001/XMLSchema#string', lang: '' }), true);
+  // pgRDF 0.6.44 gives a language-tagged literal no DATATYPE: LANG decides.
+  assert.equal(isLiteralRow({ o: 'Activity', dt: null, lang: 'en' }), true);
+  // Rows without the columns fall back to the text.
+  assert.equal(isLiteralRow({ o: 'two words' }), true);
+  assert.equal(isLiteralRow({ o: 'urn:x' }), false);
+  assert.equal(literalSub({ lang: 'en' }), '@en');
+  assert.equal(literalSub({ dt: 'http://www.w3.org/2001/XMLSchema#integer', lang: '' }), 'xsd:integer');
+  assert.equal(literalSub({}), 'literal');
+});
+
+test('true counts: every predicate shows, "drawn of total", and "+ N more" knows N', async () => {
+  const { degreeMap } = await import('../src/graph/drill.js');
+  const me = 'urn:me';
+  const out = Array.from({ length: 3 }, (_, i) => ({ p: 'urn:p', o: `urn:o${i}`, dt: null, lang: '' }));
+  out.push({ p: 'urn:label', o: 'Me', dt: null, lang: 'en' });
+  const degrees = { out: degreeMap([{ p: 'urn:p', n: '340' }, { p: 'urn:label', n: '1' }, { p: 'urn:cut', n: '7' }]), in: new Map() };
+  const m = iriModel(G, me, out, [], '', degrees);
+  const hub = (p: string) => m.nodes.find((n: { id: string }) => n.id === `h:out:${p}`);
+  assert.equal(hub('urn:p').val, '3 of 340');
+  assert.equal(hub('urn:label').val, '1');
+  // A predicate the capped rows never reached still has its hub, and its "+ 7 more".
+  assert.equal(hub('urn:cut').val, '0 of 7');
+  const more = m.nodes.find((n: { id: string }) => n.id === 'm:h:out:urn:p');
+  assert.equal(more.label, '+ 337 more');
+  assert.ok(m.nodes.some((n: { id: string }) => n.id === 'm:h:out:urn:cut'));
+  // The literal box says its language.
+  const lit = m.nodes.find((n: { role: string }) => n.role === 'lit');
+  assert.equal(lit.sub, '@en');
+});
+
+test('blank nodes are their own kind: subjects that are not IRIs, objects with no type, language or IRI form', () => {
+  const me = 'urn:me';
+  const m = iriModel(G, me, [{ p: 'urn:p', o: 'c0b489d7c6b45cf', dt: null, lang: '' }], [{ s: 'f6f0ad24436', p: 'urn:q' }]);
+  const blanks = m.nodes.filter((n: { role: string }) => n.role === 'blank');
+  assert.equal(blanks.length, 2);
+  assert.ok(blanks.every((n: { label: string; sub: string }) => n.label.startsWith('_:') && n.sub === 'blank node'));
 });

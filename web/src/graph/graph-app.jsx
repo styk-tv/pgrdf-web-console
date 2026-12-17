@@ -4,7 +4,7 @@ import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
 import { typing } from "../shell/keys.js";
 import { catalogModel, lifecycle, localName, namespaceOf } from "./model.js";
-import { schemaModel, classModel, iriModel, rowsModel, drillQueries, drillable, crumb, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
+import { schemaModel, classModel, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { IMPORTS_LIMIT, importsFrom, importsQueries } from "./imports.js";
 import { cycle, isArrow, nearest, neighbours } from "./nav.js";
@@ -250,12 +250,17 @@ export default function GraphApp({ chrome, theme, openInText }) {
         const o = await API.call("query", { query: drillQueries.instances(level.graph, level.cls), limit_rows: INSTANCES }, ac.signal);
         next = { rows: rows(o), error: o?.outcome === "result" ? null : why(o) };
       } else {
-        const [out, inn] = await Promise.all([
+        // The links (capped) and, beside them, how many each predicate really has.
+        const [out, inn, dOut, dIn] = await Promise.all([
           API.call("query", { query: drillQueries.out(level.graph, level.iri), limit_rows: LINKS }, ac.signal),
           API.call("query", { query: drillQueries.in(level.graph, level.iri), limit_rows: LINKS }, ac.signal),
+          API.call("query", { query: drillQueries.degreeOut(level.graph, level.iri), limit_rows: 300, timeout_s: 20 }, ac.signal),
+          API.call("query", { query: drillQueries.degreeIn(level.graph, level.iri), limit_rows: 300, timeout_s: 20 }, ac.signal),
         ]);
         const bad = [out, inn].find((o) => o?.outcome !== "result");
-        next = { out: rows(out), in: rows(inn), error: bad ? why(bad) : null };
+        // The counts are a bonus: without them the level still draws, as before.
+        const degrees = rows(dOut) && rows(dIn) ? { out: degreeMap(rows(dOut)), in: degreeMap(rows(dIn)) } : null;
+        next = { out: rows(out), in: rows(inn), degrees, error: bad ? why(bad) : null };
       }
       if (!ac.signal.aborted) setDrill({ for: levelKey, ...next });
     })();
@@ -282,7 +287,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     if (level.kind === "schema") return schemaModel(graphRow || { iri: level.graph }, d.classes, d.predicates, note);
     if (level.kind === "class") return classModel(level.graph, level.cls, level.count, d.rows, note);
     if (level.kind === "rows") return pinned ? rowsModel(pinned.cols, pinned.rows, level.label) : { key: "rows:none", nodes: [], edges: [] };
-    return iriModel(level.graph, level.iri, d.out, d.in, note);
+    return iriModel(level.graph, level.iri, d.out, d.in, note, d.degrees);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [graphs, door, opened, closed, keepOpen, levelKey, drill, graphRow, pinned, imports, prefs.imports]);
   const nodeById = useMemo(() => new Map(model.nodes.map((n) => [n.id, n])), [model]);

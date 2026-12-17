@@ -81,6 +81,9 @@
 .kframe .node.s-empty rect.box { stroke-dasharray: 2 3; opacity: 0.65; }
 .kframe .node.s-empty .label { fill: var(--label); }
 .kframe .node.pinned rect.box { stroke-dasharray: 6 2; }
+/* A blank node: no name of its own, a dotted outline. */
+.kframe .node.s-blank rect.box { stroke-dasharray: 1 3; }
+.kframe .node.s-blank .label { fill: var(--label); font-style: italic; }
 .kframe .node rect.meter { fill: var(--well); } .kframe .node rect.meter-fill { fill: rgba(var(--accent-rgb), 0.55); }
 .k-world.lod-mid .node .sub, .k-world.lod-mid .node rect.meter, .k-world.lod-mid .node rect.meter-fill { display: none; }
 .k-world.lod-far .node.k-graph text, .k-world.lod-far .node rect.meter, .k-world.lod-far .node rect.meter-fill, .k-world.lod-far .node .sub { display: none; }
