@@ -19,7 +19,7 @@ const KEYS = [
   ["look closer", [
     ["↵ · ⌫", "go closer (graph → classes → instances → links) · back one level"],
     ["m", "a graph's class map, or its two lists"],
-    ["e · ⇧E", "a term's links: add them beside it · take them off"],
+    ["e · ⇧E", "a term's links (or a class's instances, on a map): add them beside it · take them off"],
     ["h · ⇧H", "one more hop from every open term · back to one hop"],
     ["o · ⇧O", "keep only the selection and what is near it (o again on it: one hop wider) · show all"],
   ]],
@@ -61,6 +61,7 @@ const LINES = [
   ["derived", "carved, copied or moved from (the engine's record)"],
   ["decl", "class map: a property's declared domain → range"],
   ["sub", "class map: subclass of"],
+  ["inst", "class map: an instance drawn beside its class (e)"],
   ["gone", "compare: only in A"],
   ["new", "compare: only in B"],
 ];

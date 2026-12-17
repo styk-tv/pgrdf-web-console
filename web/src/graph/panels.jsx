@@ -301,7 +301,9 @@ export function DrillCard({ n, level, graph, links, onDrill, quick, running, onR
       )}
       <div className="acts">
         {closer && <button className="btn primary" onClick={onDrill} title="Enter">{n.role === "class" ? "instances ⟶" : "links ⟶"}</button>}
-        {onExpand && <button className="btn" onClick={onExpand} title={isExpanded ? "take its links off the drawing (⇧E)" : "add its links to this drawing, beside it (E or double-click)"}>{isExpanded ? "collapse" : "expand here"}</button>}
+        {onExpand && <button className="btn" onClick={onExpand}
+          title={n.role === "class" ? (isExpanded ? "take its instances off the map (⇧E)" : "draw a few of its instances beside it (e or double-click)") : (isExpanded ? "take its links off the drawing (⇧E)" : "add its links to this drawing, beside it (e or double-click)")}>
+          {isExpanded ? "collapse" : n.role === "class" ? "instances here" : "expand here"}</button>}
         {(n.role === "pred" || n.role === "more") && <button className="btn primary" disabled={running} onClick={onDrill} title="all of them, in the results (Enter)">{n.role === "more" ? "all of them ⟶" : "uses ⟶"}</button>}
         {n.role === "graph" && quick.slice(0, 4).map((q, i) => (
           <button key={q.key} className={"btn" + (q.warning ? " heavy" : "")} disabled={running} title={`${q.description}${q.warning ? `\n⚠ ${q.warning}` : ""} (${i + 1})`} onClick={() => onRun(q)}>{q.label}</button>

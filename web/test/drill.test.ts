@@ -378,3 +378,24 @@ test('a hop cut short settles only the terms its answers covered', async () => {
   assert.deepEqual([...whole.split.keys()].sort(), ['a', 'e']);
   assert.deepEqual(whole.split.get('e'), { out: [], in: [] });
 });
+
+test('instances drawn beside their class at the schema level, a few at most', async () => {
+  const { withInstances, INSTANCES_BESIDE } = await import('../src/graph/drill.js');
+  const base = { key: 'map:g', nodes: [{ id: 'class:urn:C', kind: 'graph', role: 'class', iri: 'urn:C', label: 'C', w: 0, h: 30 }], edges: [] };
+  const rows = [...Array.from({ length: INSTANCES_BESIDE + 3 }, (_, i) => ({ s: `urn:i${i}` })), { s: 'b0ae714a7f8b' }];
+  const m = withInstances(base, new Map([['urn:C', rows]]));
+  const c = m.nodes.find((n: { id: string }) => n.id === 'class:urn:C');
+  assert.equal(c.beside, INSTANCES_BESIDE);
+  assert.equal(c.besideMore, true);
+  assert.equal(m.nodes.length, 1 + INSTANCES_BESIDE);
+  assert.ok(m.edges.every((e: { to: string; kind: string }) => e.to === 'class:urn:C' && e.kind === 'inst'));
+  assert.notEqual(m.key, base.key);
+  // Nothing opened, or a class not drawn: the same model.
+  assert.equal(withInstances(base, new Map()), base);
+  assert.equal(withInstances(base, new Map([['urn:Gone', rows]])).nodes.length, 1);
+  // An instance that is itself a class on the map is linked as that box, not drawn twice.
+  const two = { key: 'map:g', nodes: [...base.nodes, { id: 'class:urn:D', kind: 'graph', role: 'class', iri: 'urn:D', label: 'D', w: 0, h: 30 }], edges: [] };
+  const m2 = withInstances(two, new Map([['urn:C', [{ s: 'urn:D' }]]]));
+  assert.equal(m2.nodes.length, 2);
+  assert.deepEqual(m2.edges.map((e: { from: string; p: string }) => [e.from, e.p]), [['class:urn:D', 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type']]);
+});

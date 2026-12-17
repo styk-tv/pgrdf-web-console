@@ -232,6 +232,48 @@ export function subLayers(edges) {
   return layer;
 }
 
+// ─── instances beside their class (the schema level) ───
+// `e` on a class at a graph's schema level draws a few of its instances beside its box, so
+// the map can be read down to examples without leaving it.
+export const INSTANCES_BESIDE = 12;
+/** The schema level with instances beside their classes: `opened` maps a class IRI to the rows read for it ({ s }). */
+export function withInstances(base, opened) {
+  if (!opened?.size) return base;
+  const nodes = base.nodes.map((n) => ({ ...n }));
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const edges = [...base.edges];
+  const edgeIds = new Set(edges.map((e) => e.id));
+  for (const [cls, rows] of opened) {
+    const c = nodes.find((n) => n.role === "class" && n.iri === cls);
+    if (!c) continue;
+    let drawn = 0;
+    for (const r of rows || []) {
+      if (drawn >= INSTANCES_BESIDE) break;
+      const s = r?.s;
+      if (typeof s !== "string") continue;
+      // An instance that is itself a class on the map is that box, not a second one.
+      const id = byId.has(`class:${s}`) ? `class:${s}` : `t:${s}`;
+      if (!byId.has(id)) {
+        const n = isIri(s)
+          ? { id, kind: "graph", role: "iri", iri: s, label: short(s), sub: `a ${short(cls)}`, val: "", w: 0, h: 30, state: "iri" }
+          : { id, kind: "graph", role: "blank", value: s, label: `_:${s.slice(0, 8)}${s.length > 8 ? "…" : ""}`, sub: `a ${short(cls)}`, val: "", w: 0, h: 30, state: "blank" };
+        nodes.push(n);
+        byId.set(id, n);
+      }
+      const eid = `inst:${id}>${c.id}`;
+      if (!edgeIds.has(eid) && id !== c.id) { edgeIds.add(eid); edges.push({ id: eid, from: id, to: c.id, kind: "inst", p: `${NS.rdf}type`, title: `a ${short(cls)}` }); }
+      drawn += 1;
+    }
+    c.expanded = true;
+    c.beside = drawn;
+    c.besideMore = (rows || []).length > INSTANCES_BESIDE;
+  }
+  sizeNodes(nodes);
+  let h = 5381;
+  for (const ch of [...opened.keys()].join("|")) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0;
+  return { ...base, key: `${base.key}:i${opened.size}.${h.toString(36)}`, nodes, edges };
+}
+
 // One class and the instances read for it.
 export function classModel(graph, cls, count, rows, note = "") {
   const shown = rows || [];

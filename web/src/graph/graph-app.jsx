@@ -4,7 +4,7 @@ import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
 import { typing } from "../shell/keys.js";
 import { catalogModel, lifecycle, localName, namespaceOf, zoomPick } from "./model.js";
-import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQueries, nameHits, NAME_SCAN_MAX, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, settleFrontier, frontierOf, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
+import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQueries, nameHits, NAME_SCAN_MAX, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, settleFrontier, frontierOf, withInstances, INSTANCES_BESIDE, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { SECTION_HOPS, isolate, widen } from "./section.js";
 import { IMPORTS_LIMIT, importsFrom, importsQueries } from "./imports.js";
@@ -371,7 +371,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
     const note = d.loading ? "reading…" : d.error ? "could not be read" : "";
     if (level.kind === "schema") {
       const map = prefs.schemaView === "map" && d.map ? classMapModel(graphRow || { iri: level.graph }, d.map, d.classes, flag) : null;
-      return map?.nodes.length ? map : schemaModel(graphRow || { iri: level.graph }, d.classes, d.predicates, note);
+      // At this level an expansion is a class with some of its instances beside it.
+      return withInstances(map?.nodes.length ? map : schemaModel(graphRow || { iri: level.graph }, d.classes, d.predicates, note), expanded);
     }
     if (level.kind === "class") return classModel(level.graph, level.cls, level.count, d.rows, note);
     if (level.kind === "diff") return d.diff ? diffModel(d.diff, level.a, level.b) : { key: `diff:${level.a}:${level.b}:-`, nodes: [{ id: "c", kind: "door", label: "A ↔ B", sub: note || "reading…", val: "", w: 0, h: 38 }], edges: [] };
@@ -459,6 +460,22 @@ export default function GraphApp({ chrome, theme, openInText }) {
     const capped = cut ? " (capped: h reads the rest)" : "";
     note(`expanded ${todo.length} term${todo.length === 1 ? "" : "s"}: ${o.data.rows.length + i.data.rows.length} links read${capped}`);
   }, [level, levelKey, expanded, say, note]);
+  // A class at the schema level: a few of its instances drawn beside it.
+  const expandClass = useCallback(async (cls) => {
+    if (level?.kind !== "schema" || !isIri(cls)) return;
+    const at = levelKey;
+    const o = await API.call("query", { query: drillQueries.instances(level.graph, cls, INSTANCES_BESIDE + 1), limit_rows: INSTANCES_BESIDE + 1, timeout_s: 20 });
+    if (o?.outcome !== "result") { say(`could not read its instances: ${LIB.outcomeLine(o)}`, "bad"); return; }
+    if (levelKeyRef.current !== at) return;
+    const rows = o.data.rows || [];
+    if (!rows.length) { say(`${LIB.abbreviate(cls)} has no instances in this graph`); return; }
+    setExpansion((prev) => {
+      const items = new Map(prev.for === at ? prev.items : []);
+      items.set(cls, rows);
+      return { for: at, items };
+    });
+    note(`${Math.min(rows.length, INSTANCES_BESIDE)}${rows.length > INSTANCES_BESIDE ? "+" : ""} instance${rows.length === 1 ? "" : "s"} of ${LIB.abbreviate(cls)} beside it`);
+  }, [level, levelKey, say, note]);
   const collapseTerm = useCallback((iri) => {
     setExpansion((prev) => {
       if (prev.for !== levelKey || !prev.items.has(iri)) return prev;
@@ -733,7 +750,13 @@ export default function GraphApp({ chrome, theme, openInText }) {
         if (iri) collapseTerm(iri);
         return;
       }
-      if (e.key === "e") { e.preventDefault(); if (selectedNode?.role === "iri" && selectedNode.iri) void expandTerms([selectedNode.iri]); else say("select a term to expand it here (E)"); return; }
+      if (e.key === "e") {
+        e.preventDefault();
+        if (level?.kind === "schema" && selectedNode?.role === "class" && selectedNode.iri) void expandClass(selectedNode.iri);
+        else if (selectedNode?.role === "iri" && selectedNode.iri && level?.kind === "iri") void expandTerms([selectedNode.iri]);
+        else say("select a term (or a class on a graph's map) to expand it here (e)");
+        return;
+      }
       if (e.key === "H" || (e.key === "h" && e.shiftKey)) { e.preventDefault(); setExpansion({ for: "", items: new Map() }); note("back to one hop"); return; }
       if (e.key === "h") { e.preventDefault(); void expandTerms(frontierOf(model, expanded)); return; }
       if (e.key === "B" || (e.key === "b" && e.shiftKey)) { e.preventDefault(); toggle("places"); return; }
@@ -783,7 +806,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [quick, runQuick, toggle, selectedNode, drillInto, trail.length, goTo, help, closeHelp, selected, model, prefs, setPrefs, say, saveHere, expanded, expandTerms, collapseTerm, note, fullScreen, level, section, widenSection, showAll]);
+  }, [quick, runQuick, toggle, selectedNode, drillInto, trail.length, goTo, help, closeHelp, selected, model, prefs, setPrefs, say, saveHere, expanded, expandTerms, collapseTerm, note, fullScreen, level, section, widenSection, showAll, expandClass]);
 
   // Words, not an IRI: look for them by name in the graph in focus. The list stays open while
   // you visit each hit (↵ goes to the next).
@@ -954,7 +977,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
     }
     if (level) return <DrillCard n={n} level={level} graph={graphRow} links={links} onDrill={() => drillInto(n)} quick={quick} running={running}
       hidden={n.id === "c" ? model.hidden : null} onFlags={() => toggle("preds", true)}
-      onExpand={level.kind === "iri" && n.role === "iri" && n.iri ? (expanded.has(n.iri) ? () => collapseTerm(n.iri) : () => void expandTerms([n.iri])) : null}
+      onExpand={level.kind === "iri" && n.role === "iri" && n.iri ? (expanded.has(n.iri) ? () => collapseTerm(n.iri) : () => void expandTerms([n.iri]))
+        : level.kind === "schema" && n.role === "class" && n.iri ? (expanded.has(n.iri) ? () => collapseTerm(n.iri) : () => void expandClass(n.iri)) : null}
       isExpanded={!!n.iri && expanded.has(n.iri)}
       onPick={(id) => setSelected(id)} onPickIri={pickIri} verdict={graphRow ? verdictOf(rel, graphRow.iri) : null}
       onRun={runQuick} openInText={openInText} toast={say}/>;
@@ -1041,7 +1065,11 @@ export default function GraphApp({ chrome, theme, openInText }) {
       <Stage model={model} place={(levelKey || "catalog") + (model.key.startsWith("map:") ? "|map" : "")} selected={selected} onSelect={(id, mods) => { anchorRef.current = null; select(id, mods); }} room={room} mini={prefs.minimap && !bare && !phone} fitSignal={fitSignal} marks={marks} badges={badges} navRef={navRef}
         prefs={prefs}
         onSettle={onSettle}
-        onDouble={(id) => { const n = nodeById.get(id); if (level?.kind === "iri" && n?.role === "iri" && n.iri) void expandTerms([n.iri]); }}
+        onDouble={(id) => {
+          const n = nodeById.get(id);
+          if (level?.kind === "iri" && n?.role === "iri" && n.iri) void expandTerms([n.iri]);
+          else if (level?.kind === "schema" && n?.role === "class" && n.iri) void expandClass(n.iri);
+        }}
         focusRoom={room && selectedNode && !bare && !dockCard ? (narrowRoom ? { ...room, y1: room.y1 - sheetH - 12 } : { ...room, x1: room.x1 - CARD_W - 20, wx1: Math.min(room.wx1, room.x1 - CARD_W - 20) }) : room}/>
       <div className="k-veil"/>
       {lost && (
