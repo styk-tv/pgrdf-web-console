@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { pressable } from "./press.js";
 import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
 import { lifecycle, localName, namespaceOf } from "./model.js";
@@ -163,7 +164,7 @@ export function McpPanel({ mcp, onSwitch, switching, toast }) {
       </div>
       <div className="subh">agents · {d.agents?.length ?? 0}</div>
       {(d.agents || []).map((a) => (
-        <div key={a.id} className={"row click" + (openAgent === a.id ? " sel" : "")} onClick={() => setOpenAgent((cur) => (cur === a.id ? null : a.id))}
+        <div key={a.id} className={"row click" + (openAgent === a.id ? " sel" : "")} aria-expanded={openAgent === a.id} {...pressable(() => setOpenAgent((cur) => (cur === a.id ? null : a.id)))}
           title="click for everything the console knows about this agent">
           <div className="t">
             <span className={`led ${a.in_flight ? "acc" : a.active ? "ok" : "ring"}`}/>

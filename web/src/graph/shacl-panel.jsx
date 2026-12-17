@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { pressable } from "./press.js";
 import * as API from "../lib/api.js";
 import * as LIB from "../lib/lib.js";
 import { badgesFrom, LAYERS, layersFrom, resultsFrom, shapeQueries } from "../lib/shacl.js";
@@ -103,7 +104,7 @@ function ShaclBody({ graphIri, graphs, readOnly, onPickGraph, onPickShape, onFoc
     <>
       <div className="subh">graphs that look like shapes</div>
       {shapeGraphs.map((g) => (
-        <div key={g.iri} className="row click" onClick={() => onPickGraph(g.iri)} title={g.iri}>
+        <div key={g.iri} className="row click" {...pressable(() => onPickGraph(g.iri))} title={g.iri}>
           <div className="t"><span className="name">{LIB.shortenMiddle(g.iri, 38)}</span><span className="lab numf">{LIB.compactCount(g.asserted || 0)}</span></div>
         </div>
       ))}
@@ -152,7 +153,7 @@ function ShaclBody({ graphIri, graphs, readOnly, onPickGraph, onPickShape, onFoc
             <div className="subh">{layer.label} · {entries.length}</div>
             {!entries.length && <div className="dim">none in this graph</div>}
             {entries.slice(0, SHOWN).map((x, i) => (
-              <div key={i} className={"row" + (isIri(x.shape) ? " click" : "")} onClick={() => isIri(x.shape) && onPickShape(x.shape)}
+              <div key={i} className={"row" + (isIri(x.shape) ? " click" : "")} {...pressable(() => onPickShape(x.shape), isIri(x.shape))}
                 title={[x.shape, x.path].filter(Boolean).join("\n")}>
                 <div className="t">
                   <span className={`led ${SEVERITY_LED[x.severity] || "ring"}`}/>
@@ -185,7 +186,7 @@ function ShaclBody({ graphIri, graphs, readOnly, onPickGraph, onPickShape, onFoc
           <div className="subh">results · {judged.verdict || judged.results.length}</div>
           {!judged.results.length && <div className="okc">No result: the data conforms{judged.verdict === "VACUOUS" ? " vacuously (no focus node)" : ""}.</div>}
           {judged.results.slice(0, SHOWN).map((r, i) => (
-            <div key={i} className={"row" + (isIri(r.focus) ? " click" : "")} onClick={() => isIri(r.focus) && onFocus(judged.data, r.focus)} title={r.focus}>
+            <div key={i} className={"row" + (isIri(r.focus) ? " click" : "")} {...pressable(() => onFocus(judged.data, r.focus), isIri(r.focus))} title={r.focus}>
               <div className="t">
                 <span className={`led ${SEVERITY_LED[r.severity] || "ring"}`}/>
                 <span className="name">{short(r.focus)}{r.path ? <span className="dim"> · {short(r.path)}</span> : null}</span>

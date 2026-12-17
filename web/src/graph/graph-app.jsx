@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { pressable } from "./press.js";
 import * as API from "../lib/api.js";
 import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
@@ -1336,7 +1337,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
           {goto.error && <div className="badc">{goto.error}</div>}
           {goto.where && !goto.where.length && <div className="dim">No graph holds this IRI, as subject or as object.</div>}
           {goto.where?.map((w, i) => (
-            <div key={w.g} className={"row click" + (i === 0 ? " sel" : "")} onClick={() => goExplore(w.g, goto.iri)} title={w.g}>
+            <div key={w.g} className={"row click" + (i === 0 ? " sel" : "")} {...pressable(() => goExplore(w.g, goto.iri))} title={w.g}>
               <div className="t">
                 <span className="name">{LIB.shortenMiddle(w.g, 46)}{w.g === focusGraph ? <span className="acc"> · in focus</span> : null}</span>
                 <span className="lab numf">{w.out} out · {w.in} in</span>
@@ -1348,7 +1349,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
           {goto.names?.length > 0 && (
             <div className="k-hits">
               {goto.names.map((h, i) => (
-                <div key={h.s} className={"row click" + (i === goto.at ? " sel" : "")} onClick={() => visitName(i)} title={h.s}>
+                <div key={h.s} className={"row click" + (i === goto.at ? " sel" : "")} {...pressable(() => visitName(i))} title={h.s}>
                   <div className="t"><span className="name">{h.label || LIB.abbreviate(h.s)}</span>{h.label && <span className="lab">{LIB.shortenMiddle(LIB.abbreviate(h.s), 40)}</span>}</div>
                 </div>
               ))}
