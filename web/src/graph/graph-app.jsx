@@ -447,6 +447,29 @@ export default function GraphApp({ chrome, theme, openInText }) {
     return out;
   }, [lens, model]);
   const selectedNode = selected ? nodeById.get(selected) : null;
+  // A selected class or term that is not the centre: its own words, read once (a moment after
+  // the selection settles, so walking with the arrows asks for little) and kept for this tab.
+  const wordsCache = useRef(new Map());
+  const [heldWords, setHeldWords] = useState({ key: "", words: null });
+  useEffect(() => {
+    const n = selectedNode;
+    const g = level?.graph;
+    if (!n?.iri || !g || !isIri(g) || !isIri(n.iri) || !["iri", "class", "pred"].includes(n.role)) return undefined;
+    if (level.kind === "iri" && n.id === "c") return undefined;
+    const key = `${g} ${n.iri}`;
+    if (wordsCache.current.has(key)) { setHeldWords({ key, words: wordsCache.current.get(key) }); return undefined; }
+    const ac = new AbortController();
+    const t = setTimeout(async () => {
+      const o = await API.call("query", { query: drillQueries.words(g, n.iri), limit_rows: 24, timeout_s: 10 }, ac.signal);
+      if (ac.signal.aborted || o?.outcome !== "result") return;
+      const w = termWords(o.data.rows || []);
+      if (wordsCache.current.size > 400) wordsCache.current.clear();
+      wordsCache.current.set(key, w);
+      setHeldWords({ key, words: w });
+    }, 250);
+    return () => { clearTimeout(t); ac.abort(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedNode?.id, selectedNode?.iri, level?.graph, level?.kind]);
   const selectedIri = !level && selectedNode?.kind === "graph" ? selectedNode.iri : null;
   // The graph everything else is about: the one explored, or the one selected.
   const focusGraph = level?.graph ?? selectedIri;
@@ -1021,7 +1044,9 @@ export default function GraphApp({ chrome, theme, openInText }) {
       );
     }
     const d = drill.for === levelKey ? drill : null;
-    const words = level?.kind === "iri" && n.id === "c" ? termWords(d?.out) : n.role === "iri" && n.iri && expanded.get(n.iri)?.out ? termWords(expanded.get(n.iri).out) : null;
+    const words = level?.kind === "iri" && n.id === "c" ? termWords(d?.out)
+      : n.role === "iri" && n.iri && expanded.get(n.iri)?.out ? termWords(expanded.get(n.iri).out)
+      : heldWords.key === `${level?.graph} ${n.iri}` ? heldWords.words : null;
     if (level) return <DrillCard n={n} level={level} graph={graphRow} links={links} words={words} onDrill={() => drillInto(n)} quick={quick} running={running}
       hidden={n.id === "c" ? model.hidden : null} onFlags={() => toggle("preds", true)}
       onExpand={level.kind === "iri" && n.role === "iri" && n.iri ? (expanded.has(n.iri) ? () => collapseTerm(n.iri) : () => void expandTerms([n.iri]))

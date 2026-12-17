@@ -88,6 +88,8 @@ export function heldClasses(shape, max = 6) {
 }
 
 export const drillQueries = {
+  // Only a term's own words (the predicates termWords reads), for a box that is not the centre.
+  words: (graph, iri) => `SELECT ?p ?o (DATATYPE(?o) AS ?dt) (LANG(?o) AS ?lang) WHERE { GRAPH <${graph}> { VALUES ?p { ${WORDS.map(([p]) => `<${p}>`).join(" ")} } <${iri}> ?p ?o } } LIMIT 24`,
   // A page further on reads from `offset` (no ORDER BY: sorting a big class costs more than the
   // page is worth; a term met twice is drawn once).
   instances: (graph, cls, limit = INSTANCES, offset = 0) => `SELECT ?s WHERE { GRAPH <${graph}> { ?s a <${cls}> } } LIMIT ${limit}${offset > 0 ? ` OFFSET ${offset}` : ""}`,

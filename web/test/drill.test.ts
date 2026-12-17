@@ -492,3 +492,10 @@ test('a namespace lists the graphs it gathers, biggest first', async () => {
   assert.deepEqual(graphsUnder(gs, ns.ns).map((g: { iri: string }) => g.iri), ['urn:ds41f:routes:p2', 'urn:ds41f:routes:p1']);
   assert.equal(graphsUnder(gs, 'urn:nothing:').length, 0);
 });
+
+test("a box's own words are read with one small query: only the word predicates, in its graph", async () => {
+  const { drillQueries } = await import('../src/graph/drill.js');
+  const q = drillQueries.words('urn:g', 'urn:x:t');
+  assert.match(q, /GRAPH <urn:g> \{ VALUES \?p \{ <http:\/\/www\.w3\.org\/2000\/01\/rdf-schema#label> /);
+  assert.match(q, /<urn:x:t> \?p \?o \} \} LIMIT 24$/);
+});
