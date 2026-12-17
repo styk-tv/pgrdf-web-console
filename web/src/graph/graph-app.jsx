@@ -398,10 +398,19 @@ export default function GraphApp({ chrome, theme, openInText }) {
       if (!el) return;
       const r = el.getBoundingClientRect();
       const w = 310;
+      const h = document.querySelector(".kframe .k-card")?.offsetHeight || 230;
+      const x0 = room?.x0 ?? 8;
+      const x1 = room?.x1 ?? innerWidth;
+      // Beside the box (right, else left); when neither side has room, below it (else above),
+      // so the card never covers the box it describes.
       let x = r.right + 12;
-      if (x + w > (room?.x1 ?? innerWidth) ) x = r.left - w - 12;
-      x = Math.max(room?.x0 ?? 8, x);
-      const y = Math.min(Math.max(48, r.top - 6), innerHeight - 260);
+      let y = r.top - 6;
+      if (x + w > x1) x = r.left - w - 12;
+      if (x < x0) {
+        x = Math.max(x0, Math.min(r.left, x1 - w));
+        y = r.bottom + 10 + h <= innerHeight - 8 ? r.bottom + 10 : r.top - h - 10;
+      }
+      y = Math.min(Math.max(48, y), innerHeight - h - 8);
       setCardAt({ x, y });
     };
     place();
@@ -569,7 +578,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
 
   return (
     <div className={"kframe" + (bare ? " bare" : "")} data-theme-name={theme}>
-      <Stage model={model} selected={selected} onSelect={(id) => { anchorRef.current = null; select(id); }} room={room} fitSignal={fitSignal} marks={marks} navRef={navRef}/>
+      <Stage model={model} place={levelKey || "catalog"} selected={selected} onSelect={(id) => { anchorRef.current = null; select(id); }} room={room} fitSignal={fitSignal} marks={marks} navRef={navRef}/>
       <div className="k-veil"/>
       {lost && (
         <div className="k-banner" role="alert">

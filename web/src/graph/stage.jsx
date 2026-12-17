@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef } from "react";
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from "d3-force";
 import { elbow, lanes, rounded } from "./route.js";
+import { readPlace, writePlace } from "./places.js";
 
 // The stage: boxes laid out by a force simulation that settles and then stops, joined by
 // right-angle edges. React draws the elements once per model; every tick after that only
@@ -8,11 +9,19 @@ import { elbow, lanes, rounded } from "./route.js";
 
 const KINDS = { door: 0, ns: 1, graph: 2 };
 
-export function Stage({ model, selected, onSelect, room, fitSignal, onReady, marks, navRef }) {
+// A box the user pinned (the door is always fixed at the centre; that is not a pin).
+const pinnedBox = (n) => !!n && n.kind !== "door" && n.fx != null;
+
+// The tab's sessionStorage, or nothing where the browser refuses it.
+const session = () => { try { return globalThis.sessionStorage ?? null; } catch { return null; } };
+
+export function Stage({ model, place = "catalog", selected, onSelect, room, fitSignal, onReady, marks, navRef }) {
+  const lastPlace = useRef(null);
   const svgRef = useRef(null);
   const worldRef = useRef(null);
   const sim = useRef(null);
   const view = useRef({ k: 1, x: 0, y: 0, user: false });
+  const glideId = useRef(0);
   const els = useRef({ nodes: new Map(), edges: new Map() });
   const byId = useRef(new Map());
   const roomRef = useRef(room);
@@ -50,14 +59,17 @@ export function Stage({ model, selected, onSelect, room, fitSignal, onReady, mar
     const r = kOf(gap) < 0.45 && gap.wx0 != null ? { ...gap, x0: gap.wx0, x1: gap.wx1 } : gap;
     const k = kOf(r);
     const target = { k, x: r.x0 + (r.x1 - r.x0) / 2 - ((x0 + x1) / 2) * k, y: r.y0 + (r.y1 - r.y0) / 2 - ((y0 + y1) / 2) * k };
-    if (!animate) { Object.assign(view.current, target); apply(); return; }
+    if (!animate) { glideId.current += 1; Object.assign(view.current, target); apply(); return; }
     glide(target);
   };
 
+  // One glide at a time: a newer glide, a fit or the user's own wheel or pan ends it.
   const glide = (target) => {
+    const id = (glideId.current += 1);
     const from = { ...view.current };
     const t0 = performance.now();
     const step = (t) => {
+      if (id !== glideId.current) return;
       const p = Math.min(1, (t - t0) / 260);
       const e = 1 - (1 - p) ** 3;
       view.current.k = from.k + (target.k - from.k) * e;
@@ -113,11 +125,23 @@ export function Stage({ model, selected, onSelect, room, fitSignal, onReady, mar
   // A new model: carry over the positions of boxes that stay, start the new ones near
   // their parent, and run the simulation until it settles.
   useLayoutEffect(() => {
+    const here = place;
+    const arriving = lastPlace.current !== here;
+    lastPlace.current = here;
     const old = byId.current;
+    const saved = readPlace(session(), here);
     const next = new Map();
     const parent = new Map(model.edges.map((e) => [e.to, e.from]));
+    let restored = 0;
+    let known = 0;
+    const unpack = (k) => k && { x: k.x, y: k.y, fx: k.pinned ? k.x : undefined, fy: k.pinned ? k.y : undefined };
     model.nodes.forEach((n, i) => {
-      const was = old.get(n.id);
+      const live = old.get(n.id);
+      const kept = unpack(saved.get(n.id));
+      // Arriving at a level, where the boxes were left here wins; within a level, where they are now.
+      const was = arriving ? (kept || live) : (live || kept);
+      if (was) known += 1;
+      if (was && was === kept) restored += 1;
       const p = next.get(parent.get(n.id));
       const a = (i * 2.399963) % (Math.PI * 2);
       const r = 40 + KINDS[n.kind] * 120 + (i % 7) * 6;
@@ -131,6 +155,7 @@ export function Stage({ model, selected, onSelect, room, fitSignal, onReady, mar
     });
     byId.current = next;
     const nodes = [...next.values()];
+    for (const n of nodes) els.current.nodes.get(n.id)?.classList.toggle("pinned", pinnedBox(n));
     const links = model.edges.map((e) => ({ source: e.from, target: e.to, id: e.id }));
     sim.current?.stop();
     // Graphs keep close to their namespace and only nudge their neighbours; namespaces push
@@ -146,16 +171,25 @@ export function Stage({ model, selected, onSelect, room, fitSignal, onReady, mar
       .force("y", forceY(0).strength(0.09))
       .alphaDecay(0.03)
       .alphaMin(0.004);
+    const remember = () => writePlace(session(), here, nodes, pinnedBox);
     let ticks = 0;
     s.on("tick", () => {
       ticks += 1;
       draw();
       if (!view.current.user && ticks % 8 === 0) fit();
     });
-    s.on("end", () => { draw(); if (!view.current.user) fit(true); });
+    s.on("end", () => { draw(); remember(); if (!view.current.user) fit(true); });
     sim.current = s;
+    // Every box back where it was (some from this tab's memory): draw them there and do not
+    // lay the level out again; a drag wakes the simulation as usual.
+    if (restored && known === nodes.length) {
+      s.stop();
+      s.alpha(0);
+      draw();
+      if (!view.current.user) fit();
+    }
     onReady?.(() => fit(true));
-    return () => s.stop();
+    return () => { s.stop(); if (nodes.length) remember(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model.key]);
 
@@ -174,6 +208,7 @@ export function Stage({ model, selected, onSelect, room, fitSignal, onReady, mar
       v.y = e.clientY - ((e.clientY - v.y) * k) / v.k;
       v.k = k;
       v.user = true;
+      glideId.current += 1;
       apply();
     };
     let drag = null;
@@ -198,6 +233,7 @@ export function Stage({ model, selected, onSelect, room, fitSignal, onReady, mar
         view.current.x = e.clientX - drag.x;
         view.current.y = e.clientY - drag.y;
         view.current.user = true;
+        glideId.current += 1;
         apply();
         return;
       }
@@ -217,7 +253,8 @@ export function Stage({ model, selected, onSelect, room, fitSignal, onReady, mar
       onSelectRef.current(d.kind === "node" ? d.n.id : null);
     };
     const onDbl = (e) => {
-      const g = e.target.closest?.("g.node");
+      // Pointer capture sends the double-click to the svg itself: find the box under the pointer.
+      const g = document.elementFromPoint(e.clientX, e.clientY)?.closest?.("g.node");
       if (!g) return;
       const n = byId.current.get(g.dataset.id);
       if (!n || n.kind === "door") return;
@@ -277,7 +314,7 @@ export function Stage({ model, selected, onSelect, room, fitSignal, onReady, mar
               key={n.id}
               data-id={n.id}
               ref={(el) => (el ? els.current.nodes.set(n.id, el) : els.current.nodes.delete(n.id))}
-              className={`node k-${n.kind} s-${n.state || "none"}${n.id === selected ? " sel" : ""}${lit.has(n.id) ? " hl" : ""}${marks?.get(n.id) ? ` ${marks.get(n.id)}` : ""}`}
+              className={`node k-${n.kind} s-${n.state || "none"}${n.id === selected ? " sel" : ""}${lit.has(n.id) ? " hl" : ""}${pinnedBox(byId.current.get(n.id)) ? " pinned" : ""}${marks?.get(n.id) ? ` ${marks.get(n.id)}` : ""}`}
               tabIndex={0}
             >
               <title>{n.iri || n.label}</title>
