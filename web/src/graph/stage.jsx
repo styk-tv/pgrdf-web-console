@@ -195,8 +195,10 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
     if (!f.dirty && f.k && Math.abs(k - f.k) / k < 0.03) return;
     f.k = k;
     f.dirty = false;
-    const hubs = [...byId.current.values()].filter((n) => n.kind !== "graph");
-    const keep = farLabels(hubs, k, litRef.current);
+    // Hubs, and the graphs the selection lights (their names stay on far out): a big
+    // neighbourhood would pile its names up, so the less important ones are hidden too.
+    const hubs = [...byId.current.values()].filter((n) => n.kind !== "graph" || litRef.current.has(n.id));
+    const keep = farLabels(hubs, k, litRef.current, selectedRef.current);
     const hidden = new Set();
     for (const n of hubs) {
       const t = els.current.nodes.get(n.id)?.querySelector("text.label");

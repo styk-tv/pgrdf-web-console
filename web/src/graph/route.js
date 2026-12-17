@@ -939,13 +939,16 @@ export function declutter(labels, boxes) {
 // the selection's neighbours (`first`), then the hubs holding the most graphs; hide a name that
 // would sit on one already kept. Boxes are in world units at zoom k (11 px monospace, ~6.6 px
 // a character on screen).
-export function farLabels(hubs, k, first = new Set()) {
-  const rank = (n) => (n.kind === "door" ? 3 : first.has(n.id) ? 2 : 1) * 1e9 + (n.count || 0);
+export function farLabels(hubs, k, first = new Set(), selected = null) {
+  // The selection's own name first, then the door, the lit hubs, the lit graphs (by size,
+  // below the hubs so the map's names hold), then the rest by size.
+  const tier = (n) => (n.id === selected ? 5 : n.kind === "door" ? 4 : first.has(n.id) ? (n.kind === "graph" ? 2 : 3) : 1);
+  const rank = (n) => tier(n) * 1e12 + (n.count || n.graph?.asserted || 0);
   const labels = [...hubs].sort((a, b) => rank(b) - rank(a)).map((n) => {
     const x0 = n.x - n.w / 2 + 20;
     const y = n.y - 2;
-    // The door's name is upper case and spaced out: wider per character.
-    const w = ((n.short || "").length * (n.kind === "door" ? 8.4 : 6.6)) / k;
+    // The door's name is upper case and spaced out: wider per character; a graph's is 10px.
+    const w = ((n.short || "").length * (n.kind === "door" ? 8.4 : n.kind === "graph" ? 6.0 : 6.6)) / k;
     return { id: n.id, box: { x0: x0 - 3 / k, y0: y - 12 / k, x1: x0 + w + 3 / k, y1: y + 4 / k } };
   });
   return declutter(labels, []);
