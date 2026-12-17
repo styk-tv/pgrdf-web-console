@@ -562,7 +562,6 @@ export default function GraphApp({ chrome, theme, openInText }) {
       // owl:imports either way, from every pair read (not only the ones drawn).
       const outs = imports.filter((p) => p.from === g.iri).map((p) => p.to);
       const ins = imports.filter((p) => p.to === g.iri).map((p) => p.from);
-      const names = (l) => `${l.length} · ${l.slice(0, 3).map((i) => localName(i, namespaceOf(i))).join(", ")}${l.length > 3 ? " …" : ""}`;
       return (
         <>
           <h4><span>graph</span><span className="num">{lifecycle(g)}</span></h4>
@@ -573,9 +572,17 @@ export default function GraphApp({ chrome, theme, openInText }) {
             <dt>materialized</dt><dd>{g.materialization}</dd>
             <dt>locked</dt><dd>{g.locked ? "yes" : "no"}</dd>
             <dt>counts</dt><dd>{g.verified ? "verified" : <span className="warnc">unverified</span>}</dd>
-            {outs.length > 0 && <><dt>imports</dt><dd title={outs.join("\n")}>{names(outs)}</dd></>}
-            {ins.length > 0 && <><dt>imported by</dt><dd title={ins.join("\n")}>{names(ins)}</dd></>}
           </dl>
+          {(outs.length > 0 || ins.length > 0) && (
+            <div className="links">
+              {[...outs.map((i) => ["imports →", i]), ...ins.map((i) => ["← imported by", i])].map(([how, i]) => (
+                <div key={how + i}>
+                  <span className="dim">{how}</span>{" "}
+                  <button className="lnk" title={`${i}\nselect this graph`} onClick={() => setSelected(`g:${i}`)}>{localName(i, namespaceOf(i))}</button>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="acts">
             {quick.slice(0, 4).map((q, i) => (
               <button key={q.key} className={"btn" + (q.warning ? " heavy" : "")} disabled={running} title={`${q.description}${q.warning ? `\n⚠ ${q.warning}` : ""} (${i + 1})`} onClick={() => runQuick(q)}>{q.label}</button>

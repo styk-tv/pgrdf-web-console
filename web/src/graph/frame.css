@@ -263,3 +263,5 @@
 .k-banner b { color: var(--hot); font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; }
 .k-banner .led { top: 0; }
 .k-banner .dim { white-space: nowrap; } .k-banner > span:nth-child(2) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; }
+.kframe button.lnk { background: none; border: 0; padding: 0; font: inherit; color: var(--cool); cursor: pointer; }
+.kframe button.lnk:hover { text-decoration: underline; }
