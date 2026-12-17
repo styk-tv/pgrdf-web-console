@@ -288,6 +288,9 @@
 .k-trail .sep { color: var(--dim); }
 .k-trail .hint { color: var(--dim); margin-left: 8px; white-space: nowrap; }
 .k-trail .k-seg { margin-left: 8px; }
+.k-trail .k-sec { margin-left: 8px; display: flex; align-items: center; gap: 2px; padding: 0 2px 0 7px; border: 1px solid rgba(var(--accent-rgb), 0.45); border-radius: 3px; color: var(--accent); white-space: nowrap; }
+.k-trail .k-sec button { max-width: none; flex: none; color: var(--fg); }
+.k-trail .k-sec button:disabled { color: var(--dim); cursor: default; background: none; }
 .k-trail .k-seg button { max-width: none; flex: none; padding: 0 7px; overflow: visible; }
 .kframe.bare .k-trail { display: none; }
 /* What a box is, below the catalog: by its light. */

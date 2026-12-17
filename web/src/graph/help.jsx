@@ -19,6 +19,7 @@ const KEYS = [
   ["h · ⇧H", "one more hop from every open term · back to one hop"],
   ["m", "a graph's class map, or its two lists"],
   ["⇧M", "the overview map (shown while part of the drawing is out of sight)"],
+  ["o · ⇧O", "keep only the selection and what is near it (o again: one hop wider) · show everything"],
   ["b · ⇧B", "save this place · open your places"],
   ["[ · ]", "boxes closer together · further apart"],
   ["Esc", "clear the selection, close this card"],

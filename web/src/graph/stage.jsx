@@ -211,7 +211,8 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
       x0 = Math.min(x0, n.x - n.w / 2); x1 = Math.max(x1, n.x + n.w / 2);
       y0 = Math.min(y0, n.y - n.h / 2); y1 = Math.max(y1, n.y + n.h / 2);
     }
-    const gap = roomRef.current;
+    // The free part of the room: with a card docked, the drawing fits beside it, never under it.
+    const gap = focusRoomRef.current || roomRef.current;
     const kOf = (r) => Math.max(floor, Math.min((r.x1 - r.x0) / (x1 - x0 + 40), (r.y1 - r.y0) / (y1 - y0 + 40), 1.25));
     const r = kOf(gap) < 0.45 && gap.wx0 != null ? { ...gap, x0: gap.wx0, x1: gap.wx1 } : gap;
     const k = kOf(r);

@@ -6,6 +6,7 @@ import { typing } from "../shell/keys.js";
 import { catalogModel, lifecycle, localName, namespaceOf, zoomPick } from "./model.js";
 import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQueries, nameHits, NAME_SCAN_MAX, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, splitFrontier, frontierOf, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
 import { Stage } from "./stage.jsx";
+import { SECTION_HOPS, isolate, widen } from "./section.js";
 import { IMPORTS_LIMIT, importsFrom, importsQueries } from "./imports.js";
 import { relationsIndex, relationPairs, verdictOf, verdictWords, ago, busyMarks } from "./relations.js";
 import { History } from "./history.jsx";
@@ -357,7 +358,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
 
   const keepOpen = selected?.startsWith("g:") ? selected.slice(2) : null;
   const graphRow = level ? graphs.find((g) => g.iri === level.graph) : null;
-  const model = useMemo(() => {
+  const fullModel = useMemo(() => {
     if (!level) return catalogModel(graphs, door && !door.error ? door : null, opened, closed, keepOpen, prefs.imports ? imports : [], { verdicts, relations: prefs.verdicts ? relPairs : [] });
     const d = drill.for === levelKey ? drill : { loading: true };
     const note = d.loading ? "reading…" : d.error ? "could not be read" : "";
@@ -371,6 +372,17 @@ export default function GraphApp({ chrome, theme, openInText }) {
     return expandModel(iriModel(level.graph, level.iri, d.out, d.in, note, d.degrees, flag), expanded, flag);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [graphs, door, opened, closed, keepOpen, levelKey, drill, graphRow, pinned, imports, prefs.imports, flag, expanded, verdicts, relPairs, prefs.verdicts, prefs.schemaView]);
+  // A section of this level (o): the selection and what is near it, the rest set aside.
+  const [sectionState, setSection] = useState(null);
+  const section = sectionState?.for === levelKey ? sectionState : null;
+  const model = useMemo(() => isolate(fullModel, section), [fullModel, section]);
+  const widenSection = useCallback(() => {
+    const next = widen(section, selected);
+    if (!next) { say("select a box first: o keeps it and what is near it"); return; }
+    setSection({ ...next, for: levelKey });
+    setFitSignal((n) => n + 1);
+  }, [section, selected, levelKey, say]);
+  const showAll = useCallback(() => { setSection(null); setFitSignal((n) => n + 1); }, []);
   const nodeById = useMemo(() => new Map(model.nodes.map((n) => [n.id, n])), [model]);
   const lensMarks = useMemo(() => {
     if (!lens) return null;
@@ -695,6 +707,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
       if (e.key === "h") { e.preventDefault(); void expandTerms(frontierOf(model, expanded)); return; }
       if (e.key === "B" || (e.key === "b" && e.shiftKey)) { e.preventDefault(); toggle("places"); return; }
       if (e.key === "b") { e.preventDefault(); saveHere(); return; }
+      if (e.key === "O" || (e.key === "o" && e.shiftKey)) { e.preventDefault(); if (section) showAll(); return; }
+      if (e.key === "o") { e.preventDefault(); widenSection(); return; }
       if (e.key === "M" || (e.key === "m" && e.shiftKey)) { e.preventDefault(); setPrefs((p) => ({ ...p, minimap: !p.minimap })); return; }
       if (e.key === "m" && level?.kind === "schema") { e.preventDefault(); setPrefs((p) => ({ ...p, schemaView: p.schemaView === "map" ? "lists" : "map" })); return; }
       if (e.key === "[" || e.key === "]") {
@@ -738,7 +752,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [quick, runQuick, toggle, selectedNode, drillInto, trail.length, goTo, help, closeHelp, selected, model, prefs, setPrefs, say, saveHere, expanded, expandTerms, collapseTerm, note, fullScreen, level]);
+  }, [quick, runQuick, toggle, selectedNode, drillInto, trail.length, goTo, help, closeHelp, selected, model, prefs, setPrefs, say, saveHere, expanded, expandTerms, collapseTerm, note, fullScreen, level, section, widenSection, showAll]);
 
   // Words, not an IRI: look for them by name in the graph in focus. The list stays open while
   // you visit each hit (↵ goes to the next).
@@ -1050,7 +1064,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
       <div className="k-dock right">{PANELS.filter((p) => p.edge === "right").map(panel)}</div>
       <div className="k-deck" ref={deckRef}>{PANELS.filter((p) => p.edge === "deck").map(panel)}</div>
 
-      {trail.length > 0 && (
+      {(trail.length > 0 || model.section) && (
         <nav className="k-trail" aria-label="where you are">
           <button onClick={() => goTo(0)} title="back to every graph">catalog</button>
           {trail.map((l, i) => (
@@ -1070,7 +1084,14 @@ export default function GraphApp({ chrome, theme, openInText }) {
             </span>
           )}
           {level?.kind === "schema" && prefs.schemaView === "map" && model.left > 0 && <span className="hint">{model.left} more classes not drawn</span>}
-          <span className="hint">{drill.for === levelKey && drill.loading ? "reading…" : "↵ closer · ⌫ back"}</span>
+          {model.section && (
+            <span className="k-sec" role="group" aria-label="a section of this level">
+              <span title="o keeps the selection and what is near it">section · {model.section.shown} of {model.section.of} · {section.hops} hop{section.hops === 1 ? "" : "s"}</span>
+              <button onClick={widenSection} disabled={section.hops >= SECTION_HOPS && section.seeds.includes(selected)} title="one hop wider (o)">wider</button>
+              <button onClick={showAll} title="everything again (⇧O)">show all</button>
+            </span>
+          )}
+          {trail.length > 0 && <span className="hint">{drill.for === levelKey && drill.loading ? "reading…" : "↵ closer · ⌫ back"}</span>}
         </nav>
       )}
       {goto && (
