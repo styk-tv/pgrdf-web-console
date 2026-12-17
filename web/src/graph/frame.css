@@ -446,6 +446,8 @@
 .kframe.phone .k-deck { left: 40px; right: 40px; flex-direction: column; }
 .kframe.phone .k-deck .k-panel { max-height: 62vh; flex: 1 1 auto; }
 .kframe.phone.solo .k-card { display: none; }
+/* The one open panel lies over the stage: above the trail, its line and the lens pill too (they speak of the stage it covers). */
+.kframe.phone.solo .k-dock { z-index: 13; }
 .kframe.phone .k-trail { left: 44px; right: 44px; overflow-x: auto; scrollbar-width: none; }
 .kframe.phone .k-trail .hint { display: none; }
 
