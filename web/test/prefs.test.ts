@@ -38,3 +38,11 @@ test("preferences round-trip through the store, and a broken value is ignored", 
   assert.equal(readPrefs(bad).spacing, 1);
   writePrefs(DEFAULTS, bad);
 });
+
+test('an updater function is never stored as if it were the prefs', async () => {
+  const { clean, DEFAULTS } = await import('../src/graph/prefs.js');
+  // clean() of a function falls back to the defaults: callers must resolve updaters first.
+  assert.deepEqual(clean(() => ({ spacing: 2 })), { ...DEFAULTS });
+  assert.equal(clean({ ...DEFAULTS, schemaView: 'lists', spacing: 1.7 }).schemaView, 'lists');
+  assert.equal(clean({ schemaView: 'nonsense' }).schemaView, 'map');
+});

@@ -124,7 +124,12 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const [recent, setRecent] = useState({ left: "graphs", right: "mcp", deck: "results" });
   // View preferences (spacing, motion, wheel, lines) and the theme's tone, kept in this browser.
   const [prefs, setPrefsState] = useState(readPrefs);
-  const setPrefs = useCallback((p) => { setPrefsState(p); writePrefs(p); }, []);
+  // A value or an updater, like React's own setter; what is kept is always the result.
+  const setPrefs = useCallback((next) => setPrefsState((cur) => {
+    const p = typeof next === "function" ? next(cur) : next;
+    writePrefs(p);
+    return p;
+  }), []);
   // Places of interest, newest first.
   const [places, setPlacesState] = useState(readBookmarks);
   const setPlaces = useCallback((next) => { setPlacesState(next); writeBookmarks(next); }, []);
