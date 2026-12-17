@@ -1175,6 +1175,8 @@ button { font-family: inherit; color: inherit; }
   border-bottom: 1px solid var(--line);
 }
 
+.reference-head .reference-map { margin-left: auto; flex: none; }
+
 .reference-title {
   font-family: var(--mono);
   font-size: 10px;

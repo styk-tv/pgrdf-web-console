@@ -37,7 +37,7 @@ function partsFromGlance(glance) {
   return parts;
 }
 
-function App({ chrome = null }) {
+function App({ chrome = null, openInGraph = null }) {
   const [door, setDoor] = useStateA(null);
   const [doorOutcome, setDoorOutcome] = useStateA(null);
   const [rows, setRows] = useStateA([]);
@@ -652,6 +652,7 @@ function App({ chrome = null }) {
             onInspect={(iri) => {
               void inspectReference(iri);
             }}
+            onMap={openInGraph}
           />
         </aside>
 

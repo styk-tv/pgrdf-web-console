@@ -72,7 +72,7 @@ function BrowserHead({ title, summary, children }) {
   );
 }
 
-function ReferenceInspector({ graph, focusIri, references, loading, error, onInspect }) {
+function ReferenceInspector({ graph, focusIri, references, loading, error, onInspect, onMap }) {
   return (
     <div className="reference-shell reference-panel">
       <div className="reference-head">
@@ -82,6 +82,10 @@ function ReferenceInspector({ graph, focusIri, references, loading, error, onIns
             {focusIri ?? "Select a resolved IRI from the preview table to inspect inbound and outbound links."}
           </div>
         </div>
+        {/* The same term in graph mode: its links drawn, to keep exploring from there. */}
+        {focusIri && graph && onMap && (
+          <button className="head-btn reference-map" onClick={() => onMap(graph.iri, focusIri)} title="open this term in graph mode, its links drawn around it">on the map</button>
+        )}
       </div>
 
       {!graph ? (

@@ -48,6 +48,20 @@ export function Root() {
     setMode("text");
   }, []);
 
+  // Opens one term of a graph in graph mode: the trail is read from the address.
+  const openInGraph = useCallback((graph, iri) => {
+    const params = new URLSearchParams(location.search);
+    params.delete("at");
+    params.delete("sel");
+    if (graph) {
+      params.set("graph", graph);
+      params.append("at", `g:${graph}`);
+      if (iri) params.append("at", `t:${iri}`);
+    }
+    history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
+    setMode("graph");
+  }, []);
+
   useEffect(() => {
     const onKey = (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey || typing(e)) return;
@@ -64,7 +78,7 @@ export function Root() {
     <Guard key={mode} other={mode === "text" ? "G" : "X"}>
       <Suspense fallback={<div className="boot">pgRDF</div>}>
         {mode === "text"
-          ? <TextApp chrome={chrome}/>
+          ? <TextApp chrome={chrome} openInGraph={openInGraph}/>
           : <GraphApp chrome={chrome} theme={theme} openInText={openInText}/>}
       </Suspense>
     </Guard>
