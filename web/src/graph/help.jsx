@@ -2,28 +2,36 @@ import React from "react";
 
 // The help card (?): what each mode is for, every key, and what each light means. It opens
 // by itself once, on the first visit.
+// Keys by what they are for.
 const KEYS = [
-  ["G · X", "graph mode · text mode"],
-  ["T", "dark or light"],
-  ["F", "full screen"],
-  ["L", "hide every control"],
-  ["0", "fit the stage to the window"],
-  ["/", "filter the graphs"],
-  ["i", "go to any IRI (where it lives), or find a name in the graph in focus"],
-  ["1 – 9", "run a quick query for the graph in focus"],
-  ["← ↑ → ↓", "select the nearest box that way"],
-  ["Tab · ⇧Tab", "walk round the selected box's neighbours"],
-  ["↵", "go closer: graph → classes → instances → links"],
-  ["⌫", "go back one level"],
-  ["e · ⇧E", "a term's links: add them beside it · take them off"],
-  ["h · ⇧H", "one more hop from every open term · back to one hop"],
-  ["m", "a graph's class map, or its two lists"],
-  ["⇧M", "the overview map (shown while part of the drawing is out of sight)"],
-  ["o · ⇧O", "keep only the selection and what is near it (o again: one hop wider) · show everything"],
-  ["b · ⇧B", "save this place · open your places"],
-  ["[ · ]", "boxes closer together · further apart"],
-  ["Esc", "clear the selection, close this card"],
-  ["?", "this card"],
+  ["find", [
+    ["/", "filter the graphs"],
+    ["i", "go to any IRI (where it lives), or find a name in the graph in focus"],
+    ["1 – 9", "run a quick query for the graph in focus"],
+  ]],
+  ["move", [
+    ["← ↑ → ↓", "select the nearest box that way"],
+    ["Tab · ⇧Tab", "walk round the selected box's neighbours"],
+    ["0", "fit the stage to the window"],
+    ["⇧M", "the overview map (while part of the drawing is out of sight)"],
+    ["[ · ]", "boxes closer together · further apart"],
+  ]],
+  ["look closer", [
+    ["↵ · ⌫", "go closer (graph → classes → instances → links) · back one level"],
+    ["m", "a graph's class map, or its two lists"],
+    ["e · ⇧E", "a term's links: add them beside it · take them off"],
+    ["h · ⇧H", "one more hop from every open term · back to one hop"],
+    ["o · ⇧O", "keep only the selection and what is near it (o again: wider) · show all"],
+  ]],
+  ["keep", [
+    ["b · ⇧B", "save this place · open your places"],
+  ]],
+  ["screen", [
+    ["G · X", "graph mode · text mode"],
+    ["T", "dark or light"],
+    ["F · L", "full screen · hide every control"],
+    ["Esc · ?", "clear the selection, close this card · this card"],
+  ]],
 ];
 const MOUSE = [
   ["click", "select a box; on a namespace, open or close it"],
@@ -45,6 +53,18 @@ const LIGHTS = [
   ["ring", "empty, idle, or a literal"],
 ];
 
+const LINES = [
+  ["", "holds: a namespace and what is in it; a link between terms"],
+  ["imports", "owl:imports between graphs"],
+  ["judged ok", "validated against: the engine's last verdict passed"],
+  ["judged bad", "validated against: the last verdict failed"],
+  ["derived", "carved, copied or moved from (the engine's record)"],
+  ["decl", "class map: a property's declared domain → range"],
+  ["sub", "class map: subclass of"],
+  ["gone", "compare: only in A"],
+  ["new", "compare: only in B"],
+];
+
 export function Help({ onClose }) {
   return (
     <div className="k-help-veil" onClick={onClose}>
@@ -59,15 +79,18 @@ export function Help({ onClose }) {
             <dl className="kv">{MOUSE.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{v}</dd></React.Fragment>)}</dl>
           </section>
           <section>
-            <div className="subh">keys</div>
-            <dl className="kv">{KEYS.map(([k, v]) => <React.Fragment key={k}><dt><kbd>{k}</kbd></dt><dd>{v}</dd></React.Fragment>)}</dl>
+            {KEYS.map(([group, keys]) => (
+              <React.Fragment key={group}>
+                <div className="subh">keys · {group}</div>
+                <dl className="kv">{keys.map(([k, v]) => <React.Fragment key={k}><dt><kbd>{k}</kbd></dt><dd>{v}</dd></React.Fragment>)}</dl>
+              </React.Fragment>
+            ))}
+          </section>
+          <section>
             <div className="subh">lights</div>
             <dl className="kv">{LIGHTS.map(([k, v]) => <React.Fragment key={k}><dt><span className={`led ${k}`}/></dt><dd>{v}</dd></React.Fragment>)}</dl>
             <div className="subh">lines</div>
-            <dl className="kv">
-              <dt><svg width="26" height="8" aria-hidden="true"><path className="k-edge" d="M1,4 H25"/></svg></dt><dd>holds: a namespace and what is in it</dd>
-              <dt><svg width="26" height="8" aria-hidden="true"><path className="k-edge imports" d="M1,4 H25"/></svg></dt><dd>owl:imports between graphs (dashed)</dd>
-            </dl>
+            <dl className="kv">{LINES.map(([cls, v]) => <React.Fragment key={cls}><dt><svg width="26" height="8" aria-hidden="true"><path className={`k-edge ${cls}`} d="M1,4 H25"/></svg></dt><dd>{v}</dd></React.Fragment>)}</dl>
             <div className="subh">shacl lens badge</div>
             <p className="dim">A class the chosen shapes target carries its constraints per layer: <b>C</b> cardinality · <b>T</b> value type · <b>R</b> range &amp; string · <b>L</b> enumerations &amp; logic · <b>P</b> property pairs &amp; SPARQL.</p>
           </section>

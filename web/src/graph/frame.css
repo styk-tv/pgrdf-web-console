@@ -303,10 +303,11 @@
 /* The help card. */
 .k-help-veil { position: absolute; inset: 0; z-index: 30; background: rgba(0, 0, 0, 0.35); display: grid; place-items: center; }
 :root[data-theme="light"] .k-help-veil { background: rgba(35, 33, 27, 0.18); }
-.k-help { width: min(760px, calc(100vw - 40px)); max-height: calc(100vh - 80px); overflow: auto; background: var(--panel); border: 1px solid var(--border-bright);
+.k-help { width: min(1120px, calc(100vw - 40px)); max-height: calc(100vh - 80px); overflow: auto; background: var(--panel); border: 1px solid var(--border-bright);
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); padding: 10px 14px 14px; animation: k-in 0.18s steps(3); }
 .k-help h4 { display: flex; align-items: center; justify-content: space-between; margin: 0 0 6px; font-size: 9px; font-weight: 500; letter-spacing: 0.2em; text-transform: uppercase; color: var(--label); }
-.k-help .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.k-help .cols { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 18px; }
+@media (max-width: 1180px) { .k-help .cols { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 760px) { .k-help .cols { grid-template-columns: 1fr; } }
 .k-help p { margin: 4px 0 8px; line-height: 1.5; color: var(--label); }
 .k-help p b { color: var(--fg); font-weight: 500; }
