@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
-use crate::core::engine::ShapePart;
+use crate::core::engine::{ClassMap, ShapePart};
 use crate::core::gate::ContentKey;
 
 pub type PartRows = Vec<(String, i64)>;
@@ -18,6 +18,12 @@ pub type PartRows = Vec<(String, i64)>;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CachedPart {
     pub rows: PartRows,
+    pub computed_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CachedMap {
+    pub map: ClassMap,
     pub computed_at: String,
 }
 
@@ -31,6 +37,10 @@ pub struct Summary {
     pub classes: Option<CachedPart>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub predicates: Option<CachedPart>,
+    /// When the class map was computed, if it is held. The map itself is not in the summary:
+    /// it is larger than a glance may be, and is asked for with `part=links`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub links_computed_at: Option<String>,
 }
 
 impl Summary {
@@ -47,6 +57,7 @@ struct Entry {
     change_seq: i64,
     classes: Option<CachedPart>,
     predicates: Option<CachedPart>,
+    links: Option<CachedMap>,
     /// Insertion order is age: the smallest is the oldest.
     born: u64,
 }
@@ -77,6 +88,7 @@ impl SummaryCache {
                 change_seq: None,
                 classes: None,
                 predicates: None,
+                links_computed_at: None,
             };
         };
         Summary {
@@ -89,6 +101,63 @@ impl SummaryCache {
             change_seq: Some(e.change_seq),
             classes: e.classes.clone(),
             predicates: e.predicates.clone(),
+            links_computed_at: e.links.as_ref().map(|l| l.computed_at.clone()),
+        }
+    }
+
+    /// The class map held for exactly this content, if any.
+    pub fn links(&self, key: &ContentKey) -> Option<CachedMap> {
+        let e = self.entries.get(&key.graph_id)?;
+        (key.verified && Self::same(e, key))
+            .then(|| e.links.clone())
+            .flatten()
+    }
+
+    /// Returns false, and stores nothing, for a key that cannot be trusted.
+    pub fn store_links(&mut self, key: &ContentKey, map: ClassMap, computed_at: &str) -> bool {
+        if !key.verified {
+            return false;
+        }
+        let e = self.entry_for(key);
+        e.links = Some(CachedMap {
+            map,
+            computed_at: computed_at.to_string(),
+        });
+        self.trim();
+        true
+    }
+
+    /// The entry for this content, made anew (dropping what was held for other content) if
+    /// it differs from what is held.
+    fn entry_for(&mut self, key: &ContentKey) -> &mut Entry {
+        let fresh = !matches!(self.entries.get(&key.graph_id), Some(e) if Self::same(e, key));
+        if fresh {
+            // Other content than what is held: nothing computed for the old content stays beside it.
+            self.clock += 1;
+            self.entries.insert(
+                key.graph_id,
+                Entry {
+                    counts_scanned_at: key.counts_scanned_at.clone(),
+                    change_seq: key.change_seq,
+                    classes: None,
+                    predicates: None,
+                    links: None,
+                    born: self.clock,
+                },
+            );
+        }
+        self.entries.get_mut(&key.graph_id).expect("just ensured")
+    }
+
+    fn trim(&mut self) {
+        while self.entries.len() > self.max_entries {
+            let oldest = self
+                .entries
+                .iter()
+                .min_by_key(|(_, e)| e.born)
+                .map(|(id, _)| *id)
+                .expect("not empty");
+            self.entries.remove(&oldest);
         }
     }
 
@@ -103,22 +172,7 @@ impl SummaryCache {
         if !key.verified {
             return false;
         }
-        let fresh = !matches!(self.entries.get(&key.graph_id), Some(e) if Self::same(e, key));
-        if fresh {
-            // Other content than what is held: nothing computed for the old content stays beside it.
-            self.clock += 1;
-            self.entries.insert(
-                key.graph_id,
-                Entry {
-                    counts_scanned_at: key.counts_scanned_at.clone(),
-                    change_seq: key.change_seq,
-                    classes: None,
-                    predicates: None,
-                    born: self.clock,
-                },
-            );
-        }
-        let e = self.entries.get_mut(&key.graph_id).expect("just ensured");
+        let e = self.entry_for(key);
         let cached = Some(CachedPart {
             rows,
             computed_at: computed_at.to_string(),
@@ -127,15 +181,7 @@ impl SummaryCache {
             ShapePart::Classes => e.classes = cached,
             ShapePart::Predicates => e.predicates = cached,
         }
-        while self.entries.len() > self.max_entries {
-            let oldest = self
-                .entries
-                .iter()
-                .min_by_key(|(_, e)| e.born)
-                .map(|(id, _)| *id)
-                .expect("not empty");
-            self.entries.remove(&oldest);
-        }
+        self.trim();
         true
     }
 }
@@ -230,6 +276,40 @@ mod tests {
         );
         let s = c.lookup(&key(1, "t", 4, true));
         assert!(s.classes.is_none() && s.predicates.is_some());
+    }
+
+    fn map() -> ClassMap {
+        ClassMap {
+            links: vec![("urn:A".into(), "urn:p".into(), "urn:B".into(), 3)],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn the_class_map_is_held_for_its_content_and_the_summary_says_when_it_was_computed() {
+        let mut c = SummaryCache::new(10);
+        assert!(c.store_links(&key(1, "t", 3, true), map(), "then"));
+        assert_eq!(c.links(&key(1, "t", 3, true)).unwrap().map, map());
+        let s = c.lookup(&key(1, "t", 3, true));
+        assert_eq!(s.links_computed_at.as_deref(), Some("then"));
+        assert!(
+            !serde_json::to_string(&s).unwrap().contains("urn:A"),
+            "the map itself stays out of the summary"
+        );
+    }
+
+    #[test]
+    fn the_class_map_is_not_given_for_other_content_nor_stored_under_an_unverified_key() {
+        let mut c = SummaryCache::new(10);
+        c.store_links(&key(1, "t", 3, true), map(), "then");
+        assert!(c.links(&key(1, "t", 4, true)).is_none());
+        assert!(c.links(&key(1, "t", 3, false)).is_none());
+        assert!(!c.store_links(&key(2, "t", 0, false), map(), "then"));
+        c.store(&key(1, "t", 4, true), ShapePart::Classes, rows(), "b");
+        assert!(
+            c.links(&key(1, "t", 4, true)).is_none(),
+            "newer content dropped the map read for older content"
+        );
     }
 
     #[test]

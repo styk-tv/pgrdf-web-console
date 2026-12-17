@@ -559,11 +559,15 @@ async fn restore_lands_beside_the_original_and_proves_its_identity() {
     assert!(st[8].starts_with(
         "select to_json(pgrdf.parse_nquads('<urn:a> <urn:b> <urn:c> .\n', '9'::bigint, true));"
     ));
-    // After a nested call pgrdf-mcp sent its statements without a budget of its own.
+    // After a nested call pgrdf-mcp sent its statements without a budget of its own. The
+    // call writes, so they still declare who is acting.
     let raw = b.sent();
-    assert_eq!(
-        raw[raw.len() - 2],
-        "select to_json(pgrdf.graph_id('urn:bak:v1:g'));"
+    let last = &raw[raw.len() - 2];
+    assert!(
+        last.ends_with("\nselect to_json(pgrdf.graph_id('urn:bak:v1:g'));")
+            && !last.contains("statement_timeout")
+            && last.starts_with("set local pgrdf.harness = "),
+        "{last}"
     );
     let d = data(&o);
     let sha = sha_hex(nt.as_bytes());

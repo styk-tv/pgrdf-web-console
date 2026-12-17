@@ -51,16 +51,20 @@ pub(crate) async fn call(k: &Toolkit, name: &str, a: Value) -> Outcome<Value> {
     .await
 }
 
-/// The statements the tool sent, after the door's three opening ones, without the budget.
+/// The statements the tool sent, after the door's three opening ones, without the budget
+/// and the declared identity a write carries (`set local` lines in front).
 pub(crate) fn statements(b: &FakeBackend) -> Vec<String> {
     b.sent()
         .into_iter()
         .skip(3)
-        .map(|s| match s.strip_prefix("set local statement_timeout = ") {
-            Some(rest) => rest
-                .split_once(";\n")
-                .map_or(s.clone(), |x| x.1.to_string()),
-            None => s,
+        .map(|s| {
+            let mut rest = s.as_str();
+            while rest.starts_with("set local ")
+                && let Some((_, after)) = rest.split_once(";\n")
+            {
+                rest = after;
+            }
+            rest.to_string()
         })
         .collect()
 }

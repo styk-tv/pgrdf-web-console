@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::config::{CoreConfig, Posture};
 use super::door::RunOpts;
-use super::engine::{Engine, ShapePart, Triple};
+use super::engine::{ClassMap, Engine, Row, ShapePart, Triple};
 use super::outcome::{Failure, Outcome, PolicyRefusal, answer};
 use super::toolkit::{Capability, Toolkit};
 
@@ -28,12 +28,26 @@ mod budget {
     pub const SAMPLE: u64 = 100;
     pub const SHAPE: u64 = 30_000;
     pub const FEED: u64 = 5_000;
+    pub const ACTS: u64 = 10_000;
+    pub const RELATIONS: u64 = 30_000;
+    pub const CLASS_MAP: u64 = 30_000;
+    pub const CAPABILITY: u64 = 5_000;
+    pub const DIFF: u64 = 60_000;
 }
 const SAMPLE_TRIPLES: u32 = 10;
 /// A sampled term is shown, not stored: it is cut so that a sample is small whatever the graph holds.
 const SAMPLE_TERM_CHARS: usize = 120;
 const SHAPE_TOP: u32 = 5;
 const FEED_PAGE: u32 = 1000;
+/// The most acts one page of a graph's history holds, and how many it holds unless asked.
+pub const ACTS_MAX: u32 = 200;
+pub const ACTS_DEFAULT: u32 = 50;
+/// An act's detail is shown whole up to this many bytes of JSON, and replaced by a note above.
+const ACT_DETAIL_BYTES: usize = 4096;
+/// The class map's links, largest first.
+pub const CLASS_MAP_LINKS: u32 = 200;
+/// The most predicates and classes a diff summary lists, largest change first.
+pub const DIFF_LIST_MAX: usize = 500;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CoreInfo {
@@ -119,6 +133,35 @@ pub struct FeedAct {
 pub struct FeedRead {
     pub cursor: String,
     pub acts: Vec<FeedAct>,
+}
+
+/// One page of a graph's act record, newest first.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ActsPage {
+    pub iri: String,
+    pub graph_id: i64,
+    pub max: u32,
+    pub acts: Vec<Value>,
+    /// Pass as `after` for the next, older page. None: this page reaches the first act.
+    pub next: Option<i64>,
+}
+
+/// What the inventory says of one graph's act record: its newest act.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ActHead {
+    pub graph_id: i64,
+    pub iri: String,
+    pub last_act_id: Option<i64>,
+}
+
+/// One graph's relations to other graphs, as its act record holds them.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GraphRelations {
+    pub graph_id: i64,
+    /// The newest validation of this graph, against whatever shapes graph.
+    pub verdict: Option<Value>,
+    /// Newest first: one per kind (`validated`, `carved`, `copied`, `moved`) and other graph.
+    pub relations: Vec<Value>,
 }
 
 pub struct Core {
@@ -220,6 +263,111 @@ fn flag(row: &Map<String, Value>, k: &str) -> bool {
     row.get(k).and_then(Value::as_bool).unwrap_or(false)
 }
 
+fn int_of(v: Option<&Value>) -> Option<i64> {
+    v.and_then(|v| {
+        v.as_i64()
+            .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+    })
+}
+
+/// An act as the history shows it: what was done, when, who PostgreSQL verified, who the
+/// client said it was, and what the engine recorded about it.
+fn shown_act(r: &Row) -> Value {
+    let pick = |keys: &[&str]| {
+        Value::Object(
+            keys.iter()
+                .map(|k| (k.to_string(), r.get(*k).cloned().unwrap_or(Value::Null)))
+                .collect(),
+        )
+    };
+    let detail = r.get("detail").cloned().unwrap_or(Value::Null);
+    let bytes = serde_json::to_vec(&detail).map(|v| v.len()).unwrap_or(0);
+    let detail = if bytes > ACT_DETAIL_BYTES {
+        json!({"_cut": format!("this act's detail is {bytes} bytes of JSON, over the {ACT_DETAIL_BYTES} shown here")})
+    } else {
+        detail
+    };
+    json!({
+        "act_id": r.get("act_id"),
+        "act": r.get("act"),
+        "at": r.get("at"),
+        "verified": pick(&["session_role", "acting_role"]),
+        "declared": pick(&["application_name", "requester", "workspace", "agent", "thread", "on_behalf_of", "harness"]),
+        "detail": detail,
+    })
+}
+
+/// A `validate`, `carve`, `copy` or `move` act as a relation to another graph.
+fn relation_of(r: &Row) -> Option<Value> {
+    let act = r.get("act").and_then(Value::as_str)?;
+    let d = r
+        .get("detail")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let get = |k: &str| d.get(k).cloned().unwrap_or(Value::Null);
+    let (kind, other) = match act {
+        "validate" => ("validated", int_of(d.get("shapes_graph_id"))),
+        "carve" => ("carved", int_of(d.get("from"))),
+        "copy" => ("copied", int_of(d.get("from"))),
+        "move" => ("moved", int_of(d.get("from"))),
+        _ => return None,
+    };
+    let mut v = json!({
+        "kind": kind,
+        "other_id": other,
+        "act_id": r.get("act_id"),
+        "at": r.get("at"),
+        "acting_role": r.get("acting_role"),
+        "application_name": r.get("application_name"),
+        "agent": r.get("agent"),
+        "harness": r.get("harness"),
+    });
+    let m = v.as_object_mut().expect("an object");
+    if kind == "validated" {
+        let conforms = d.get("conforms").and_then(Value::as_bool);
+        m.insert(
+            "state".into(),
+            json!(match conforms {
+                Some(true) => "ok",
+                Some(false) => "bad",
+                None => "unknown",
+            }),
+        );
+        for k in [
+            "conforms",
+            "results",
+            "mode",
+            "materialization",
+            "shapes_digest",
+        ] {
+            m.insert(k.into(), get(k));
+        }
+        // The name the shapes graph had when it was judged against; the server adds today's.
+        m.insert("shapes_graph_iri_then".into(), get("shapes_graph_iri"));
+    } else {
+        for k in ["by", "predicate", "hops", "rows", "rows_read", "boundary"] {
+            if d.contains_key(k) {
+                m.insert(k.into(), get(k));
+            }
+        }
+    }
+    Some(v)
+}
+
+/// Largest change first, at most `DIFF_LIST_MAX`, saying how many were left out.
+fn cap_diff_list(v: &mut Value, key: &str) {
+    let Some(list) = v.get_mut(key).and_then(Value::as_array_mut) else {
+        return;
+    };
+    let size =
+        |e: &Value| int_of(e.get("removed")).unwrap_or(0) + int_of(e.get("added")).unwrap_or(0);
+    list.sort_by_key(|e| std::cmp::Reverse(size(e)));
+    let omitted = list.len().saturating_sub(DIFF_LIST_MAX);
+    list.truncate(DIFF_LIST_MAX);
+    v[format!("{key}_omitted")] = json!(omitted);
+}
+
 impl Core {
     pub fn new(config: CoreConfig, engine: Arc<dyn Engine>) -> Arc<Self> {
         Self::with_toolkit(config, engine, None)
@@ -283,6 +431,19 @@ impl Core {
         ct: &CancellationToken,
         progress: Option<crate::core::toolkit::call::Progress>,
     ) -> Outcome<Value> {
+        self.call_as(name, args, ct, progress, None).await
+    }
+
+    /// As `call_with`, on behalf of `agent` (with logins on, the token's subject). A tool
+    /// that writes declares it to the engine, which records it on the act.
+    pub async fn call_as(
+        &self,
+        name: &str,
+        args: &Map<String, Value>,
+        ct: &CancellationToken,
+        progress: Option<crate::core::toolkit::call::Progress>,
+        agent: Option<String>,
+    ) -> Outcome<Value> {
         // Turned away before the tool ran, it still answers as a tool does (pgrdf-mcp's text).
         let Some(toolkit) = &self.toolkit else {
             return crate::core::toolkit::envelope(
@@ -298,7 +459,7 @@ impl Core {
         if let Err(f) = self.pass(ct, false).await {
             return crate::core::toolkit::envelope(&f, self.door());
         }
-        toolkit.call_with(name, args, ct, progress).await
+        toolkit.call_as(name, args, ct, progress, agent).await
     }
     pub fn door(&self) -> &str {
         &self.config.door
@@ -453,9 +614,17 @@ impl Core {
     }
 
     pub async fn row(&self, iri: &str, ct: &CancellationToken) -> Outcome<GraphRow> {
-        let r = async {
+        answer(self.door(), self.row_inner(iri, ct).await)
+    }
+
+    async fn row_inner(&self, iri: &str, ct: &CancellationToken) -> Result<GraphRow, Failure> {
+        {
             if iri.is_empty() {
-                return Err(PolicyRefusal::new("a graph name is required", "invalid argument").cure("pass the graph's IRI").into());
+                return Err(
+                    PolicyRefusal::new("a graph name is required", "invalid argument")
+                        .cure("pass the graph's IRI")
+                        .into(),
+                );
             }
             self.pass(ct, true).await?;
             let got = self.engine.row(iri, &RunOpts::new(budget::ROW, ct)).await?;
@@ -475,10 +644,185 @@ impl Core {
             row.insert("state".into(), json!(state));
             // The engine's source digest is of the last load only. Say so, so it is never read as the whole.
             if loads > 1 {
-                row.insert("source_sha256_covers".into(), json!(format!("the last of {loads} loads only, not the whole graph")));
+                row.insert(
+                    "source_sha256_covers".into(),
+                    json!(format!(
+                        "the last of {loads} loads only, not the whole graph"
+                    )),
+                );
             }
             row.insert("key".into(), json!(key));
             Ok(row)
+        }
+    }
+
+    /// The graph's id, from its inventory row. A graph the engine does not list is refused.
+    async fn graph_id_of(&self, iri: &str, ct: &CancellationToken) -> Result<i64, Failure> {
+        let row = self.row_inner(iri, ct).await?;
+        Ok(int(&row, "graph_id"))
+    }
+
+    /// One page of a graph's act record, newest first: at most `max` acts older than `after`.
+    pub async fn acts(
+        &self,
+        iri: &str,
+        after: Option<i64>,
+        max: u32,
+        ct: &CancellationToken,
+    ) -> Outcome<ActsPage> {
+        let r = async {
+            if max == 0 || max > ACTS_MAX {
+                return Err(PolicyRefusal::new(
+                    format!("max is how many acts one page holds, from 1 to {ACTS_MAX}, got {max}"),
+                    "invalid argument",
+                )
+                .into());
+            }
+            let graph_id = self.graph_id_of(iri, ct).await?;
+            let mut rows = self
+                .engine
+                .acts(graph_id, after, max + 1, &RunOpts::new(budget::ACTS, ct))
+                .await?;
+            let more = rows.len() > max as usize;
+            rows.truncate(max as usize);
+            let next = more
+                .then(|| rows.last().and_then(|r| int_of(r.get("act_id"))))
+                .flatten();
+            Ok(ActsPage {
+                iri: iri.to_string(),
+                graph_id,
+                max,
+                acts: rows.iter().map(shown_act).collect(),
+                next,
+            })
+        }
+        .await;
+        answer(self.door(), r)
+    }
+
+    /// Every listed graph with the id of its newest act, from the inventory.
+    pub async fn act_heads(&self, ct: &CancellationToken) -> Outcome<Vec<ActHead>> {
+        let r = async {
+            self.pass(ct, true).await?;
+            let l = self.engine.list(&RunOpts::new(budget::LIST, ct)).await?;
+            Ok(l.graphs
+                .iter()
+                .map(|g| ActHead {
+                    graph_id: int(g, "graph_id"),
+                    iri: text(g, "iri").unwrap_or_default(),
+                    last_act_id: int_of(g.get("last_act_id")),
+                })
+                .collect())
+        }
+        .await;
+        answer(self.door(), r)
+    }
+
+    /// The relations of these graphs to others, read from their act records.
+    pub async fn relations(
+        &self,
+        graph_ids: &[i64],
+        ct: &CancellationToken,
+    ) -> Outcome<Vec<GraphRelations>> {
+        let r = async {
+            self.pass(ct, true).await?;
+            let rows = self
+                .engine
+                .relations(graph_ids, &RunOpts::new(budget::RELATIONS, ct))
+                .await?;
+            Ok(rows
+                .iter()
+                .map(|g| {
+                    let acts = g
+                        .get("acts")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default();
+                    let relations: Vec<Value> = acts
+                        .iter()
+                        .filter_map(Value::as_object)
+                        .filter_map(relation_of)
+                        .collect();
+                    // The LED's answer, short: who judged and with what is in the relation itself.
+                    let verdict = relations
+                        .iter()
+                        .find(|r| r["kind"] == "validated")
+                        .map(|r| {
+                            let keep = [
+                                "state",
+                                "conforms",
+                                "results",
+                                "mode",
+                                "materialization",
+                                "other_id",
+                                "act_id",
+                                "at",
+                            ];
+                            Value::Object(
+                                keep.iter()
+                                    .map(|k| (k.to_string(), r[*k].clone()))
+                                    .collect(),
+                            )
+                        });
+                    GraphRelations {
+                        graph_id: int(g, "graph_id"),
+                        verdict,
+                        relations,
+                    }
+                })
+                .collect())
+        }
+        .await;
+        answer(self.door(), r)
+    }
+
+    /// What links to what among the graph's classes, with the declared hierarchy and the
+    /// declared domains and ranges.
+    pub async fn class_map(&self, iri: &str, ct: &CancellationToken) -> Outcome<ClassMap> {
+        let r = async {
+            sparql_name(iri)?;
+            self.pass(ct, true).await?;
+            self.engine
+                .class_map(iri, CLASS_MAP_LINKS, &RunOpts::new(budget::CLASS_MAP, ct))
+                .await
+        }
+        .await;
+        answer(self.door(), r)
+    }
+
+    /// The SHACL features the engine says it enforces, one row each.
+    pub async fn shacl_capability(&self, ct: &CancellationToken) -> Outcome<Vec<Row>> {
+        let r = async {
+            self.pass(ct, true).await?;
+            self.engine
+                .shacl_capability(&RunOpts::new(budget::CAPABILITY, ct))
+                .await
+        }
+        .await;
+        answer(self.door(), r)
+    }
+
+    /// What changed from graph `a` to graph `b`, counted, with each list capped.
+    pub async fn diff_summary(&self, a: &str, b: &str, ct: &CancellationToken) -> Outcome<Value> {
+        let r = async {
+            let (ia, ib) = tokio::join!(self.graph_id_of(a, ct), self.graph_id_of(b, ct));
+            let (ia, ib) = (ia?, ib?);
+            let mut v = self
+                .engine
+                .diff_summary(ia, ib, &RunOpts::new(budget::DIFF, ct))
+                .await?;
+            if !v.is_object() {
+                return Err(Failure::Db(super::outcome::DbError {
+                    code: None,
+                    message: "the engine's answer to graph_diff_summary was not an object".into(),
+                    ..Default::default()
+                }));
+            }
+            cap_diff_list(&mut v, "by_predicate");
+            cap_diff_list(&mut v, "by_type");
+            v["a_iri"] = json!(a);
+            v["b_iri"] = json!(b);
+            Ok(v)
         }
         .await;
         answer(self.door(), r)
@@ -586,7 +930,7 @@ mod tests {
     use super::*;
     use crate::core::config::{PgConfig, Posture};
     use crate::core::outcome::{DbError, Refusal};
-    use crate::core::testing::{FakeEngine, feed_row, graph_row, identity};
+    use crate::core::testing::{FakeEngine, act_row, feed_row, graph_row, identity};
 
     pub fn config(posture: Posture) -> CoreConfig {
         CoreConfig {
@@ -1084,6 +1428,185 @@ mod tests {
                 .as_deref(),
             Some("unknown capability")
         );
+    }
+
+    fn with_acts() -> FakeEngine {
+        FakeEngine::with(|s| {
+            s.graphs = vec![graph_row(7, "urn:g", 10), graph_row(3, "urn:shapes", 4)];
+            s.acts.insert(
+                7,
+                vec![
+                    act_row(1, "create", json!({})),
+                    act_row(2, "carve", json!({"from": 5, "by": "predicate", "predicate": "urn:p", "rows_read": 9, "rows": 9})),
+                    act_row(3, "validate", json!({"conforms": true, "results": 0, "mode": "pgrdf", "shapes_graph_id": 3, "shapes_graph_iri": "urn:shapes", "materialization": "stale"})),
+                    act_row(4, "validate", json!({"conforms": false, "results": 4, "mode": "native", "shapes_graph_id": 3, "shapes_graph_iri": "urn:shapes", "materialization": "current"})),
+                    act_row(5, "copy", json!({"from": 6, "rows_read": 2, "rows": 2})),
+                ],
+            );
+        })
+    }
+
+    #[tokio::test]
+    async fn a_page_of_acts_is_newest_first_and_says_where_the_next_page_starts() {
+        let e = with_acts();
+        let c = core(&e);
+        let p = ok(c.acts("urn:g", None, 2, &ct()).await);
+        assert_eq!(p.graph_id, 7);
+        let ids: Vec<i64> = p
+            .acts
+            .iter()
+            .map(|a| a["act_id"].as_i64().unwrap())
+            .collect();
+        assert_eq!(ids, [5, 4]);
+        assert_eq!(p.next, Some(4));
+        assert_eq!(
+            e.calls(|c| c.acts.clone()),
+            vec![(7, None, 3)],
+            "one more than shown, to know if there is more"
+        );
+        let last = ok(c.acts("urn:g", Some(2), 2, &ct()).await);
+        assert_eq!(last.acts.len(), 1);
+        assert_eq!(last.next, None, "the first act was reached");
+    }
+
+    #[tokio::test]
+    async fn an_act_keeps_verified_and_declared_identity_apart_and_its_detail() {
+        let p = ok(core(&with_acts()).acts("urn:g", None, 1, &ct()).await);
+        let a = &p.acts[0];
+        assert_eq!(a["act"], json!("copy"));
+        assert_eq!(a["verified"]["acting_role"], json!("pgrdf_mcp__test"));
+        assert_eq!(
+            a["declared"]["application_name"],
+            json!("pgrdf-web-console")
+        );
+        assert!(a["declared"].as_object().unwrap().contains_key("harness"));
+        assert_eq!(a["detail"]["from"], json!(6));
+    }
+
+    #[tokio::test]
+    async fn a_large_act_detail_is_replaced_by_a_note_that_says_how_large() {
+        let e = FakeEngine::with(|s| {
+            s.graphs = vec![graph_row(7, "urn:g", 10)];
+            s.acts.insert(
+                7,
+                vec![act_row(1, "load", json!({"blob": "x".repeat(5000)}))],
+            );
+        });
+        let p = ok(core(&e).acts("urn:g", None, 5, &ct()).await);
+        let note = p.acts[0]["detail"]["_cut"].as_str().unwrap();
+        assert!(note.contains("over the 4096"), "{note}");
+    }
+
+    #[tokio::test]
+    async fn acts_of_an_unknown_graph_or_too_many_at_once_are_refused_before_the_record_is_read() {
+        let e = with_acts();
+        let c = core(&e);
+        assert_eq!(
+            refused(c.acts("urn:nope", None, 5, &ct()).await)
+                .policy
+                .as_deref(),
+            Some("unknown graph")
+        );
+        for bad in [0, 201] {
+            assert_eq!(
+                refused(c.acts("urn:g", None, bad, &ct()).await)
+                    .policy
+                    .as_deref(),
+                Some("invalid argument")
+            );
+        }
+        assert!(e.calls(|c| c.acts.is_empty()));
+    }
+
+    #[tokio::test]
+    async fn the_act_heads_are_each_graphs_newest_act_from_the_inventory() {
+        let e = FakeEngine::with(|s| {
+            let mut g = graph_row(7, "urn:g", 10);
+            g.insert("last_act_id".into(), json!(42));
+            s.graphs = vec![g, graph_row(8, "urn:h", 1)];
+        });
+        let h = ok(core(&e).act_heads(&ct()).await);
+        assert_eq!(
+            h[0],
+            ActHead {
+                graph_id: 7,
+                iri: "urn:g".into(),
+                last_act_id: Some(42)
+            }
+        );
+        assert_eq!(h[1].last_act_id, None);
+    }
+
+    #[tokio::test]
+    async fn relations_are_the_newest_act_per_kind_and_other_graph_and_the_verdict_is_the_newest_validation()
+     {
+        let r = ok(core(&with_acts()).relations(&[7], &ct()).await);
+        let g = &r[0];
+        let kinds: Vec<(&str, i64)> = g
+            .relations
+            .iter()
+            .map(|r| (r["kind"].as_str().unwrap(), r["other_id"].as_i64().unwrap()))
+            .collect();
+        assert_eq!(kinds, [("copied", 6), ("validated", 3), ("carved", 5)]);
+        let v = g.verdict.as_ref().unwrap();
+        assert_eq!(v["state"], json!("bad"));
+        assert_eq!(v["results"], json!(4));
+        assert_eq!(v["act_id"], json!(4));
+        assert_eq!(v["materialization"], json!("current"));
+        let carved = &g.relations[2];
+        assert_eq!(carved["predicate"], json!("urn:p"));
+        assert!(carved.get("hops").is_none(), "only what the act recorded");
+    }
+
+    #[tokio::test]
+    async fn the_class_map_refuses_a_name_sparql_cannot_hold() {
+        let e = FakeEngine::default();
+        assert_eq!(
+            refused(core(&e).class_map("urn:a b", &ct()).await)
+                .policy
+                .as_deref(),
+            Some("invalid argument")
+        );
+        assert!(e.calls(|c| c.class_map.is_empty()));
+    }
+
+    #[tokio::test]
+    async fn the_class_map_asks_for_the_top_200_links() {
+        let e = FakeEngine::default();
+        ok(core(&e).class_map("urn:g", &ct()).await);
+        assert_eq!(
+            e.calls(|c| c.class_map.clone()),
+            vec![("urn:g".to_string(), 200)]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_diff_names_both_graphs_by_id_and_caps_its_lists_largest_change_first() {
+        let e = FakeEngine::with(|s| {
+            s.graphs = vec![graph_row(7, "urn:a", 10), graph_row(8, "urn:b", 4)];
+            let preds: Vec<Value> = (0..600)
+                .map(|i| json!({"p": format!("urn:p{i}"), "removed": i, "added": 0}))
+                .collect();
+            s.diff = Ok(json!({"ground": {}, "by_predicate": preds, "by_type": []}));
+        });
+        let d = ok(core(&e).diff_summary("urn:a", "urn:b", &ct()).await);
+        assert_eq!(e.calls(|c| c.diff.clone()), vec![(7, 8)]);
+        assert_eq!(d["by_predicate"].as_array().unwrap().len(), 500);
+        assert_eq!(d["by_predicate"][0]["p"], json!("urn:p599"));
+        assert_eq!(d["by_predicate_omitted"], json!(100));
+        assert_eq!(d["by_type_omitted"], json!(0));
+        assert_eq!(
+            (d["a_iri"].clone(), d["b_iri"].clone()),
+            (json!("urn:a"), json!("urn:b"))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_diff_with_a_graph_that_does_not_exist_is_refused_by_name() {
+        let e = FakeEngine::with(|s| s.graphs = vec![graph_row(7, "urn:a", 10)]);
+        let r = refused(core(&e).diff_summary("urn:a", "urn:nope", &ct()).await);
+        assert!(r.message.contains("<urn:nope>"), "{}", r.message);
+        assert!(e.calls(|c| c.diff.is_empty()));
     }
 
     #[tokio::test]

@@ -546,3 +546,100 @@ async fn a_tool_reports_each_step_to_a_caller_that_asked_for_progress() {
         ]
     );
 }
+
+// ── declared identity on writes (pgRDF LIB 0.6.44 §1.8) ─────────────────────
+
+#[tokio::test]
+async fn a_writing_call_declares_this_console_as_the_harness_on_every_statement() {
+    let (k, b) = kit(Posture::Full, vec![value("1"), value("2")]);
+    k.call("pgrdf_write", &Map::new(), &CancellationToken::new())
+        .await;
+    // Every statement of the call, the door's opening reads with the tool's own: a `set
+    // local` on a statement that records no act costs nothing.
+    let sent = b.sent();
+    assert_eq!(sent.len(), 5);
+    for s in &sent {
+        for part in [
+            "set local pgrdf.harness = 'pgrdf-web-console/0.4.0-test';\n",
+            "set local pgrdf.agent = '';\n",
+            "set local pgrdf.workspace = '';\n",
+            "set local pgrdf.thread = '';\n",
+            "set local pgrdf.on_behalf_of = '';\n",
+        ] {
+            assert!(s.contains(part), "{part} missing from {s}");
+        }
+        assert!(
+            s.starts_with("set local statement_timeout = "),
+            "the budget stays first: {s}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_read_declares_nothing_and_a_call_that_writes_only_on_request_declares_only_then() {
+    let (k, b) = kit(
+        Posture::Full,
+        vec![
+            value("1"),
+            value("2"),
+            value("1"),
+            value("2"),
+            value("\"x\""),
+        ],
+    );
+    let ct = CancellationToken::new();
+    k.call("pgrdf_sometimes", &Map::new(), &ct).await;
+    k.call("pgrdf_sometimes", &args(json!({"load": "true"})), &ct)
+        .await;
+    k.call("pgrdf_echo", &args(json!({"text": "x"})), &ct).await;
+    let sent = b.sent();
+    let declares: Vec<bool> = sent[3..]
+        .iter()
+        .map(|s| s.contains("pgrdf.harness"))
+        .collect();
+    assert_eq!(declares, [false, false, true, true, false]);
+}
+
+#[tokio::test]
+async fn with_logins_on_a_write_declares_the_callers_subject_as_the_agent() {
+    let (k, b) = kit(Posture::Full, vec![value("1"), value("2")]);
+    k.call_as(
+        "pgrdf_write",
+        &Map::new(),
+        &CancellationToken::new(),
+        None,
+        Some("o'brien@example".into()),
+    )
+    .await;
+    assert!(
+        b.sent()[3].contains("set local pgrdf.agent = 'o''brien@example';\n"),
+        "{}",
+        b.sent()[3]
+    );
+}
+
+#[tokio::test]
+async fn a_subject_the_engine_would_refuse_is_not_declared_so_the_write_still_runs() {
+    for bad in ["x".repeat(129), "line\nbreak".to_string()] {
+        let (k, b) = kit(Posture::Full, vec![value("1"), value("2")]);
+        let o = k
+            .call_as(
+                "pgrdf_write",
+                &Map::new(),
+                &CancellationToken::new(),
+                None,
+                Some(bad.clone()),
+            )
+            .await;
+        assert!(o.is_result(), "{o:?}");
+        assert!(
+            b.sent()[3].contains("set local pgrdf.agent = '';\n"),
+            "{bad:?}"
+        );
+    }
+    assert!(
+        super::call::declarable(&"é".repeat(64)),
+        "128 bytes is the limit, not 128 chars"
+    );
+    assert!(!super::call::declarable(&"é".repeat(65)));
+}

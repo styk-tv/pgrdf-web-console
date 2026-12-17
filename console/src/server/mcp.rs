@@ -215,7 +215,7 @@ impl ServerHandler for ConsoleMcp {
             cap.as_ref().map_or(name.as_str(), |c| c.name.as_str()),
             cap.as_ref().map(|c| c.budget_s),
             "mcp",
-            who,
+            who.clone(),
         );
         if let Some(k) = &agent {
             let tool = cap.as_ref().map_or(UNKNOWN_TOOL, |c| c.tool.as_str());
@@ -276,7 +276,7 @@ impl ServerHandler for ConsoleMcp {
         // drop the statement half way, it must cancel it.
         let (api, t) = (self.api.clone(), token.clone());
         let task = tokio::spawn(async move {
-            let outcome = api.core().call_with(&name, &args, &t, progress).await;
+            let outcome = api.core().call_as(&name, &args, &t, progress, who).await;
             if let Some(k) = &agent {
                 api.mcp.tool_finished(k, &outcome);
             }

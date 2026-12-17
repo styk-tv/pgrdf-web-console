@@ -73,6 +73,19 @@ pub struct FeedRow {
     pub act: Option<String>,
 }
 
+/// The class map of one graph: what links to what, the declared hierarchy, and the declared
+/// domain and range of properties. Each list is capped; `truncated` says which ran over.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ClassMap {
+    /// `[from class, predicate, to class, triples]`, largest first.
+    pub links: Vec<(String, String, String, i64)>,
+    /// `[class, super class]`.
+    pub subclass: Vec<(String, String)>,
+    /// `[property, domain, range]`; a property with only one of the two has null for the other.
+    pub declared: Vec<(String, Option<String>, Option<String>)>,
+    pub truncated: Vec<String>,
+}
+
 #[async_trait]
 pub trait Engine: Send + Sync {
     async fn identity(&self, o: &ReadOpts) -> Result<EngineIdentity, Failure>;
@@ -94,6 +107,20 @@ pub trait Engine: Send + Sync {
         max_acts: u32,
         o: &ReadOpts,
     ) -> Result<Vec<FeedRow>, Failure>;
+    /// The act record of one graph, newest first: at most `max` acts whose id is below `before`.
+    async fn acts(
+        &self,
+        graph_id: i64,
+        before: Option<i64>,
+        max: u32,
+        o: &ReadOpts,
+    ) -> Result<Vec<Row>, Failure>;
+    /// For each graph: its latest `validate` act per shapes graph and its latest
+    /// `carve`/`copy`/`move` act per source graph, newest first.
+    async fn relations(&self, graph_ids: &[i64], o: &ReadOpts) -> Result<Vec<Row>, Failure>;
+    async fn class_map(&self, iri: &str, limit: u32, o: &ReadOpts) -> Result<ClassMap, Failure>;
+    async fn shacl_capability(&self, o: &ReadOpts) -> Result<Vec<Row>, Failure>;
+    async fn diff_summary(&self, a: i64, b: i64, o: &ReadOpts) -> Result<Value, Failure>;
     fn on_new_connection(&self, f: Arc<dyn Fn() + Send + Sync>);
     async fn close(&self);
 }

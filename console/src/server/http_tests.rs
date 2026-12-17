@@ -1684,3 +1684,353 @@ async fn the_event_stream_says_when_an_agent_appears_and_when_mcp_is_switched() 
         "{seen}"
     );
 }
+
+// ── the act record, relations, the class map, the SHACL capability, the diff ──
+
+use crate::core::engine::ClassMap;
+use crate::core::testing::act_row;
+
+fn with_history() -> FakeEngine {
+    let e = bench();
+    e.set(|s| {
+        s.graphs[0].insert("last_act_id".into(), json!(4));
+        s.graphs.push(graph_row(9, "urn:shapes", 2));
+        s.acts.insert(
+            7,
+            vec![
+                act_row(1, "create", json!({})),
+                act_row(2, "carve", json!({"from": 5, "by": "neighbourhood", "hops": 2, "rows": 5, "boundary": 1})),
+                act_row(3, "copy", json!({"from": 8, "rows_read": 3, "rows": 3})),
+                act_row(4, "validate", json!({"conforms": false, "results": 3, "mode": "pgrdf", "shapes_graph_id": 9, "shapes_graph_iri": "urn:shapes", "materialization": "stale"})),
+            ],
+        );
+    });
+    e
+}
+
+#[tokio::test]
+async fn the_history_of_a_graph_is_its_acts_newest_first_in_pages() {
+    let a = app(options(&with_history()));
+    let j = get(&a, "/api/graphs/acts?iri=urn:g&max=2").await.json();
+    assert_eq!(j["outcome"], json!("result"));
+    let d = &j["data"];
+    assert_eq!(
+        (d["iri"].clone(), d["graph_id"].clone(), d["max"].clone()),
+        (json!("urn:g"), json!(7), json!(2))
+    );
+    assert_eq!(d["acts"][0]["act"], json!("validate"));
+    assert_eq!(d["acts"][0]["detail"]["results"], json!(3));
+    assert_eq!(d["next"], json!(3));
+    let older = get(&a, "/api/graphs/acts?iri=urn:g&max=2&after=3")
+        .await
+        .json();
+    assert_eq!(older["data"]["acts"][1]["act_id"], json!(1));
+    assert_eq!(older["data"]["next"], json!(null));
+}
+
+#[tokio::test]
+async fn the_history_route_checks_its_arguments_itself_and_the_graph_through_the_core() {
+    let a = app(options(&with_history()));
+    let r = get(&a, "/api/graphs/acts").await;
+    assert_eq!(
+        (r.status, r.json()["policy"].clone()),
+        (StatusCode::BAD_REQUEST, json!("missing argument"))
+    );
+    for uri in [
+        "/api/graphs/acts?iri=urn:g&max=0",
+        "/api/graphs/acts?iri=urn:g&max=201",
+        "/api/graphs/acts?iri=urn:g&max=ten",
+        "/api/graphs/acts?iri=urn:g&after=-3",
+    ] {
+        let r = get(&a, uri).await;
+        assert_eq!(
+            (r.status, r.json()["policy"].clone()),
+            (StatusCode::BAD_REQUEST, json!("invalid argument")),
+            "{uri}"
+        );
+    }
+    let r = get(&a, "/api/graphs/acts?iri=urn:nope").await;
+    assert_eq!(
+        (r.status, r.json()["policy"].clone()),
+        (StatusCode::OK, json!("unknown graph"))
+    );
+}
+
+#[tokio::test]
+async fn relations_name_the_other_graph_and_give_each_graph_its_newest_verdict() {
+    let a = app(options(&with_history()));
+    let j = get(&a, "/api/graphs/relations").await.json();
+    assert_eq!(j["outcome"], json!("result"));
+    assert_eq!(j["data"]["key"], json!(4));
+    let graphs = j["data"]["graphs"].as_array().unwrap();
+    assert_eq!(graphs.len(), 3, "every listed graph");
+    let g = graphs.iter().find(|g| g["iri"] == "urn:g").unwrap();
+    assert_eq!(g["verdict"]["state"], json!("bad"));
+    assert_eq!(g["verdict"]["other_iri"], json!("urn:shapes"));
+    assert_eq!(g["relations"][0]["kind"], json!("validated"));
+    assert_eq!(g["relations"][1]["kind"], json!("copied"));
+    assert_eq!(g["relations"][1]["other_iri"], json!("urn:h"));
+    assert_eq!(g["relations"][2]["kind"], json!("carved"));
+    assert_eq!(g["relations"][2]["hops"], json!(2));
+    assert_eq!(g["relations"][2]["other_id"], json!(5));
+    assert_eq!(
+        g["relations"][2]["other_iri"],
+        json!(null),
+        "a source no longer listed"
+    );
+    let h = graphs.iter().find(|g| g["iri"] == "urn:h").unwrap();
+    assert_eq!(
+        (h["verdict"].clone(), h["relations"].clone()),
+        (json!(null), json!([]))
+    );
+}
+
+#[tokio::test]
+async fn relations_are_read_again_only_for_graphs_with_a_new_act() {
+    let e = with_history();
+    let a = app(options(&e));
+    let first = get(&a, "/api/graphs/relations").await.json();
+    assert_eq!(
+        first["data"]["read"],
+        json!(1),
+        "graphs with no act are never asked about"
+    );
+    assert_eq!(e.calls(|c| c.relations.clone()), vec![vec![7]]);
+    let again = get(&a, "/api/graphs/relations").await.json();
+    assert_eq!(again["data"]["read"], json!(0));
+    assert_eq!(again["data"]["graphs"], first["data"]["graphs"]);
+    e.set(|s| {
+        s.graphs[0].insert("last_act_id".into(), json!(5));
+        s.acts.get_mut(&7).unwrap().push(act_row(
+            5,
+            "validate",
+            json!({"conforms": true, "results": 0, "shapes_graph_id": 9}),
+        ));
+    });
+    let after = get(&a, "/api/graphs/relations").await.json();
+    assert_eq!(after["data"]["read"], json!(1));
+    let g = &after["data"]["graphs"][0];
+    assert_eq!(g["verdict"]["state"], json!("ok"));
+    assert_eq!(e.calls(|c| c.relations.len()), 2);
+}
+
+#[tokio::test]
+async fn relations_that_cannot_be_read_are_the_cores_answer_and_nothing_is_kept() {
+    let e = with_history();
+    e.set(|s| {
+        s.acts_failure = Some(Failure::Db(DbError {
+            code: Some("42501".into()),
+            message: "denied".into(),
+            ..Default::default()
+        }))
+    });
+    let a = app(options(&e));
+    let j = get(&a, "/api/graphs/relations").await.json();
+    assert_eq!(
+        (j["outcome"].clone(), j["sqlstate"].clone()),
+        (json!("refusal"), json!("42501"))
+    );
+    e.set(|s| s.acts_failure = None);
+    assert_eq!(
+        get(&a, "/api/graphs/relations").await.json()["data"]["read"],
+        json!(1)
+    );
+}
+
+fn class_map() -> ClassMap {
+    ClassMap {
+        links: vec![("urn:C".into(), "urn:p".into(), "urn:D".into(), 4)],
+        subclass: vec![("urn:C".into(), "urn:B".into())],
+        declared: vec![("urn:p".into(), Some("urn:C".into()), None)],
+        truncated: vec![],
+    }
+}
+
+#[tokio::test]
+async fn the_class_map_is_a_shape_part_computed_on_request_kept_for_its_content_and_named_in_the_glance()
+ {
+    let e = bench();
+    e.set(|s| s.class_map = Ok(class_map()));
+    let a = app(options(&e));
+    let s = post(&a, "/api/graphs/shape?iri=urn:g&part=links")
+        .await
+        .json();
+    let d = &s["data"];
+    assert_eq!(d["links"], json!([["urn:C", "urn:p", "urn:D", 4]]));
+    assert_eq!(d["subclass"], json!([["urn:C", "urn:B"]]));
+    assert_eq!(d["declared"], json!([["urn:p", "urn:C", null]]));
+    assert_eq!(d["limits"]["links"], json!(200));
+    assert_eq!(
+        (d["triples"].clone(), d["heavy"].clone()),
+        (json!(40), json!(false))
+    );
+    assert_eq!(
+        (d["stored"].clone(), d["from_cache"].clone()),
+        (json!(true), json!(false))
+    );
+    let again = post(&a, "/api/graphs/shape?iri=urn:g&part=links")
+        .await
+        .json();
+    assert_eq!(again["data"]["from_cache"], json!(true));
+    assert_eq!(e.calls(|c| c.class_map.len()), 1);
+    post(&a, "/api/graphs/shape?iri=urn:g&part=links&force=1").await;
+    assert_eq!(e.calls(|c| c.class_map.len()), 2);
+    let g = get(&a, "/api/graphs/glance?iri=urn:g").await.json();
+    assert!(g["data"]["shape"]["links_computed_at"].is_string());
+    assert!(
+        !g.to_string().contains("urn:D"),
+        "the map itself stays out of the glance"
+    );
+}
+
+#[tokio::test]
+async fn a_class_map_of_a_graph_above_the_auto_size_says_it_is_heavy() {
+    let e = bench();
+    e.set(|s| {
+        s.graphs[0].insert("asserted".into(), json!(3_000_000));
+    });
+    let s = post(&app(options(&e)), "/api/graphs/shape?iri=urn:g&part=links")
+        .await
+        .json();
+    assert_eq!(s["data"]["heavy"], json!(true));
+}
+
+#[tokio::test]
+async fn a_class_map_held_for_older_content_is_computed_again() {
+    let e = bench();
+    e.set(|s| s.class_map = Ok(class_map()));
+    let a = app(options(&e));
+    let first = post(&a, "/api/graphs/shape?iri=urn:g&part=links")
+        .await
+        .json();
+    assert_eq!(first["data"]["stored"], json!(true));
+    e.set(|s| {
+        s.graphs[0].insert("change_seq".into(), json!(1));
+    });
+    let second = post(&a, "/api/graphs/shape?iri=urn:g&part=links")
+        .await
+        .json();
+    assert_eq!(
+        second["data"]["from_cache"],
+        json!(false),
+        "other content: computed again"
+    );
+}
+
+#[tokio::test]
+async fn the_shacl_capability_is_listed_counted_and_names_what_it_leaves_out() {
+    let e = bench();
+    e.set(|s| {
+        s.shacl_capability = Ok(vec![
+            serde_json::from_value(
+                json!({"feature": "class", "kind": "component", "verdict": "enforced"}),
+            )
+            .unwrap(),
+            serde_json::from_value(
+                json!({"feature": "targetNode", "kind": "target", "verdict": "enforced"}),
+            )
+            .unwrap(),
+        ])
+    });
+    let j = get(&app(options(&e)), "/api/engine/shacl-capability")
+        .await
+        .json();
+    assert_eq!(j["data"]["features"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        j["data"]["counts"],
+        json!({"total": 2, "by_kind": {"component": 1, "target": 1}, "by_verdict": {"enforced": 2}})
+    );
+    assert!(j["data"]["not_listed"].as_str().unwrap().contains("#191"));
+}
+
+#[tokio::test]
+async fn a_diff_needs_both_graphs_and_answers_with_the_engines_summary() {
+    let e = bench();
+    e.set(|s| s.diff = Ok(json!({"ground": {"added": 2, "removed": 1, "common": 3}, "by_predicate": [], "by_type": []})));
+    let a = app(options(&e));
+    let r = get(&a, "/api/graphs/diff?a=urn:g").await;
+    assert_eq!(
+        (r.status, r.json()["message"].clone()),
+        (
+            StatusCode::BAD_REQUEST,
+            json!("the 'b' query parameter is required")
+        )
+    );
+    let j = get(&a, "/api/graphs/diff?a=urn:g&b=urn:h").await.json();
+    assert_eq!(j["data"]["ground"]["added"], json!(2));
+    assert_eq!(e.calls(|c| c.diff.clone()), vec![(7, 8)]);
+    let r = get(&a, "/api/graphs/diff?a=urn:g&b=urn:nope").await.json();
+    assert_eq!(r["policy"], json!("unknown graph"));
+}
+
+#[tokio::test]
+async fn the_new_reads_are_get_only_and_with_logins_on_need_a_token() {
+    let a = app(options(&with_history()));
+    for uri in [
+        "/api/graphs/acts",
+        "/api/graphs/relations",
+        "/api/graphs/diff",
+        "/api/engine/shacl-capability",
+    ] {
+        let r = post(&a, uri).await;
+        assert_eq!(
+            (r.status, r.headers["allow"].to_str().unwrap()),
+            (StatusCode::METHOD_NOT_ALLOWED, "GET"),
+            "{uri}"
+        );
+    }
+    let o = app(oauth_options().await);
+    for uri in [
+        "/api/graphs/acts?iri=urn:g",
+        "/api/graphs/relations",
+        "/api/graphs/diff?a=urn:g&b=urn:h",
+        "/api/engine/shacl-capability",
+    ] {
+        assert_eq!(get(&o, uri).await.status, StatusCode::UNAUTHORIZED, "{uri}");
+    }
+    let token = format!("Bearer {}", testkeys::sign(&testkeys::claims()));
+    let r = ask(
+        &o,
+        "GET",
+        "/api/engine/shacl-capability",
+        &[("authorization", &token)],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn with_logins_on_a_write_from_either_face_declares_the_callers_subject_to_the_engine() {
+    let (mut o, b) = options_with_tools(vec![value("1"), value("2"), value("1"), value("2")]);
+    o.auth = oauth_options().await.auth;
+    let a = app(o);
+    let token = format!("Bearer {}", testkeys::sign(&testkeys::claims()));
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/call/write")
+        .header("host", "127.0.0.1:3301")
+        .header("content-type", "application/json")
+        .header("authorization", &token)
+        .body(Body::from("{}"))
+        .unwrap();
+    assert_eq!(
+        a.clone().oneshot(req).await.unwrap().status(),
+        StatusCode::OK
+    );
+    let (_, j, _) = mcp(
+        &a,
+        json!({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "pgrdf_write", "arguments": {}}}),
+        &[("authorization", &token)],
+    )
+    .await;
+    assert_eq!(j["result"]["isError"], json!(false), "{j}");
+    let own: Vec<String> = b.sent().into_iter().skip(3).collect();
+    assert_eq!(own.len(), 4);
+    for s in &own {
+        assert!(s.contains("set local pgrdf.agent = 'user-1';\n"), "{s}");
+        assert!(
+            s.contains("set local pgrdf.harness = 'pgrdf-web-console/"),
+            "{s}"
+        );
+    }
+}

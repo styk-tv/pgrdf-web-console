@@ -30,9 +30,10 @@ use tokio_util::sync::CancellationToken;
 use super::agents::{Agents, McpOptions, SwitchRule};
 use super::calls::Calls;
 use super::feed_follower::{FeedSource, Follower};
+use super::relations_cache::RelationsCache;
 use super::summary_cache::SummaryCache;
 use crate::core::engine::ShapePart;
-use crate::core::gate::{Core, key_of};
+use crate::core::gate::{ACTS_DEFAULT, ACTS_MAX, Core, key_of};
 use crate::core::outcome::{Outcome, Refusal};
 
 /// Nothing larger than this goes to the UI unless the user asked for it.
@@ -46,6 +47,7 @@ pub struct Api {
     feed_interval_ms: u64,
     shape_auto_max_triples: u64,
     cache: Mutex<SummaryCache>,
+    relations: Mutex<RelationsCache>,
     /// graph id → shape parts being computed now
     computing: Mutex<HashMap<i64, usize>>,
     events: broadcast::Sender<(String, String)>,
@@ -135,6 +137,7 @@ impl Api {
             feed_interval_ms,
             shape_auto_max_triples,
             cache: Mutex::new(SummaryCache::new(SUMMARY_GRAPHS)),
+            relations: Mutex::new(RelationsCache::new()),
             computing: Mutex::default(),
             calls: Calls::new(events.clone()),
             mcp: Agents::new(events.clone(), mcp.exposed),
@@ -217,6 +220,16 @@ impl Api {
             &self.door,
             "missing argument",
             &format!("the '{name}' query parameter is required"),
+            None,
+        )
+    }
+
+    fn invalid(&self, message: &str) -> Response {
+        refuse(
+            StatusCode::BAD_REQUEST,
+            &self.door,
+            "invalid argument",
+            message,
             None,
         )
     }
@@ -345,25 +358,7 @@ impl Api {
             }
         }
 
-        struct Computing<'a>(&'a Api, i64);
-        impl Drop for Computing<'_> {
-            fn drop(&mut self) {
-                if let Ok(mut c) = self.0.computing.lock() {
-                    match c.get(&self.1).copied() {
-                        Some(n) if n > 1 => {
-                            c.insert(self.1, n - 1);
-                        }
-                        _ => {
-                            c.remove(&self.1);
-                        }
-                    }
-                }
-            }
-        }
-        if let Ok(mut c) = self.computing.lock() {
-            *c.entry(key.graph_id).or_default() += 1;
-        }
-        let _computing = Computing(&self, key.graph_id);
+        let _computing = Computing::start(&self, key.graph_id);
 
         let computed = self.core.shape_part(&iri, &part, &ct).await;
         let Some(rows) = computed.data().cloned() else {
@@ -394,6 +389,150 @@ impl Api {
         self.send(&out, &[])
     }
 
+    /// The class map of one graph (`part=links`), kept like the summary's parts: for exactly
+    /// the content it was computed on.
+    async fn links_route(
+        self: Arc<Self>,
+        iri: String,
+        force: bool,
+        ct: CancellationToken,
+    ) -> Response {
+        let before = self.core.row(&iri, &ct).await;
+        let Some(row) = before.data() else {
+            return self.send(&before, &[]);
+        };
+        let Some(key) = key_of(row) else {
+            return self.send(&before, &[]);
+        };
+        let num = |k: &str| row.get(k).and_then(Value::as_i64).unwrap_or(0);
+        let triples = num("asserted") + num("inferred");
+        let heavy = triples as u64 > self.shape_auto_max_triples;
+        let reply = |map: &crate::core::engine::ClassMap,
+                     computed_at: &str,
+                     stored: bool,
+                     from_cache: bool| {
+            Outcome::result(
+                &self.door,
+                json!({"iri": iri, "part": "links", "links": map.links, "subclass": map.subclass,
+                       "declared": map.declared, "truncated": map.truncated,
+                       "limits": {"links": crate::core::gate::CLASS_MAP_LINKS,
+                                  "subclass": crate::core::emissions::CLASS_MAP_SUBCLASS,
+                                  "declared": crate::core::emissions::CLASS_MAP_DECLARED},
+                       "triples": triples, "heavy": heavy, "computed_at": computed_at,
+                       "change_seq": key.change_seq, "stored": stored, "from_cache": from_cache}),
+            )
+        };
+        if !force && let Some(have) = self.cache.lock().ok().and_then(|c| c.links(&key)) {
+            return self.send(&reply(&have.map, &have.computed_at, true, true), &[]);
+        }
+        let _computing = Computing::start(&self, key.graph_id);
+        let computed = self.core.class_map(&iri, &ct).await;
+        let Some(map) = computed.data().cloned() else {
+            return self.send(&computed, &[]);
+        };
+        if ct.is_cancelled() {
+            return self.send(&computed, &[]);
+        }
+        let after = self.core.row(&iri, &ct).await;
+        let computed_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        let same = after.data().and_then(key_of).as_ref() == Some(&key);
+        let stored = same
+            && self
+                .cache
+                .lock()
+                .map(|mut c| c.store_links(&key, map.clone(), &computed_at))
+                .unwrap_or(false);
+        self.send(&reply(&map, &computed_at, stored, false), &[])
+    }
+
+    async fn acts_route(
+        self: Arc<Self>,
+        iri: String,
+        after: Option<i64>,
+        max: u32,
+        ct: CancellationToken,
+    ) -> Response {
+        let out = self.core.acts(&iri, after, max, &ct).await;
+        self.send(&out, &[])
+    }
+
+    /// Every listed graph's relations to other graphs and its newest verdict, from the
+    /// engine's act record. Only graphs with a new act since the last read are read again.
+    async fn relations_route(self: Arc<Self>, ct: CancellationToken) -> Response {
+        let heads = self.core.act_heads(&ct).await;
+        let Some(heads) = heads.data().cloned() else {
+            return self.send(&heads, &[]);
+        };
+        let now = std::time::Instant::now();
+        let stale = self
+            .relations
+            .lock()
+            .map(|mut c| c.stale(&heads, now))
+            .unwrap_or_default();
+        if !stale.is_empty() {
+            let read = self.core.relations(&stale, &ct).await;
+            let Some(read) = read.data().cloned() else {
+                return self.send(&read, &[]);
+            };
+            if let Ok(mut c) = self.relations.lock() {
+                c.store(&heads, read, now);
+            }
+        } else if let Ok(mut c) = self.relations.lock() {
+            c.store(&heads, vec![], now);
+        }
+        let names: HashMap<i64, &str> =
+            heads.iter().map(|h| (h.graph_id, h.iri.as_str())).collect();
+        let name_of = |v: &mut Value| {
+            let other = v.get("other_id").and_then(Value::as_i64);
+            v["other_iri"] = json!(other.and_then(|o| names.get(&o).copied()));
+        };
+        let cache = self.relations.lock().ok();
+        let graphs: Vec<Value> = heads
+            .iter()
+            .map(|h| {
+                let r = cache.as_ref().and_then(|c| c.get(h.graph_id)).cloned();
+                let mut verdict = r.as_ref().and_then(|r| r.verdict.clone());
+                if let Some(v) = verdict.as_mut() {
+                    name_of(v);
+                }
+                let mut relations = r.map(|r| r.relations).unwrap_or_default();
+                relations.iter_mut().for_each(name_of);
+                json!({"iri": h.iri, "graph_id": h.graph_id, "last_act_id": h.last_act_id,
+                       "verdict": verdict, "relations": relations})
+            })
+            .collect();
+        drop(cache);
+        let key = heads.iter().filter_map(|h| h.last_act_id).max();
+        let out = Outcome::result(
+            &self.door,
+            json!({"key": key, "read": stale.len(), "graphs": graphs}),
+        );
+        self.send(&out, &[])
+    }
+
+    async fn capability_route(self: Arc<Self>, ct: CancellationToken) -> Response {
+        let out = self.core.shacl_capability(&ct).await.map(|rows| {
+            let mut by_kind: std::collections::BTreeMap<String, usize> = Default::default();
+            let mut by_verdict: std::collections::BTreeMap<String, usize> = Default::default();
+            for r in &rows {
+                let k = |f: &str| r.get(f).and_then(Value::as_str).unwrap_or("?").to_string();
+                *by_kind.entry(k("kind")).or_default() += 1;
+                *by_verdict.entry(k("verdict")).or_default() += 1;
+            }
+            json!({
+                "features": rows,
+                "counts": {"total": rows.len(), "by_kind": by_kind, "by_verdict": by_verdict},
+                "not_listed": "SPARQL-based constraint components (sh:ConstraintComponent with validators) have no row: they are not evaluated and pass with conforms true (pgRDF #191)",
+            })
+        });
+        self.send(&out, &[])
+    }
+
+    async fn diff_route(self: Arc<Self>, a: String, b: String, ct: CancellationToken) -> Response {
+        let out = self.core.diff_summary(&a, &b, &ct).await;
+        self.send(&out, &[])
+    }
+
     /// The feed is followed only while somebody listens.
     fn listen(self: &Arc<Self>) -> Listening {
         let mut l = self.listening.lock().expect("not poisoned");
@@ -407,7 +546,12 @@ impl Api {
                 let a = api.clone();
                 let mut follower = Follower::new(
                     source,
-                    Arc::new(move |changed| a.broadcast("inventory", json!({"changed": changed}))),
+                    Arc::new(move |changed: Option<Vec<String>>| {
+                        if let Ok(mut r) = a.relations.lock() {
+                            r.changed(changed.as_deref());
+                        }
+                        a.broadcast("inventory", json!({"changed": changed}))
+                    }),
                 );
                 loop {
                     tokio::select! {
@@ -457,6 +601,33 @@ impl Api {
     }
 }
 
+/// Says, for as long as it lives, that a shape part of this graph is being computed.
+struct Computing<'a>(&'a Api, i64);
+
+impl<'a> Computing<'a> {
+    fn start(api: &'a Api, graph_id: i64) -> Self {
+        if let Ok(mut c) = api.computing.lock() {
+            *c.entry(graph_id).or_default() += 1;
+        }
+        Computing(api, graph_id)
+    }
+}
+
+impl Drop for Computing<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut c) = self.0.computing.lock() {
+            match c.get(&self.1).copied() {
+                Some(n) if n > 1 => {
+                    c.insert(self.1, n - 1);
+                }
+                _ => {
+                    c.remove(&self.1);
+                }
+            }
+        }
+    }
+}
+
 struct Listening(Arc<Api>);
 
 impl Drop for Listening {
@@ -502,8 +673,18 @@ fn methods(path: &str) -> Option<&'static [&'static str]> {
         return Some(&["GET", "DELETE"]);
     }
     Some(match path {
-        "/api/health" | "/api/door" | "/api/capabilities" | "/api/calls" | "/api/graphs"
-        | "/api/graphs/glance" | "/api/events" | "/api/mcp" => &["GET"],
+        "/api/health"
+        | "/api/door"
+        | "/api/capabilities"
+        | "/api/calls"
+        | "/api/graphs"
+        | "/api/graphs/glance"
+        | "/api/events"
+        | "/api/mcp"
+        | "/api/graphs/acts"
+        | "/api/graphs/relations"
+        | "/api/graphs/diff"
+        | "/api/engine/shacl-capability" => &["GET"],
         "/api/graphs/shape" | "/api/mcp/exposure" => &["POST"],
         _ => return None,
     })
@@ -682,10 +863,74 @@ pub async fn handle(State(api): State<Arc<Api>>, req: Request) -> Response {
                 });
             };
             let force = query.get("force").map(String::as_str) == Some("1");
+            if part == "links" {
+                return run(Box::pin(api.clone().links_route(
+                    iri.clone(),
+                    force,
+                    ct.clone(),
+                )))
+                .await;
+            }
             run(Box::pin(api.clone().shape_route(
                 iri.clone(),
                 part.clone(),
                 force,
+                ct.clone(),
+            )))
+            .await
+        }
+        "/api/graphs/acts" => {
+            let Some(iri) = query.get("iri").filter(|s| !s.is_empty()) else {
+                return api.missing("iri");
+            };
+            let max = match query.get("max").filter(|s| !s.is_empty()) {
+                None => ACTS_DEFAULT,
+                Some(m) => match m.parse::<u32>() {
+                    Ok(n) if (1..=ACTS_MAX).contains(&n) => n,
+                    _ => {
+                        return api.invalid(&format!(
+                            "max is how many acts one page holds, a whole number from 1 to {ACTS_MAX}, got '{m}'"
+                        ));
+                    }
+                },
+            };
+            let after = match query.get("after").filter(|s| !s.is_empty()) {
+                None => None,
+                Some(a) => match a.parse::<i64>() {
+                    Ok(n) if n > 0 => Some(n),
+                    _ => {
+                        return api.invalid(&format!(
+                            "after is the act id a page ends at (the 'next' of the page before), got '{a}'"
+                        ));
+                    }
+                },
+            };
+            run(Box::pin(api.clone().acts_route(
+                iri.clone(),
+                after,
+                max,
+                ct.clone(),
+            )))
+            .await
+        }
+        "/api/graphs/relations" => run(Box::pin(api.clone().relations_route(ct.clone()))).await,
+        "/api/engine/shacl-capability" => {
+            run(Box::pin(api.clone().capability_route(ct.clone()))).await
+        }
+        "/api/graphs/diff" => {
+            let (Some(a), Some(b)) = (
+                query.get("a").filter(|s| !s.is_empty()),
+                query.get("b").filter(|s| !s.is_empty()),
+            ) else {
+                return api.missing(if query.get("a").is_none_or(|s| s.is_empty()) {
+                    "a"
+                } else {
+                    "b"
+                });
+            };
+            run(Box::pin(api.clone().diff_route(
+                a.clone(),
+                b.clone(),
                 ct.clone(),
             )))
             .await
@@ -795,13 +1040,13 @@ impl Api {
             cap.as_ref().map_or(name.as_str(), |c| c.name.as_str()),
             cap.as_ref().map(|c| c.budget_s),
             "api",
-            who,
+            who.clone(),
         );
         let long = cap.as_ref().is_some_and(|c| c.long);
         let api = self.clone();
         let t = token.clone();
         let task = tokio::spawn(async move {
-            let outcome = api.core.call(&name, &args, &t).await;
+            let outcome = api.core.call_as(&name, &args, &t, None, who).await;
             let unreachable = outcome.unreachable();
             (api.calls.finish(n, outcome), unreachable)
         });

@@ -105,6 +105,18 @@ pub struct Call {
     /// Set when the caller asked to hear each step.
     pub progress: Option<Progress>,
     steps: f64,
+    /// Who the caller is, when logins are on: the token's subject. Declared to the engine
+    /// on a writing call, so its acts name it.
+    pub agent: Option<String>,
+}
+
+/// The longest declared-identity value pgRDF takes (`pgrdf.harness` and its four siblings).
+pub const DECLARED_MAX_BYTES: usize = 128;
+
+/// Whether pgRDF would take this as a declared-identity value: at most 128 bytes, no
+/// control characters. A value it would refuse is not sent: the write would fail with it.
+pub fn declarable(v: &str) -> bool {
+    v.len() <= DECLARED_MAX_BYTES && !v.chars().any(char::is_control)
 }
 
 pub fn invalid(message: impl Into<String>) -> PolicyRefusal {
@@ -129,7 +141,38 @@ impl Call {
             sent_cancel: false,
             progress: None,
             steps: 0.0,
+            agent: None,
         }
+    }
+
+    /// On a writing call, the declared identity pgRDF copies into the record of every act
+    /// the statement makes (LIB 0.6.44 §1.8, §10): this console as the harness, the caller's
+    /// subject as the agent when logins are on. All five are set on every transaction, as the
+    /// engine asks of a server whose connections serve many callers. `set local` lasts for the
+    /// statement's own transaction; nothing is left on the pooled connection. A read sets
+    /// nothing: it records no act. Engines before 0.6.41 take the names as plain settings and
+    /// ignore them.
+    pub fn declared_prefix(&self) -> String {
+        if !self.record.as_ref().is_some_and(|r| r.writes) {
+            return String::new();
+        }
+        let quote = |v: &str| format!("'{}'", v.replace('\'', "''"));
+        let harness = format!("{}/{}", crate::core::gate::CORE_NAME, self.env.version);
+        let harness = if declarable(&harness) {
+            harness
+        } else {
+            String::new()
+        };
+        let agent = self
+            .agent
+            .as_deref()
+            .filter(|a| declarable(a))
+            .unwrap_or("");
+        format!(
+            "set local pgrdf.harness = {};\nset local pgrdf.agent = {};\nset local pgrdf.workspace = '';\nset local pgrdf.thread = '';\nset local pgrdf.on_behalf_of = '';\n",
+            quote(&harness),
+            quote(agent)
+        )
     }
 
     /// Tells a caller that asked for progress what was just done. Each report is the next
@@ -254,7 +297,12 @@ impl Call {
     /// statement, as JSON when it parses. Engine errors come back unwrapped, so the caller
     /// can read their SQLSTATE; a lost connection is tried once more on a fresh one.
     pub async fn q(&mut self, sql: &str, vars: &[(&str, &str)]) -> Result<Value, Failure> {
-        let text = format!("{}{}", self.budget_prefix()?, interpolate(sql, vars)?);
+        let text = format!(
+            "{}{}{}",
+            self.budget_prefix()?,
+            self.declared_prefix(),
+            interpolate(sql, vars)?
+        );
         for attempt in 0..2 {
             self.ensure_session().await?;
             let session = self.session.as_mut().expect("just ensured");
@@ -307,7 +355,12 @@ impl Call {
         sql: &str,
         vars: &[(&str, &str)],
     ) -> Result<Vec<Option<String>>, Failure> {
-        let text = format!("{}{}", self.budget_prefix()?, interpolate(sql, vars)?);
+        let text = format!(
+            "{}{}{}",
+            self.budget_prefix()?,
+            self.declared_prefix(),
+            interpolate(sql, vars)?
+        );
         self.ensure_session().await?;
         let session = self.session.as_mut().expect("just ensured");
         let canceller = session.canceller();

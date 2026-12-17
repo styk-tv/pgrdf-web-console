@@ -320,6 +320,18 @@ impl Toolkit {
         ct: &CancellationToken,
         progress: Option<call::Progress>,
     ) -> Outcome<Value> {
+        self.call_as(name, raw, ct, progress, None).await
+    }
+
+    /// As `call_with`, for `agent` (a token's subject): a write declares it to the engine.
+    pub async fn call_as(
+        &self,
+        name: &str,
+        raw: &Map<String, Value>,
+        ct: &CancellationToken,
+        progress: Option<call::Progress>,
+        agent: Option<String>,
+    ) -> Outcome<Value> {
         let Some(t) = self.find(name).cloned() else {
             return self.envelope(
                 &PolicyRefusal::new(
@@ -335,7 +347,7 @@ impl Toolkit {
             Err(f) => return self.envelope(&f),
         };
         if !t.long {
-            return self.run(&t, &args, ct, progress).await;
+            return self.run(&t, &args, ct, progress, agent).await;
         }
         let _turn = tokio::select! {
             turn = self.long_lane.lock() => turn,
@@ -345,7 +357,7 @@ impl Toolkit {
                 );
             }
         };
-        self.run(&t, &args, ct, progress).await
+        self.run(&t, &args, ct, progress, agent).await
     }
 
     async fn run(
@@ -354,10 +366,12 @@ impl Toolkit {
         args: &Args,
         ct: &CancellationToken,
         progress: Option<call::Progress>,
+        agent: Option<String>,
     ) -> Outcome<Value> {
         let shared = self.shared.lock().map(|s| s.clone()).unwrap_or_default();
         let mut call = Call::new(self.backend.clone(), shared, self.env.clone(), ct.clone());
         call.progress = progress;
+        call.agent = agent;
         let r = self.guarded(t, args, &mut call).await;
         let failed = r.is_err();
         let (done, writes) = call

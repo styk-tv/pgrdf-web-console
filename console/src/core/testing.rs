@@ -214,7 +214,8 @@ use std::collections::HashMap;
 use serde_json::{Value, json};
 
 use super::engine::{
-    Engine, EngineIdentity, FeedRow, ListAnswer, ReadOpts, Row, RowAnswer, ShapePart, Triple,
+    ClassMap, Engine, EngineIdentity, FeedRow, ListAnswer, ReadOpts, Row, RowAnswer, ShapePart,
+    Triple,
 };
 use super::outcome::Failure;
 
@@ -262,7 +263,25 @@ pub struct EngineCalls {
     pub sample: Vec<(u32, u64)>,
     pub shape: Vec<(String, ShapePart, u32)>,
     pub feed: Vec<(Option<String>, Option<String>, u32)>,
+    pub acts: Vec<(i64, Option<i64>, u32)>,
+    pub relations: Vec<Vec<i64>>,
+    pub class_map: Vec<(String, u32)>,
+    pub shacl_capability: usize,
+    pub diff: Vec<(i64, i64)>,
     pub closed: usize,
+}
+
+/// An act row as `graph_acts` gives it.
+pub fn act_row(act_id: i64, act: &str, detail: Value) -> Row {
+    match json!({
+        "act_id": act_id, "act": act, "at": "2026-12-16T22:00:00+00:00",
+        "session_role": "pgrdf_mcp__test", "acting_role": "pgrdf_mcp__test",
+        "application_name": "pgrdf-web-console", "requester": null, "workspace": null,
+        "agent": null, "thread": null, "on_behalf_of": null, "harness": null, "detail": detail
+    }) {
+        Value::Object(m) => m,
+        _ => unreachable!(),
+    }
 }
 
 /// Everything a fake engine answers. Tests change it between calls.
@@ -286,6 +305,12 @@ pub struct EngineState {
     /// Called while a shape is being computed: lets a test change the graph mid-computation.
     pub during_shape: Option<ShapeHook>,
     pub feed: VecDeque<Result<Vec<FeedRow>, Failure>>,
+    /// Every act by graph id, oldest first, as the act record holds them.
+    pub acts: HashMap<i64, Vec<Row>>,
+    pub acts_failure: Option<Failure>,
+    pub class_map: Result<ClassMap, Failure>,
+    pub shacl_capability: Result<Vec<Row>, Failure>,
+    pub diff: Result<Value, Failure>,
 }
 
 impl Default for EngineState {
@@ -303,6 +328,11 @@ impl Default for EngineState {
             shape_hangs: false,
             during_shape: None,
             feed: VecDeque::new(),
+            acts: HashMap::new(),
+            acts_failure: None,
+            class_map: Ok(ClassMap::default()),
+            shacl_capability: Ok(vec![]),
+            diff: Ok(json!({})),
         }
     }
 }
@@ -442,6 +472,89 @@ impl Engine for FakeEngine {
             .feed
             .pop_front()
             .unwrap_or_else(|| Ok(vec![]))
+    }
+    async fn acts(
+        &self,
+        graph_id: i64,
+        before: Option<i64>,
+        max: u32,
+        _o: &ReadOpts,
+    ) -> Result<Vec<Row>, Failure> {
+        self.calls
+            .lock()
+            .unwrap()
+            .acts
+            .push((graph_id, before, max));
+        let s = self.state.lock().unwrap();
+        if let Some(f) = &s.acts_failure {
+            return Err(f.clone());
+        }
+        let id = |r: &Row| r.get("act_id").and_then(Value::as_i64).unwrap_or(0);
+        let mut rows: Vec<Row> = s
+            .acts
+            .get(&graph_id)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|r| before.is_none_or(|b| id(r) < b))
+            .collect();
+        rows.sort_by_key(|r| -id(r));
+        rows.truncate(max as usize);
+        Ok(rows)
+    }
+    async fn relations(&self, graph_ids: &[i64], _o: &ReadOpts) -> Result<Vec<Row>, Failure> {
+        self.calls
+            .lock()
+            .unwrap()
+            .relations
+            .push(graph_ids.to_vec());
+        let s = self.state.lock().unwrap();
+        if let Some(f) = &s.acts_failure {
+            return Err(f.clone());
+        }
+        let id = |r: &Row| r.get("act_id").and_then(Value::as_i64).unwrap_or(0);
+        Ok(graph_ids
+            .iter()
+            .map(|g| {
+                // The newest per kind and other graph, like the engine's statement.
+                let mut all = s.acts.get(g).cloned().unwrap_or_default();
+                all.sort_by_key(|r| -id(r));
+                let mut seen = std::collections::HashSet::new();
+                let picked: Vec<Row> = all
+                    .into_iter()
+                    .filter(|r| {
+                        let act = r.get("act").and_then(Value::as_str).unwrap_or_default();
+                        let d = r.get("detail").cloned().unwrap_or(Value::Null);
+                        let other = match act {
+                            "validate" => d.get("shapes_graph_id").cloned(),
+                            "carve" | "copy" | "move" => d.get("from").cloned(),
+                            _ => None,
+                        };
+                        other.is_some_and(|o| seen.insert((act.to_string(), o.to_string())))
+                    })
+                    .collect();
+                match json!({"graph_id": g, "acts": picked}) {
+                    Value::Object(m) => m,
+                    _ => unreachable!(),
+                }
+            })
+            .collect())
+    }
+    async fn class_map(&self, iri: &str, limit: u32, _o: &ReadOpts) -> Result<ClassMap, Failure> {
+        self.calls
+            .lock()
+            .unwrap()
+            .class_map
+            .push((iri.to_string(), limit));
+        self.state.lock().unwrap().class_map.clone()
+    }
+    async fn shacl_capability(&self, _o: &ReadOpts) -> Result<Vec<Row>, Failure> {
+        self.calls.lock().unwrap().shacl_capability += 1;
+        self.state.lock().unwrap().shacl_capability.clone()
+    }
+    async fn diff_summary(&self, a: i64, b: i64, _o: &ReadOpts) -> Result<Value, Failure> {
+        self.calls.lock().unwrap().diff.push((a, b));
+        self.state.lock().unwrap().diff.clone()
     }
     fn on_new_connection(&self, f: Arc<dyn Fn() + Send + Sync>) {
         self.listeners.lock().unwrap().push(f);

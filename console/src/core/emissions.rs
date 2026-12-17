@@ -12,7 +12,8 @@ use serde_json::{Map, Value};
 use super::config::Posture;
 use super::door::{Door, Vars};
 use super::engine::{
-    Engine, EngineIdentity, FeedRow, ListAnswer, ReadOpts, Row, RowAnswer, ShapePart, Triple,
+    ClassMap, Engine, EngineIdentity, FeedRow, ListAnswer, ReadOpts, Row, RowAnswer, ShapePart,
+    Triple,
 };
 use super::outcome::{DbError, Failure};
 
@@ -20,6 +21,8 @@ use super::outcome::{DbError, Failure};
 // after the first write through a full-posture door, so a read never assumes it and
 // never creates it.
 const LEDGER: &str = "pgrdf_mcp.ledger";
+/// The most relations kept per graph: the newest, one per kind of act and other graph.
+pub const RELATIONS_PER_GRAPH: u32 = 50;
 
 pub struct Emissions {
     door: Door,
@@ -142,6 +145,87 @@ struct Counted {
     #[serde(alias = "c", alias = "p")]
     term: Option<String>,
     n: Option<Value>,
+}
+
+#[derive(serde::Deserialize)]
+struct ClassMapRaw {
+    links: Vec<LinkRow>,
+    subclass: Vec<SubRow>,
+    declared: Vec<DeclRow>,
+}
+#[derive(serde::Deserialize)]
+struct LinkRow {
+    c1: Option<String>,
+    p: Option<String>,
+    c2: Option<String>,
+    n: Option<Value>,
+}
+#[derive(serde::Deserialize)]
+struct SubRow {
+    c: Option<String>,
+    sup: Option<String>,
+}
+#[derive(serde::Deserialize)]
+struct DeclRow {
+    p: Option<String>,
+    d: Option<String>,
+    r: Option<String>,
+}
+
+const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+const RDFS_SUBCLASS: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
+const RDFS_DOMAIN: &str = "http://www.w3.org/2000/01/rdf-schema#domain";
+const RDFS_RANGE: &str = "http://www.w3.org/2000/01/rdf-schema#range";
+/// Classes every resource has under a reasoner. They say nothing about the data's shape and
+/// would fill every row of a class map of a materialised graph, so the map leaves them out.
+const UNIVERSAL_CLASSES: [&str; 2] = [
+    "http://www.w3.org/2002/07/owl#Thing",
+    "http://www.w3.org/2000/01/rdf-schema#Resource",
+];
+/// How many rows of each list the class map takes at most.
+pub const CLASS_MAP_SUBCLASS: u32 = 500;
+pub const CLASS_MAP_DECLARED: u32 = 500;
+
+/// One property's declared domains and ranges as `[property, domain, range]` rows: every
+/// domain with every range, or one side alone where the other is not declared.
+fn pair_declared(rows: Vec<DeclRow>) -> Vec<(String, Option<String>, Option<String>)> {
+    let mut order: Vec<String> = vec![];
+    let mut by_p: std::collections::HashMap<String, (Vec<String>, Vec<String>)> =
+        std::collections::HashMap::new();
+    for r in rows {
+        let Some(p) = r.p else { continue };
+        let e = by_p.entry(p.clone()).or_insert_with(|| {
+            order.push(p.clone());
+            (vec![], vec![])
+        });
+        if let Some(d) = r.d
+            && !e.0.contains(&d)
+        {
+            e.0.push(d);
+        }
+        if let Some(rg) = r.r
+            && !e.1.contains(&rg)
+        {
+            e.1.push(rg);
+        }
+    }
+    let mut out = vec![];
+    for p in order {
+        let (ds, rs) = by_p.remove(&p).unwrap_or_default();
+        match (ds.is_empty(), rs.is_empty()) {
+            (false, false) => {
+                for d in &ds {
+                    for r in &rs {
+                        out.push((p.clone(), Some(d.clone()), Some(r.clone())));
+                    }
+                }
+            }
+            (false, true) => out.extend(ds.into_iter().map(|d| (p.clone(), Some(d), None))),
+            (true, false) => out.extend(rs.into_iter().map(|r| (p.clone(), None, Some(r)))),
+            (true, true) => {}
+        }
+    }
+    out
 }
 
 fn count_of(v: &Option<Value>) -> i64 {
@@ -296,6 +380,156 @@ from pgrdf.graph_act_feed({}) with ordinality f;",
             args.join(", ")
         );
         shaped("feed", self.door.run(&sql, &vars, o).await?)
+    }
+
+    async fn acts(
+        &self,
+        graph_id: i64,
+        before: Option<i64>,
+        max: u32,
+        o: &ReadOpts,
+    ) -> Result<Vec<Row>, Failure> {
+        let below = before
+            .map(|b| format!("where a.act_id < {b}"))
+            .unwrap_or_default();
+        let sql = format!(
+            "/* console:acts */
+select coalesce(json_agg(row_to_json(a) order by a.act_id desc), '[]'::json) from (
+  select a.act_id, a.act, a.at, a.session_role, a.acting_role, a.application_name, a.requester,
+         a.workspace, a.agent, a.thread, a.on_behalf_of, a.harness, a.detail
+    from pgrdf.graph_acts({graph_id}::bigint) a {below}
+   order by a.act_id desc limit {max}) a;"
+        );
+        shaped("acts", self.door.run(&sql, &[], o).await?)
+    }
+
+    async fn relations(&self, graph_ids: &[i64], o: &ReadOpts) -> Result<Vec<Row>, Failure> {
+        if graph_ids.is_empty() {
+            return Ok(vec![]);
+        }
+        let ids = graph_ids
+            .iter()
+            .map(i64::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        // Per graph: the newest act of each kind per other graph (the shapes graph of a
+        // validation, the source of a carve, copy or move). The source of a move is recorded
+        // on the destination as `from`; the source's own row says `to` and the source is gone.
+        let sql = format!(
+            "/* console:relations */
+select coalesce(json_agg(json_build_object('graph_id', g.id, 'acts', (
+  select coalesce(json_agg(row_to_json(x) order by x.act_id desc), '[]'::json) from (
+    select y.* from (
+      select distinct on (a.act, coalesce(a.detail->>'shapes_graph_id', a.detail->>'from'))
+             a.act_id, a.act, a.at, a.session_role, a.acting_role, a.application_name, a.agent,
+             a.harness, a.detail
+        from pgrdf.graph_acts(g.id) a
+       where a.act = 'validate' or (a.act in ('carve', 'copy', 'move') and a.detail ? 'from')
+       order by a.act, coalesce(a.detail->>'shapes_graph_id', a.detail->>'from'), a.act_id desc) y
+    order by y.act_id desc limit {RELATIONS_PER_GRAPH}) x)) order by g.id), '[]'::json)
+from unnest('{{{ids}}}'::bigint[]) g(id);"
+        );
+        shaped("relations", self.door.run(&sql, &[], o).await?)
+    }
+
+    async fn class_map(&self, iri: &str, limit: u32, o: &ReadOpts) -> Result<ClassMap, Failure> {
+        let not_universal = |v: &str| {
+            UNIVERSAL_CLASSES
+                .iter()
+                .map(|c| format!("{v} != <{c}>"))
+                .collect::<Vec<_>>()
+                .join(" && ")
+        };
+        let links = format!(
+            "SELECT ?c1 ?p ?c2 (COUNT(*) AS ?n) WHERE {{ GRAPH <{iri}> {{ ?s ?p ?o . ?s a ?c1 . ?o a ?c2 . FILTER(?p != <{RDF_TYPE}> && {} && {}) }} }} GROUP BY ?c1 ?p ?c2 ORDER BY DESC(?n) LIMIT {}",
+            not_universal("?c1"),
+            not_universal("?c2"),
+            limit + 1
+        );
+        let subclass = format!(
+            "SELECT ?c ?sup WHERE {{ GRAPH <{iri}> {{ ?c <{RDFS_SUBCLASS}> ?sup . FILTER(?c != ?sup && {}) }} }} LIMIT {}",
+            not_universal("?sup"),
+            CLASS_MAP_SUBCLASS + 1
+        );
+        let declared = format!(
+            "SELECT ?p ?d ?r WHERE {{ GRAPH <{iri}> {{ {{ ?p <{RDFS_DOMAIN}> ?d }} UNION {{ ?p <{RDFS_RANGE}> ?r }} }} }} LIMIT {}",
+            CLASS_MAP_DECLARED + 1
+        );
+        let part = |var: &str, cap: u32| {
+            format!(
+                "(select coalesce(json_agg(r.sparql), '[]'::json) from (select * from pgrdf.sparql(:'{var}') limit {}) r)",
+                cap + 1
+            )
+        };
+        let sql = format!(
+            "/* console:class-map */\nselect json_build_object('links', {}, 'subclass', {}, 'declared', {});",
+            part("ql", limit),
+            part("qs", CLASS_MAP_SUBCLASS),
+            part("qd", CLASS_MAP_DECLARED)
+        );
+        let raw: ClassMapRaw = shaped(
+            "class-map",
+            self.door
+                .run(
+                    &sql,
+                    &[("ql", &links), ("qs", &subclass), ("qd", &declared)],
+                    o,
+                )
+                .await?,
+        )?;
+        let mut truncated = vec![];
+        let mut cut = |name: &str, len: usize, cap: u32| {
+            if len > cap as usize {
+                truncated.push(name.to_string());
+            }
+        };
+        cut("links", raw.links.len(), limit);
+        cut("subclass", raw.subclass.len(), CLASS_MAP_SUBCLASS);
+        let declared_rows = raw.declared.len();
+        cut("declared", declared_rows, CLASS_MAP_DECLARED);
+        let mut declared = pair_declared(
+            raw.declared
+                .into_iter()
+                .take(CLASS_MAP_DECLARED as usize)
+                .collect(),
+        );
+        declared.truncate(CLASS_MAP_DECLARED as usize);
+        Ok(ClassMap {
+            links: raw
+                .links
+                .into_iter()
+                .take(limit as usize)
+                .map(|l| {
+                    (
+                        l.c1.unwrap_or_default(),
+                        l.p.unwrap_or_default(),
+                        l.c2.unwrap_or_default(),
+                        count_of(&l.n),
+                    )
+                })
+                .collect(),
+            subclass: raw
+                .subclass
+                .into_iter()
+                .take(CLASS_MAP_SUBCLASS as usize)
+                .filter_map(|r| Some((r.c?, r.sup?)))
+                .collect(),
+            declared,
+            truncated,
+        })
+    }
+
+    async fn shacl_capability(&self, o: &ReadOpts) -> Result<Vec<Row>, Failure> {
+        let sql = "/* console:shacl-capability */
+select coalesce(json_agg(row_to_json(c)), '[]'::json) from pgrdf.shacl_capability() c;";
+        shaped("shacl-capability", self.door.run(sql, &[], o).await?)
+    }
+
+    async fn diff_summary(&self, a: i64, b: i64, o: &ReadOpts) -> Result<Value, Failure> {
+        let sql = format!(
+            "/* console:diff-summary */\nselect pgrdf.graph_diff_summary({a}::bigint, {b}::bigint)::json;"
+        );
+        self.door.run(&sql, &[], o).await
     }
 
     fn on_new_connection(&self, f: Arc<dyn Fn() + Send + Sync>) {
@@ -528,6 +762,150 @@ mod tests {
             matches!(f, Failure::Db(DbError { code: None, .. })),
             "{f:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_graphs_acts_are_read_newest_first_through_graph_acts_by_id_below_a_cursor() {
+        let b = FakeBackend::new([value(r#"[{"act_id":9,"act":"load","detail":{}}]"#)]);
+        let rows = emissions(&b, Posture::Full)
+            .acts(7, Some(12), 51, &o())
+            .await
+            .unwrap();
+        assert_eq!(rows[0]["act_id"], json!(9));
+        let sql = &b.sent()[0];
+        for part in [
+            "/* console:acts */",
+            "pgrdf.graph_acts(7::bigint)",
+            "where a.act_id < 12",
+            "order by a.act_id desc limit 51",
+        ] {
+            assert!(sql.contains(part), "{part} missing from {sql}");
+        }
+        assert!(
+            !sql.contains("_pgrdf_graph_acts"),
+            "never the private table"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_first_page_of_acts_has_no_cursor() {
+        let b = FakeBackend::new([value("[]")]);
+        emissions(&b, Posture::Full)
+            .acts(7, None, 5, &o())
+            .await
+            .unwrap();
+        assert!(!b.sent()[0].contains("act_id <"), "{}", b.sent()[0]);
+    }
+
+    #[tokio::test]
+    async fn relations_are_one_statement_over_the_given_graphs_newest_per_kind_and_other_graph() {
+        let b = FakeBackend::new([value(r#"[{"graph_id":7,"acts":[]}]"#)]);
+        let rows = emissions(&b, Posture::Full)
+            .relations(&[7, 8], &o())
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        let sql = &b.sent()[0];
+        for part in [
+            "/* console:relations */",
+            "unnest('{7,8}'::bigint[])",
+            "pgrdf.graph_acts(g.id)",
+            "distinct on (a.act, coalesce(a.detail->>'shapes_graph_id', a.detail->>'from'))",
+            "a.act in ('carve', 'copy', 'move') and a.detail ? 'from'",
+            "limit 50",
+        ] {
+            assert!(sql.contains(part), "{part} missing from {sql}");
+        }
+    }
+
+    #[tokio::test]
+    async fn relations_of_no_graph_ask_nothing() {
+        let b = FakeBackend::new([]);
+        assert!(
+            emissions(&b, Posture::Full)
+                .relations(&[], &o())
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(b.sent().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_class_map_is_three_sparql_reads_in_one_statement_scoped_and_capped() {
+        let b = FakeBackend::new([value(
+            &json!({
+                "links": [{"c1": "urn:A", "p": "urn:p", "c2": "urn:B", "n": "7"},
+                          {"c1": "urn:A", "p": "urn:q", "c2": "urn:A", "n": "2"},
+                          {"c1": "urn:B", "p": "urn:q", "c2": "urn:A", "n": "1"}],
+                "subclass": [{"c": "urn:A", "sup": "urn:B"}],
+                "declared": [{"p": "urn:p", "d": "urn:A", "r": null},
+                             {"p": "urn:p", "d": null, "r": "urn:B"},
+                             {"p": "urn:r", "d": null, "r": "urn:C"}]
+            })
+            .to_string(),
+        )]);
+        let m = emissions(&b, Posture::Full)
+            .class_map("urn:g", 2, &o())
+            .await
+            .unwrap();
+        assert_eq!(
+            m.links,
+            vec![
+                ("urn:A".into(), "urn:p".into(), "urn:B".into(), 7),
+                ("urn:A".into(), "urn:q".into(), "urn:A".into(), 2)
+            ]
+        );
+        assert_eq!(
+            m.truncated,
+            vec!["links".to_string()],
+            "3 rows came for a cap of 2"
+        );
+        assert_eq!(m.subclass, vec![("urn:A".into(), "urn:B".into())]);
+        assert_eq!(
+            m.declared,
+            vec![
+                ("urn:p".into(), Some("urn:A".into()), Some("urn:B".into())),
+                ("urn:r".into(), None, Some("urn:C".into()))
+            ],
+            "a domain and a range of one property pair up"
+        );
+        let sql = &b.sent()[0];
+        assert_eq!(b.sent().len(), 1);
+        for part in [
+            "/* console:class-map */",
+            "GRAPH <urn:g>",
+            "?s a ?c1 . ?o a ?c2",
+            "?p != <http://www.w3.org/1999/02/22-rdf-syntax-ns#type>",
+            "?c1 != <http://www.w3.org/2002/07/owl#Thing>",
+            "rdf-schema#subClassOf",
+            "rdf-schema#domain",
+            "LIMIT 3",
+        ] {
+            assert!(sql.contains(part), "{part} missing from {sql}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_shacl_capability_is_read_whole_from_the_engine() {
+        let b = FakeBackend::new([value(r#"[{"feature":"class","kind":"component"}]"#)]);
+        let rows = emissions(&b, Posture::Full)
+            .shacl_capability(&o())
+            .await
+            .unwrap();
+        assert_eq!(rows[0]["feature"], json!("class"));
+        assert!(b.sent()[0].contains("pgrdf.shacl_capability()"));
+    }
+
+    #[tokio::test]
+    async fn a_diff_summary_is_the_engines_by_graph_id() {
+        let b = FakeBackend::new([value(r#"{"ground":{"added":1}}"#)]);
+        let v = emissions(&b, Posture::Full)
+            .diff_summary(3, 4, &o())
+            .await
+            .unwrap();
+        assert_eq!(v["ground"]["added"], json!(1));
+        assert!(b.sent()[0].contains("pgrdf.graph_diff_summary(3::bigint, 4::bigint)"));
     }
 
     use crate::core::testing::Step;

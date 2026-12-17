@@ -3,5 +3,6 @@
 pub mod agents;
 pub mod calls;
 pub mod feed_follower;
+pub mod relations_cache;
 pub mod routes;
 pub mod summary_cache;
