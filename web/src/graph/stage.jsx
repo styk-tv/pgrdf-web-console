@@ -373,6 +373,9 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
     // pulls harder sideways, so the level grows down the screen instead of past its edges.
     const r = roomRef.current;
     const tall = r ? Math.min(3, Math.max(1, (r.y1 - r.y0) / Math.max(1, r.x1 - r.x0) / 0.6)) : 1;
+    // Boxes with a row (the class map's subclass tree) are drawn in rows, top-down.
+    const rows = Math.max(0, ...nodes.map((n) => n.layer ?? 0));
+    const rowY = (d) => (d.layer - rows / 2) * 120 * sp;
     const s = forceSimulation(nodes)
       .force("link", forceLink(links).id((d) => d.id)
         .distance((l) => sp * (l.target.kind === "graph" ? 12 + (l.target.w + l.source.w) / 4 : 30 + Math.sqrt(l.target.open ? l.target.count : 1) * 22))
@@ -382,7 +385,7 @@ export function Stage({ model, place = "catalog", selected, onSelect, onDouble, 
       .force("collide", forceCollide((d) => (d.kind === "graph" ? Math.max(d.w * 0.42, 24) + 3 * sp : d.w * 0.45 + 8 * sp)).strength(0.85).iterations(2))
       .force("boxes", forceBoxes(14 * sp, 0.7))
       .force("x", forceX(0).strength(0.035 * tall))
-      .force("y", forceY(0).strength(0.05 / tall))
+      .force("y", forceY((d) => (d.layer != null ? rowY(d) : 0)).strength((d) => (d.layer != null ? 0.2 : 0.05 / tall)))
       .velocityDecay(0.5)
       .alphaDecay(0.03)
       .alphaMin(0.004);

@@ -191,11 +191,34 @@ export function classMapModel(graph, part, counts = null, flag = null) {
       : `${ps.map((p) => `${short(p)}${e.kind === "uses" ? ` (${e.ps.get(p)} links)` : " (declared domain → range)"}`).join("\n")}`;
     edges.push({ id: `m:${e.kind}:${e.from}>${e.to}`, from: `class:${e.from}`, to: `class:${e.to}`, kind: e.kind === "uses" ? "rel" : e.kind === "decl" ? "rel decl" : "sub", p: ps[0], label, title });
   }
+  // The subclass tree reads top-down: each class a row below its superclass.
+  const layers = subLayers(edges);
+  for (const n of nodes) if (layers.has(n.id)) n.layer = layers.get(n.id);
   sizeNodes(nodes);
   return {
     key: `map:${g.iri}:${nodes.length}:${edges.length}:${flag?.sig || ""}`, nodes, edges,
     left: all.length - kept.size, truncated: part?.truncated || [],
   };
+}
+
+/**
+ * Rows of the subclass tree: a class with no superclass drawn is row 0, a subclass one row
+ * below its deepest superclass. Only classes in the tree get a row; a cycle stops growing
+ * at MAX_LAYER.
+ */
+export const MAX_LAYER = 6;
+export function subLayers(edges) {
+  const sup = edges.filter((e) => e.kind === "sub");
+  const layer = new Map();
+  for (const e of sup) { layer.set(e.from, 0); layer.set(e.to, 0); }
+  for (let pass = 0, moved = true; moved && pass <= MAX_LAYER; pass++) {
+    moved = false;
+    for (const e of sup) {
+      const want = Math.min(MAX_LAYER, layer.get(e.to) + 1);
+      if (layer.get(e.from) < want) { layer.set(e.from, want); moved = true; }
+    }
+  }
+  return layer;
 }
 
 // One class and the instances read for it.

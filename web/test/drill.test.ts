@@ -351,3 +351,13 @@ test('find by name: the words are escaped into the query, hits come labelled fir
   const hits = nameHits([{ s: 'urn:a', label: 'Alpha' }, { s: '_:b', label: 'blank' }, { s: 'urn:a', label: 'again' }], [{ s: 'urn:a' }, { s: 'urn:c' }]);
   assert.deepEqual(hits, [{ s: 'urn:a', label: 'Alpha' }, { s: 'urn:c', label: '' }]);
 });
+
+test('the subclass tree reads top-down: each class a row below its deepest superclass', async () => {
+  const { subLayers, MAX_LAYER } = await import('../src/graph/drill.js');
+  const sub = (from: string, to: string) => ({ from, to, kind: 'sub' });
+  const l = subLayers([sub('b', 'a'), sub('c', 'b'), sub('c', 'a'), sub('d', 'a'), { from: 'x', to: 'a', kind: 'rel' }]);
+  assert.deepEqual(Object.fromEntries(l), { a: 0, b: 1, c: 2, d: 1 });
+  // A cycle stops growing.
+  const cyc = subLayers([sub('p', 'q'), sub('q', 'p')]);
+  assert.ok(Math.max(...cyc.values()) <= MAX_LAYER);
+});
