@@ -7,6 +7,7 @@ import { catalogModel, graphsUnder, lifecycle, localName, namespaceOf, zoomPick 
 import { schemaModel, classMapModel, classModel, diffModel, diffBindings, nameQueries, nameHits, NAME_SCAN_MAX, iriModel, rowsModel, drillQueries, drillable, crumb, degreeMap, expandModel, settleFrontier, frontierOf, withInstances, INSTANCES_BESIDE, termWords, READING, EXPAND_SEEDS, INSTANCES, LINKS, trailFromSearch, trailToSearch, whereQueries, whereFrom, isIri } from "./drill.js";
 import { Stage } from "./stage.jsx";
 import { SECTION_HOPS, isolate, widen } from "./section.js";
+import { whereLine } from "./where.js";
 import { cardBelow, sheetHeight } from "./room.js";
 import { isAt, readVisited, remember, writeVisited } from "./visited.js";
 import { IMPORTS_LIMIT, importsFrom, importsQueries } from "./imports.js";
@@ -412,6 +413,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const [sectionState, setSection] = useState(null);
   const section = sectionState?.for === levelKey ? sectionState : null;
   const model = useMemo(() => isolate(fullModel, section), [fullModel, section]);
+  const where = useMemo(() => whereLine(level, fullModel, prefs.schemaView), [level, fullModel, prefs.schemaView]);
   const widenSection = useCallback(() => {
     const next = widen(section, selected);
     if (!next) { say("select a box first: o keeps it and what is near it"); return; }
@@ -613,7 +615,8 @@ export default function GraphApp({ chrome, theme, openInText }) {
 
   const measure = useCallback(() => {
     // Inside a graph the trail runs along the top: the stage starts below it.
-    const top = (inside || !!section) && !bare ? 78 : 52;
+    // Inside a graph the trail and the line under it sit above the drawing.
+    const top = (inside || !!section) && !bare ? 88 : 52;
     const small = innerWidth < 760;
     setPhone(small);
     setMiddling(!small && innerWidth < 1280);
@@ -1263,6 +1266,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
           {trail.length > 0 && <span className="hint">{drill.for === levelKey && drill.loading ? "reading…" : "↵ closer · ⌫ back"}</span>}
         </nav>
       )}
+      {trail.length > 0 && <div className="k-where" role="status" aria-live="polite">{where}</div>}
       {goto && (
         <div className="k-goto" role="dialog" aria-label="go to an IRI">
           <input className="field" autoFocus placeholder={focusGraph ? `paste an IRI, or type a name to find in ${crumb({ kind: "schema", graph: focusGraph })} · ↵   (Esc closes)` : "paste an IRI, then ↵   (Esc closes)"} value={goto.text}

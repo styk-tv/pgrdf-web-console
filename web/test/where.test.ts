@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { classModel, iriModel, schemaModel, withInstances } from '../src/graph/drill.js';
+import { whereLine } from '../src/graph/where.js';
+
+const P = 'http://example.org/p';
+const Q = 'http://example.org/q';
+
+test('the catalog and a level being read say nothing', () => {
+  assert.equal(whereLine(null, { nodes: [{ id: 'c' }], edges: [] }), '');
+  const reading = classModel('urn:g', 'urn:C', 5, null, 'reading…');
+  assert.equal(whereLine({ kind: 'class', graph: 'urn:g', cls: 'urn:C', count: 5 }, reading), '');
+});
+
+test('a term says its links out and in from the true counts, and what is hidden', () => {
+  const out = [{ p: P, o: 'urn:a' }, { p: P, o: 'urn:b' }, { p: Q, o: 'urn:c' }];
+  const inn = [{ p: P, s: 'urn:d' }];
+  const degrees = { out: new Map([[P, 14], [Q, 1]]), in: new Map([[P, 9]]) };
+  const m = iriModel('urn:g', 'urn:t', out, inn, '', degrees);
+  assert.equal(whereLine({ kind: 'iri', graph: 'urn:g', iri: 'urn:t' }, m), 'term · 15 links out, 9 in · 3 predicates', 'true counts win over the rows read');
+  const flag = Object.assign((p: string) => (p === Q ? 'hide' : 'show'), { sig: 'q' });
+  const hid = iriModel('urn:g', 'urn:t', out, inn, '', degrees, flag);
+  assert.equal(whereLine({ kind: 'iri', graph: 'urn:g', iri: 'urn:t' }, hid), 'term · 14 links out, 9 in · 2 predicates · 1 predicate hidden (1 link)');
+});
+
+test('a class says how many of its instances are drawn', () => {
+  const m = classModel('urn:g', 'urn:C', 60, [{ s: 'urn:a' }, { s: 'urn:b' }]);
+  assert.equal(whereLine({ kind: 'class', graph: 'urn:g', cls: 'urn:C', count: 60 }, m), 'class · 2 of 60 instances');
+  const one = classModel('urn:g', 'urn:C', null, [{ s: 'urn:a' }]);
+  assert.equal(whereLine({ kind: 'class', graph: 'urn:g', cls: 'urn:C' }, one), 'class · 1 instance');
+});
+
+test('the two lists count classes and predicates, and instances drawn beside a class', () => {
+  const m = schemaModel({ iri: 'urn:g' }, [['urn:A', 3], ['urn:B', 1]], [[P, 4]]);
+  assert.equal(whereLine({ kind: 'schema', graph: 'urn:g' }, m, 'lists'), 'two lists · 2 classes · 1 predicate');
+  const beside = withInstances(m, new Map([['urn:A', [{ s: 'urn:x' }, { s: 'urn:y' }]]]));
+  assert.equal(whereLine({ kind: 'schema', graph: 'urn:g' }, beside, 'map'), 'two lists · 2 classes · 1 predicate · 2 instances beside', 'no class map drawn: still the lists');
+});

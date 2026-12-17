@@ -318,6 +318,10 @@
 .k-trail .k-sec button:disabled { color: var(--dim); cursor: default; background: none; }
 .k-trail .k-seg button { max-width: none; flex: none; padding: 0 7px; overflow: visible; }
 .kframe.bare .k-trail { display: none; }
+/* Under the trail: what this level holds, counted from the drawing. */
+.k-where { position: absolute; z-index: 11; top: 72px; left: calc(var(--deck-l, 40px) + 11px); pointer-events: none; font-size: 9.5px; color: var(--dim);
+  max-width: calc(100vw - var(--deck-l, 40px) - var(--deck-r, 40px) - 24px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kframe.bare .k-where { display: none; }
 /* What a box is, below the catalog: by its light. */
 .kframe .node.s-class circle.led { fill: var(--ask); }
 .kframe .node.s-pred circle.led { fill: var(--teal); }
