@@ -16,6 +16,10 @@ export function PlacesPanel({ list, isHere, pathOf, suggested, canSave, whyNot, 
   const file = useRef(null);
   const [editing, setEditing] = useState(null);
   const [draft, setDraft] = useState("");
+  // Esc cancels a rename: the blur that follows (the field goes away) must not save it.
+  const cancelled = useRef(false);
+  // After a rename the keyboard goes back to the place's own line, not to the page.
+  const done = (row) => globalThis.requestAnimationFrame?.(() => row?.querySelector(".t")?.focus());
   const save = () => { if (!canSave) return; onSave(name.trim() || suggested); setName(""); };
   return (
     <>
@@ -32,10 +36,11 @@ export function PlacesPanel({ list, isHere, pathOf, suggested, canSave, whyNot, 
               <input className="field" autoFocus value={draft} aria-label="new name"
                 onClick={(e) => e.stopPropagation()}
                 onChange={(e) => setDraft(e.target.value)}
-                onBlur={() => { onRename(b.id, draft); setEditing(null); }}
+                onBlur={() => { if (cancelled.current) { cancelled.current = false; return; } onRename(b.id, draft); setEditing(null); }}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") { onRename(b.id, draft); setEditing(null); }
-                  else if (e.key === "Escape") { e.stopPropagation(); setEditing(null); }
+                  const row = e.currentTarget.closest(".row");
+                  if (e.key === "Enter") { e.preventDefault(); cancelled.current = true; onRename(b.id, draft); setEditing(null); done(row); }
+                  else if (e.key === "Escape") { e.stopPropagation(); cancelled.current = true; setEditing(null); done(row); }
                 }}/>
             ) : <span className="name">{b.name}</span>}
             <span className="lab numf">{ago(b.at)}</span>
@@ -44,7 +49,7 @@ export function PlacesPanel({ list, isHere, pathOf, suggested, canSave, whyNot, 
           {b.line && <small className="dim" title="what this level held when it was saved">{b.line}</small>}
           {b.lens && <small className="dim" title={`${b.lens}\ngoing there puts this SHACL lens on (its shapes read afresh)`}>with the lens of {b.lens.replace(/^.*[/#:]/, "") || b.lens}</small>}
           <div className="acts">
-            <button className="lnk" title="rename this place" onClick={(e) => { e.stopPropagation(); setDraft(b.name); setEditing(b.id); }}>rename</button>
+            <button className="lnk" title="rename this place" onClick={(e) => { e.stopPropagation(); cancelled.current = false; setDraft(b.name); setEditing(b.id); }}>rename</button>
             <button className="lnk" title="forget this place" onClick={(e) => { e.stopPropagation(); onRemove(b.id); }}>remove</button>
           </div>
         </div>
