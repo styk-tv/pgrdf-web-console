@@ -19,7 +19,57 @@ const short = (iri) => {
 };
 const isIri = (t) => typeof t === "string" && /^[a-z][a-z0-9+.-]*:\S+$/i.test(t);
 
-export function ShaclPanel({ graphIri, graphs, readOnly, onPickGraph, onPickShape, onFocus, toast, lens, onLens }) {
+// What this engine enforces of SHACL, as it says itself (read once, when first opened).
+let capabilityRead = null;
+export function capabilityGroups(data) {
+  const groups = new Map();
+  for (const f of data?.features || []) {
+    const k = f.kind || "other";
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(f);
+  }
+  return [...groups].map(([kind, features]) => ({ kind, features, enforced: features.filter((f) => f.verdict === "enforced").length }));
+}
+function Capability() {
+  const [open, setOpen] = useState(false);
+  const [cap, setCap] = useState(null);
+  useEffect(() => {
+    if (!open || cap) return;
+    capabilityRead = capabilityRead || API.request("/api/engine/shacl-capability");
+    capabilityRead.then((o) => setCap(o?.outcome === "result" ? o.data : { error: o ? LIB.outcomeLine(o) : "the request was dropped" }));
+  }, [open, cap]);
+  return (
+    <>
+      <div className="subh">
+        <button className="lnk" aria-expanded={open} onClick={() => setOpen((v) => !v)} title="the SHACL features this engine checks, as it reports them">
+          {open ? "▾" : "▸"} what this engine enforces
+        </button>
+      </div>
+      {open && !cap && <div className="dim">reading…</div>}
+      {open && cap?.error && <div className="badc">{cap.error}</div>}
+      {open && cap?.features && (
+        <>
+          <div className="dim">{cap.counts?.by_verdict?.enforced ?? 0} of {cap.counts?.total ?? cap.features.length} features enforced{cap.features[0]?.measured_on ? `, measured on pgRDF ${cap.features[0].measured_on}` : ""}</div>
+          {capabilityGroups(cap).map((g) => (
+            <div key={g.kind} className="row">
+              <div className="t"><span className={`led ${g.enforced === g.features.length ? "ok" : "warn"}`}/><span className="name">{g.kind}</span><span className="lab numf">{g.enforced} / {g.features.length}</span></div>
+              <small title={g.features.map((f) => `${f.feature} — ${f.verdict}${f.spec_section ? ` (§${f.spec_section})` : ""}${f.mode ? ` · ${f.mode}` : ""}`).join("\n")}>
+                {g.features.map((f) => <span key={f.feature} className={f.verdict === "enforced" ? "" : "warnc"}>{f.feature} </span>)}
+              </small>
+            </div>
+          ))}
+          {cap.not_listed && <div className="warnc" style={{ marginTop: 4 }}>{cap.not_listed}</div>}
+        </>
+      )}
+    </>
+  );
+}
+
+export function ShaclPanel(props) {
+  return <><ShaclBody {...props}/><Capability/></>;
+}
+
+function ShaclBody({ graphIri, graphs, readOnly, onPickGraph, onPickShape, onFocus, toast, lens, onLens }) {
   const [read, setRead] = useState({ for: null });
   const [dataGraph, setDataGraph] = useState("");
   const [armed, setArmed] = useState(false);

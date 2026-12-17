@@ -5,7 +5,7 @@ import * as auth from './auth.js';
 
 const enc = encodeURIComponent;
 
-async function request(path, { method = 'GET', body, signal } = {}) {
+export async function request(path, { method = 'GET', body, signal } = {}) {
   let res;
   try {
     res = await fetch(path, method === 'GET'
