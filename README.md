@@ -14,7 +14,12 @@ Needs **pgRDF 0.6.42 or later**. The console reads the engine's public SQL surfa
 
 - **Records** (key `R`): what the database means, in plain words, for the people who keep
   it. The home lists every collection with what it holds, its state and its last check, and
-  says how each answer was read. Records only reads; it never changes the data.
+  says how each answer was read. A collection's page lists the types it defines, its fields and
+  links, and its records by type. A type's page shows what a record of it holds, and names where
+  each field comes from: a rule, the vocabulary, the records themselves (counted once and kept),
+  or the fields any record may use. "RDF names" puts the RDF term beside each word, and the
+  search (key `/`) looks through the names and definitions in every collection. Records only
+  reads; it never changes the data.
 - **Graph mode** (key `G`): the database as a map.
   - Every graph is a box, grouped by namespace. A namespace of more than 12 graphs starts
     folded; zooming in on it opens it, and zooming far out folds it again. Dashed lines are
