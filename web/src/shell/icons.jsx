@@ -22,6 +22,7 @@ const PATHS = {
   pin: <><path d="M12 17v5M8 3h8l-1 6 3 3H6l3-3-1-6z"/></>,
   graph: <><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="9" cy="18" r="2.5"/><path d="M8.3 7.2l7.4.6M7 8.3l1.4 7.3M16.5 10l-6 6.3"/></>,
   text: <><path d="M4 6h16M4 10h16M4 14h10M4 18h7"/></>,
+  records: <><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16M8 13h8M8 16h5"/></>,
   close: <path d="M6 6l12 12M18 6L6 18"/>,
   log: <path d="M4 6h2M9 6h11M4 12h2M9 12h11M4 18h2M9 18h7"/>,
   save: <path d="M12 4v11M7 10l5 5 5-5M5 19h14"/>,

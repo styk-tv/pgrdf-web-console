@@ -44,3 +44,11 @@ test('tokens.css only sets custom properties, on graph mode and Records', () => 
 test('frame.css no longer defines the colour tokens', () => {
   assert.doesNotMatch(css, /--accent:/);
 });
+
+test('every rule in records.css is scoped to Records', () => {
+  const rec = readFileSync(new URL('../src/records/records.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const all = selectors(rec);
+  assert.ok(all.length > 5, 'the parser found the rules');
+  const loose = all.filter((s) => !/^(\.krec\b|\.r-[\w-]+|:root\[data-(mode|theme|tone)="[a-z]+"\](\[data-(mode|theme|tone)="[a-z]+"\])? (\.krec|\.r-|body\b))|^:root\[data-mode="records"\]/.test(s));
+  assert.deepEqual(loose, []);
+});
