@@ -41,3 +41,11 @@ test("a term's words that are cut offer the whole text by a button, not only a h
   assert.match(panels, /aria-expanded=\{open\}/);
   assert.match(read('src/graph/frame.css'), /\.k-card \.words p\.open \{/);
 });
+
+test('a panel alone on its edge takes the dock height (the caps are for sharing it)', () => {
+  const css = read('src/graph/frame.css');
+  const lone = css.indexOf('.k-dock .k-panel:only-child { flex-shrink: 1; max-height: 100%; }');
+  assert.ok(lone > 0, 'no rule for a lone panel');
+  // It must come after the short-window cap, or that cap wins.
+  assert.ok(lone > css.indexOf('.k-dock .k-panel.recent { max-height: 48vh; }'));
+});

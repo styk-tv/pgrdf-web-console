@@ -325,6 +325,9 @@
 @media (max-height: 720px) { .k-deck .k-panel { max-height: 36vh; } .kframe textarea.sparql { min-height: 64px; }
   .k-dock .k-panel { min-height: 56px; } .k-dock .k-panel.recent { max-height: 48vh; } }
 @media (max-width: 1100px) { .k-stats .wide { display: none; } }
+/* A panel alone on its edge has nothing to give way to: it takes the dock's whole height (the caps
+   above are for sharing it), and its body scrolls only past that. */
+.k-dock .k-panel:only-child { flex-shrink: 1; max-height: 100%; }
 @media (max-width: 900px) { .k-stats { display: none; } }
 @media (prefers-reduced-motion: reduce) { .kframe * { animation: none !important; transition: none !important; } }
 
