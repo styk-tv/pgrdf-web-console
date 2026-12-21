@@ -81,6 +81,7 @@
 .r-warn { color: var(--warn); }
 .r-dim { color: var(--dim); font-size: 14px; }
 .r-note { color: var(--dim); }
+.r-note-line { margin: 0 0 12px; font-size: 14px; }
 .r-go { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0 8px; }
 .r-evidence { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 12px; font-size: 14px; }
 .r-evidence summary { cursor: pointer; color: var(--dim); }

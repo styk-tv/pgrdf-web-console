@@ -51,7 +51,7 @@ test('groups follow the catalog\'s namespaces; small groups start open', () => {
 });
 
 test('every home read names its graph and uses no OPTIONAL or VALUES', () => {
-  assert.equal(HOME_READS.length, 11);
+  assert.equal(HOME_READS.length, 12);
   for (const r of HOME_READS) {
     assert.match(r.query, /GRAPH \?g \{/, r.key);
     assert.doesNotMatch(r.query, /OPTIONAL|VALUES/, r.key);
@@ -76,4 +76,31 @@ test('narrowing keeps each collection in the group it has in the whole list', ()
   assert.deepEqual(narrowed[0].rows.map((r: any) => r.name), ['data']);
   assert.deepEqual(narrowGroups(groups, '  ').map((g) => g.rows.length), groups.map((g) => g.rows.length));
   assert.equal(narrowGroups(groups, 'ZED')[0].rows[0].name, 'zed');
+});
+
+test('a summary cut at its biggest types never claims what lies past the cut', () => {
+  const owl = (n: number) => ({ iri: 'http://www.w3.org/2002/07/owl#Class', n });
+  const c = { asserted: 900, types: 0, fields: 0, rules: 0, ruleTypes: 0 };
+  assert.deepEqual(holdsWords(c, { state: 'cached', cut: true, rows: [{ iri: 'urn:x#Person', n: 3 }, owl(2)] }), ['records: 3 Person and more types']);
+  assert.deepEqual(holdsWords(c, { state: 'cached', cut: true, rows: [owl(9), owl(8)] }), ['records: not counted yet']);
+  assert.deepEqual(holdsWords(c, { state: 'cached', rows: [owl(9)] }), ['no records counted']);
+});
+
+test('a field typed twice counts once', () => {
+  const g = 'https://www.w3.org/ns/dcat';
+  const reads = {
+    datatypeFields: [{ g, n: '10' }], linkFields: [{ g, n: '29' }], plainFields: [{ g, n: '37' }], fieldsTypedTwice: [{ g, n: '37' }],
+    types: [{ g, n: '10' }],
+  };
+  assert.deepEqual(homeRows([{ iri: g, asserted: 1695 }], reads)[0].holds, ['a vocabulary: 10 types, 39 fields']);
+});
+
+test('a type aimed at by a rule and carrying its own rules counts once', () => {
+  const g = 'urn:s';
+  const reads = {
+    rules: [{ g, n: '3' }],
+    ruleTypes: [{ g, c: 'urn:A' }, { g, c: 'urn:B' }, { g: 'urn:other', c: 'urn:C' }],
+    ruleTypesImplicit: [{ g, c: 'urn:A' }],
+  };
+  assert.deepEqual(homeRows([{ iri: g, asserted: 30 }], reads)[0].holds, ['rules for 2 types']);
 });

@@ -1,6 +1,6 @@
 // The collections home as a model (Records spec §8): every collection's name, what it holds, its
 // size, its state and its last check, in plain words. Built from /api/graphs, the stored verdicts
-// and the eleven reads in sparql.js; a read not landed yet is simply left out, a refused one is
+// and the home reads in sparql.js; a read not landed yet is simply left out, a refused one is
 // named once.
 import { sameName } from "../graph/imports.js";
 import { namespaceOf, namespaceHubs, OPEN_UP_TO } from "../graph/model.js";
@@ -72,10 +72,11 @@ export function holdsWords(c, summary) {
   const records = held ? recordTypes(summary.rows) : [];
   if (records.length) {
     const [top, ...more] = records;
-    const others = more.length ? ` and ${plural(more.length, "more type", "more types")}` : "";
+    // A summary cut at its biggest types says no number for the rest: it was not counted.
+    const others = summary.cut ? " and more types" : more.length ? ` and ${plural(more.length, "more type", "more types")}` : "";
     out.push(`records: ${top.n.toLocaleString("en")} ${tailOf(top.iri)}${others}${summary.state === "stale" ? " (counted before the last change)" : ""}`);
   }
-  if (!out.length) out.push(!c.asserted ? "holds nothing yet" : held ? "no records counted" : "records: not counted yet");
+  if (!out.length) out.push(!c.asserted ? "holds nothing yet" : held && !summary.cut ? "no records counted" : "records: not counted yet");
   return out;
 }
 
@@ -103,13 +104,23 @@ export function lastCheckWords(v, nameOf, now = Date.now()) {
 }
 
 const counted = (rows) => new Map((Array.isArray(rows) ? rows : []).map((r) => [r.g, Number(r.n) || 0]));
+// Rows of (collection, type) from several reads, as the number of distinct types per collection.
+const distinct = (...reads) => {
+  const by = new Map();
+  for (const rows of reads) for (const r of Array.isArray(rows) ? rows : []) {
+    if (!by.has(r.g)) by.set(r.g, new Set());
+    by.get(r.g).add(r.c);
+  }
+  return new Map([...by].map(([g, set]) => [g, set.size]));
+};
 
 /**
  * One row per collection. `reads` holds each landed read by key (its rows, or { error }),
  * `verdicts` the stored check per collection, `summaries` the summaries read so far.
  */
 export function homeRows(graphs, reads = {}, verdicts = new Map(), summaries = new Map()) {
-  const n = Object.fromEntries(["types", "datatypeFields", "linkFields", "plainFields", "rules", "ruleTypes", "ruleTypesImplicit"].map((k) => [k, counted(reads[k])]));
+  const n = Object.fromEntries(["types", "datatypeFields", "linkFields", "plainFields", "fieldsTypedTwice", "rules"].map((k) => [k, counted(reads[k])]));
+  n.ruleTypes = distinct(reads.ruleTypes, reads.ruleTypesImplicit);
   const onts = new Map();
   const add = (rows, via) => {
     for (const r of Array.isArray(rows) ? rows : []) {
@@ -129,9 +140,10 @@ export function homeRows(graphs, reads = {}, verdicts = new Map(), summaries = n
     const c = {
       asserted: Number(g.asserted) || 0,
       types: at("types"),
-      fields: at("datatypeFields") + at("linkFields") + at("plainFields"),
+      // A field typed both the plain way and an OWL way is one field.
+      fields: Math.max(0, at("datatypeFields") + at("linkFields") + at("plainFields") - at("fieldsTypedTwice")),
       rules: at("rules"),
-      ruleTypes: at("ruleTypes") + at("ruleTypesImplicit"),
+      ruleTypes: at("ruleTypes"),
     };
     const { name, from } = names.get(g.iri);
     return {

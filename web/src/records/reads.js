@@ -4,8 +4,11 @@ import * as API from "../lib/api.js";
 import { outcomeLine } from "../lib/lib.js";
 import { heldClasses } from "../graph/drill.js";
 import { HOME_READS } from "./sparql.js";
+import { cutAt, workedOutFrom } from "./home-state.js";
 
 export const SUMMARY_TOP = 60;
+// The server keeps a collection's glance to its 5 biggest types (SHAPE_TOP).
+export const GLANCE_TOP = 5;
 
 /** The inventory: every collection with its counts, state and freshness. */
 export async function readCollections(signal) {
@@ -20,7 +23,7 @@ export async function readVerdicts(signal) {
   return o?.outcome === "result" ? o.data : null;
 }
 
-/** The eleven home reads, all at once, each yielded as it lands (with its time and question). */
+/** The home reads, all at once, each yielded as it lands (with its time and question). */
 export async function* readHome(signal) {
   const pending = new Map(HOME_READS.map((r) => {
     const t0 = performance.now();
@@ -42,17 +45,17 @@ export async function readSummary(iri, { count = false, signal } = {}) {
   if (count) {
     const o = await API.shape(iri, "classes", { top: SUMMARY_TOP, signal });
     if (o?.outcome !== "result") throw new Error(outcomeLine(o));
-    return heldClasses({ state: "cached", classes: { rows: o.data.rows, computed_at: o.data.computed_at || null } }, SUMMARY_TOP);
+    return cutAt(heldClasses({ state: "cached", classes: { rows: o.data.rows, computed_at: o.data.computed_at || null } }, SUMMARY_TOP), SUMMARY_TOP);
   }
   const o = await API.glance(iri, signal);
-  return o?.outcome === "result" ? heldClasses(o.data?.shape, SUMMARY_TOP) : null;
+  return o?.outcome === "result" ? cutAt(heldClasses(o.data?.shape, SUMMARY_TOP), GLANCE_TOP) : null;
 }
 
-/** When the derived facts were last worked out: the newest materialize among the last 30 acts. */
+/** When the derived facts were last worked out: the newest materialize among the last 30 acts
+ *  (null: none among them; undefined: the acts did not answer). */
 export async function lastWorkedOut(iri, signal) {
-  const o = await API.acts(iri, { max: 30, signal });
-  return (o?.data?.acts || []).find((a) => a.act === "materialize")?.at ?? null;
+  return workedOutFrom(await API.acts(iri, { max: 30, signal }));
 }
 
-/** Changes to the inventory, as they happen. Returns the unsubscribe. */
+/** Changes to the inventory, as they happen (the collections named, or null). Returns the unsubscribe. */
 export const onChange = (fn) => API.events(fn);

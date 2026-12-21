@@ -5,6 +5,7 @@ import { HOME_READS } from "./sparql.js";
 import { homeRows, homeGroups, narrowGroups, selectedFrom, recordTypes, tailOf } from "./collections.js";
 import { plural } from "../lib/meaning.js";
 import { readCollections, readVerdicts, readHome, readSummary, lastWorkedOut, onChange } from "./reads.js";
+import { notReadLine, keepGroupOpen, clampCursor, inventoryAfter, dropChanged } from "./home-state.js";
 
 const BIG = 1_000_000;
 const NOT_COUNTED = "records: not counted yet";
@@ -33,6 +34,8 @@ function writeSelection(iri, trailGraph) {
 export function Home({ go }) {
   const [graphs, setGraphs] = useState(null);
   const [failed, setFailed] = useState(null);
+  const [note, setNote] = useState(null);
+  const [run, setRun] = useState(0);
   const [reads, setReads] = useState({});
   const [timings, setTimings] = useState([]);
   const [verdicts, setVerdicts] = useState(new Map());
@@ -46,23 +49,42 @@ export function Home({ go }) {
   const filterRef = useRef(null);
   const listRef = useRef(null);
   const trailGraph = useRef(null);
+  const had = useRef(null);
+  const loading = useRef(null);
+  const again = useRef(null);
+  had.current = graphs;
 
-  // The inventory, again whenever it changes.
+  // The inventory, again whenever it changes. A newer read cancels the one before it; a failed
+  // one keeps the list that was there and says so.
   const loadGraphs = useCallback(() => {
+    loading.current?.abort();
     const ac = new AbortController();
-    readCollections(ac.signal).then(setGraphs, (e) => setFailed(String(e?.message || e)));
-    readVerdicts(ac.signal).then((d) => d && setVerdicts(verdictsFrom(d)), () => {});
-    return ac;
+    loading.current = ac;
+    readCollections(ac.signal).then((list) => ({ graphs: list }), (e) => ({ error: String(e?.message || e) })).then((got) => {
+      if (ac.signal.aborted) return;
+      const r = inventoryAfter(had.current, got);
+      setGraphs(r.graphs); setFailed(r.failed); setNote(r.note);
+    });
+    readVerdicts(ac.signal).then((d) => !ac.signal.aborted && d && setVerdicts(verdictsFrom(d)), () => {});
   }, []);
   useEffect(() => {
-    const ac = loadGraphs();
-    const off = onChange(() => loadGraphs());
-    return () => { ac.abort(); off?.(); };
+    loadGraphs();
+    // A change makes what was read about the collections it names out of date: their counts and
+    // dates are forgotten, the list is read again, and the home reads run again once it settles.
+    const off = onChange((changed) => {
+      setSummaries((m) => dropChanged(m, changed));
+      setWorked((m) => dropChanged(m, changed));
+      loadGraphs();
+      clearTimeout(again.current);
+      again.current = setTimeout(() => setRun((n) => n + 1), 2000);
+    });
+    return () => { loading.current?.abort(); clearTimeout(again.current); off?.(); };
   }, [loadGraphs]);
 
-  // The eleven reads, each painted as it lands.
+  // The home reads, each painted as it lands (what was read before stays until its new answer).
   useEffect(() => {
     const ac = new AbortController();
+    setTimings([]);
     (async () => {
       for await (const r of readHome(ac.signal)) {
         if (ac.signal.aborted) return;
@@ -71,7 +93,7 @@ export function Home({ go }) {
       }
     })();
     return () => ac.abort();
-  }, []);
+  }, [run]);
 
   // Arriving with a collection in the address selects it.
   useEffect(() => {
@@ -93,8 +115,8 @@ export function Home({ go }) {
   useEffect(() => {
     if (!row) return;
     const ac = new AbortController();
-    if (!summaries.has(row.iri)) readSummary(row.iri, { signal: ac.signal }).then((s) => s && setSummaries((m) => new Map(m).set(row.iri, s)), () => {});
-    if (row.inferred && !worked.has(row.iri)) lastWorkedOut(row.iri, ac.signal).then((at) => setWorked((m) => new Map(m).set(row.iri, at)), () => {});
+    if (!summaries.has(row.iri)) readSummary(row.iri, { signal: ac.signal }).then((s) => s && !ac.signal.aborted && setSummaries((m) => new Map(m).set(row.iri, s)), () => {});
+    if (row.inferred && !worked.has(row.iri)) lastWorkedOut(row.iri, ac.signal).then((at) => at !== undefined && !ac.signal.aborted && setWorked((m) => new Map(m).set(row.iri, at)), () => {});
     return () => ac.abort();
   }, [row?.iri]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -132,8 +154,9 @@ export function Home({ go }) {
     requestAnimationFrame(() => listRef.current?.querySelectorAll("[data-item]")[i]?.scrollIntoView({ block: "nearest" }));
   }, [selected, items.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const active = clampCursor(cursor, items.length);
   const focusItem = (i) => {
-    const n = Math.max(0, Math.min(items.length - 1, i));
+    const n = clampCursor(i, items.length);
     setCursor(n);
     listRef.current?.querySelectorAll("[data-item]")[n]?.focus();
   };
@@ -143,12 +166,16 @@ export function Home({ go }) {
     else pick(it.row.iri === selected ? null : it.row.iri);
   };
   const onListKey = (e) => {
-    if (e.key === "ArrowDown") { e.preventDefault(); focusItem(cursor + 1); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); if (cursor === 0) filterRef.current?.focus(); else focusItem(cursor - 1); }
+    if (e.key === "ArrowDown") { e.preventDefault(); focusItem(active + 1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); if (active === 0) filterRef.current?.focus(); else focusItem(active - 1); }
     else if (e.key === "Home") { e.preventDefault(); focusItem(0); }
     else if (e.key === "End") { e.preventDefault(); focusItem(items.length - 1); }
-    else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); act(items[cursor]); }
-    else if (e.key === "Escape") { e.preventDefault(); if (selected) pick(null); else filterRef.current?.focus(); }
+    else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); act(items[active]); }
+    else if (e.key === "Escape") {
+      e.preventDefault();
+      // The row stays where it is (its group held open), so focus does not fall to the page.
+      if (selected) { setFolds((m) => keepGroupOpen(m, groups, selected)); pick(null); } else filterRef.current?.focus();
+    }
   };
 
   // "/" goes to the filter from anywhere in Records.
@@ -175,21 +202,23 @@ export function Home({ go }) {
             onChange={(e) => { setFilter(e.target.value); setCursor(0); }}
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") { e.preventDefault(); focusItem(0); }
-              else if (e.key === "Escape") { e.preventDefault(); if (filter) setFilter(""); else focusItem(cursor); }
+              else if (e.key === "Escape") { e.preventDefault(); if (filter) setFilter(""); else focusItem(active); }
             }}/>
           <span className="r-count">{shownCount === rows.length ? `${rows.length} collections` : `${shownCount} of ${rows.length} collections`}</span>
         </div>
+        {note && <p className="r-warn r-note-line" role="status">{note}</p>}
         {pending > 0 && <p className="r-reading r-beat">reading what each holds… {HOME_READS.length - pending} of {HOME_READS.length}</p>}
+        {notReadLine(reads) && <p className="r-warn r-note-line" role="status">{notReadLine(reads)}</p>}
         <div ref={listRef} className="r-list" role="listbox" aria-label="collections" onKeyDown={onListKey}>
           {items.map((it, i) => it.kind === "group" ? (
-            <div key={it.key} data-item role="option" aria-selected={false} aria-expanded={isOpen(it.group)} tabIndex={i === cursor ? 0 : -1}
+            <div key={it.key} data-item role="option" aria-selected={false} aria-expanded={isOpen(it.group)} tabIndex={i === active ? 0 : -1}
               className="r-group" onClick={() => { setCursor(i); act(it); }}>
               <span className="r-chev" aria-hidden="true">{isOpen(it.group) ? "▾" : "▸"}</span>
               <span className="r-ns">{it.group.label}</span>
               <span className="r-gcount">{it.group.rows.length === 1 ? "1 collection" : `${it.group.rows.length} collections`}</span>
             </div>
           ) : (
-            <div key={it.key} data-item role="option" aria-selected={it.row.iri === selected} tabIndex={i === cursor ? 0 : -1}
+            <div key={it.key} data-item role="option" aria-selected={it.row.iri === selected} tabIndex={i === active ? 0 : -1}
               className={"r-row" + (it.row.iri === selected ? " on" : "")} onClick={() => { setCursor(i); act(it); }}>
               <div className="r-name">{it.row.name}</div>
               <div className="r-id">{shortenMiddle(it.row.iri, 88)}</div>
@@ -210,6 +239,9 @@ export function Home({ go }) {
 
 function Detail({ row, graph, summary, worked, counting, count, go, close, timings, total, pickRules, rulesIri }) {
   const held = summary && (summary.state === "cached" || summary.state === "stale");
+  // A whole summary: counted, and not cut at its biggest types.
+  const whole = held && !summary.cut;
+  const types = held ? recordTypes(summary.rows) : [];
   return (
     <section className="r-detail" aria-label={`about ${row.name}`}>
       <button className="r-close" onClick={close} title="close (Esc)" aria-label="close">×</button>
@@ -218,20 +250,20 @@ function Detail({ row, graph, summary, worked, counting, count, go, close, timin
       <dl>
         <dt>holds</dt>
         <dd>
-          {row.holds.filter((h) => held || h !== NOT_COUNTED).map((h) => <div key={h}>{h}</div>)}
-          {held && !recordTypes(summary.rows).length && graph?.asserted > 0 && <div className="r-dim">no records of its own</div>}
-          {held && recordTypes(summary.rows).length > 1 && (
+          {row.holds.filter((h) => whole || h !== NOT_COUNTED).map((h) => <div key={h}>{h}</div>)}
+          {whole && !types.length && graph?.asserted > 0 && <div className="r-dim">no records of its own</div>}
+          {held && (types.length > 1 || (summary.cut && types.length > 0)) && (
             <ul className="r-types" aria-label="its records by type">
-              {recordTypes(summary.rows).slice(0, 12).map((t) => <li key={t.iri}><span>{tailOf(t.iri)}</span><span className="r-dim">{plural(t.n, "record")}</span></li>)}
+              {types.slice(0, 12).map((t) => <li key={t.iri}><span>{tailOf(t.iri)}</span><span className="r-dim">{plural(t.n, "record")}</span></li>)}
             </ul>
           )}
-          {!held && graph?.asserted > 0 && (
+          {!whole && graph?.asserted > 0 && (
             summary?.state === "failed" ? <div className="r-warn">Counting its records stopped: {summary.error}</div>
             : summary?.state === "computing" || counting ? <div className="r-beat">counting its records…</div>
             : (
-              <div className="r-ask">Its records are not counted yet.{" "}
+              <div className="r-ask">{held ? `Only its ${summary.rows.length} biggest types are counted.` : "Its records are not counted yet."}{" "}
                 <button className="r-btn" onClick={() => count(row.iri)}>
-                  count them{graph.asserted > BIG ? ` (reads all ${Number(graph.asserted).toLocaleString("en")} facts once)` : ""}
+                  {held ? "count them all" : "count them"}{graph.asserted > BIG ? ` (reads all ${Number(graph.asserted).toLocaleString("en")} facts once)` : ""}
                 </button>
               </div>
             )
