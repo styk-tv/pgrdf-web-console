@@ -393,6 +393,10 @@ async fn materialize_runs_the_profile_and_advances_the_lifecycle() {
 // ── validate ─────────────────────────────────────────────────────────────────
 
 const SH: &str = "http://www.w3.org/ns/shacl#";
+// The focus-node count's parts, as pgrdf_validate sends them for data <urn:d>, shapes <urn:sh>.
+const TYPED: &str = "GRAPH <urn:d> { ?s <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ?c }";
+const NAMED: &str = "GRAPH <urn:sh> { ?ns <http://www.w3.org/ns/shacl#targetClass> ?c }";
+const IMPLICIT: &str = "GRAPH <urn:sh> { ?c <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2000/01/rdf-schema#Class> . ?c <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#NodeShape> }";
 
 fn validate_steps(report: Value, focus: &str, others: [&str; 3]) -> Vec<Step> {
     vec![
@@ -418,10 +422,10 @@ async fn validate_conforming_with_focus_nodes_is_recorded_as_validated() {
     let (k, b) = kit(steps);
     let o = call(&k, "validate", json!({"data": "urn:d", "shapes": "urn:sh"})).await;
     let focus = format!(
-        "pgrdf.sparql('SELECT (COUNT(DISTINCT ?s) AS ?focus) WHERE {{ GRAPH <urn:d> {{ ?s <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ?c }} GRAPH <urn:sh> {{ ?ns <{SH}targetClass> ?c }} }}') limit 1) r;"
+        "pgrdf.sparql('SELECT (COUNT(DISTINCT ?s) AS ?focus) WHERE {{ {{ {TYPED} {NAMED} }} UNION {{ {TYPED} {IMPLICIT} }} }}') limit 1) r;"
     );
     let tc = format!(
-        "pgrdf.sparql('SELECT (COUNT(DISTINCT ?c) AS ?n) WHERE {{ GRAPH <urn:sh> {{ ?ns <{SH}targetClass> ?c }} }}') limit 1) r;"
+        "pgrdf.sparql('SELECT (COUNT(DISTINCT ?c) AS ?n) WHERE {{ {{ {NAMED} }} UNION {{ {IMPLICIT} }} }}') limit 1) r;"
     );
     let tn = format!(
         "pgrdf.sparql('SELECT (COUNT(*) AS ?n) WHERE {{ GRAPH <urn:sh> {{ ?a <{SH}targetNode> ?x }} }}') limit 1) r;"
@@ -503,6 +507,37 @@ next          pgrdf_profile iri=<graph> — nothing was targeted; check term pos
         (&d["verdict"], &d["other_target_kinds"]),
         (&json!("conforms"), &json!(2))
     );
+}
+
+/// A shape that is itself an rdfs:Class and a sh:NodeShape targets the class's instances
+/// (SHACL 2.1.3.3). Measured on pgRDF 0.6.44: the engine checked such an instance, while the
+/// count looked at sh:targetClass only, found none, and called a real pass VACUOUS.
+#[tokio::test]
+async fn validate_counts_an_implicit_class_target_as_a_focus_node() {
+    let mut steps = validate_steps(
+        json!({"conforms": true, "results": []}),
+        "1",
+        ["0", "0", "0"],
+    );
+    steps.extend([inv("urn:d", "current"), row("urn:d", "validated")]);
+    let (k, b) = kit(steps);
+    let d = data(&call(&k, "validate", json!({"data": "urn:d", "shapes": "urn:sh"})).await);
+    let sent = statements(&b);
+    assert!(
+        sent[6].contains(&format!("UNION {{ {TYPED} {IMPLICIT} }}")),
+        "the focus count asks for implicit class targets: {}",
+        sent[6]
+    );
+    assert!(
+        sent[7].contains(&format!("UNION {{ {IMPLICIT} }}")),
+        "so does the target-class count: {}",
+        sent[7]
+    );
+    assert_eq!(
+        (&d["verdict"], &d["focus_node_count"]),
+        (&json!("conforms"), &json!(1))
+    );
+    assert!(d.get("WARNING").is_none());
 }
 
 #[tokio::test]

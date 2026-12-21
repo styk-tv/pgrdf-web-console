@@ -19,6 +19,22 @@ tool!(checkpoint, checkpoint_run);
 
 const SH: &str = "http://www.w3.org/ns/shacl#";
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+const RDFS_CLASS: &str = "http://www.w3.org/2000/01/rdf-schema#Class";
+
+/// The classes a shapes graph targets, as the engine targets them: named by `sh:targetClass`,
+/// or implicitly, a shape that is itself an `rdfs:Class` and a `sh:NodeShape` (SHACL 2.1.3.3).
+/// Measured on pgRDF 0.6.44: the engine checks the instances of such a class, but not of an
+/// `owl:Class` that is a node shape, nor of an `rdfs:Class` carrying `sh:property` without
+/// `a sh:NodeShape` (both: "declares no SHACL target"). Counting a class the engine does not
+/// target would turn a vacuous run into a pass, so only these two are counted.
+fn targeted_classes(shapes: &str) -> [String; 2] {
+    [
+        format!("GRAPH <{shapes}> {{ ?ns <{SH}targetClass> ?c }}"),
+        format!(
+            "GRAPH <{shapes}> {{ ?c <{RDF_TYPE}> <{RDFS_CLASS}> . ?c <{RDF_TYPE}> <{SH}NodeShape> }}"
+        ),
+    ]
+}
 
 pub(crate) async fn graph_create_run(c: &mut Call, a: &Args) -> Result<Value, Failure> {
     let iri = tpl_arg(a, "iri");
@@ -176,15 +192,21 @@ pub(crate) async fn validate_run(c: &mut Call, a: &Args) -> Result<Value, Failur
         true,
     )
     .await?;
+    // The engine refuses a triple pattern beside a UNION (pgRDF#114), so the data pattern
+    // goes into each branch.
+    let [named, implicit] = targeted_classes(&shapes);
+    let typed = format!("GRAPH <{data}> {{ ?s <{RDF_TYPE}> ?c }}");
     let focus_row = sparql_first(
         c,
-        &format!("SELECT (COUNT(DISTINCT ?s) AS ?focus) WHERE {{ GRAPH <{data}> {{ ?s <{RDF_TYPE}> ?c }} GRAPH <{shapes}> {{ ?ns <{SH}targetClass> ?c }} }}"),
+        &format!("SELECT (COUNT(DISTINCT ?s) AS ?focus) WHERE {{ {{ {typed} {named} }} UNION {{ {typed} {implicit} }} }}"),
         1.0,
     )
     .await?;
     let tc_row = sparql_first(
         c,
-        &format!("SELECT (COUNT(DISTINCT ?c) AS ?n) WHERE {{ GRAPH <{shapes}> {{ ?ns <{SH}targetClass> ?c }} }}"),
+        &format!(
+            "SELECT (COUNT(DISTINCT ?c) AS ?n) WHERE {{ {{ {named} }} UNION {{ {implicit} }} }}"
+        ),
         1.0,
     )
     .await?;
