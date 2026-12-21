@@ -2,6 +2,9 @@
 // holds and the pgRDF capability behind each part, and a page per section (<num>-<slug>.md) with each part's pictures
 // in the dark and the light theme. Plain Markdown with a little HTML (anchors, <kbd>), so it reads the same on GitHub
 // and in a VitePress site. Run: node docs/catalog/build.mjs
+// The picture sets beside the originals are made with ImageMagick, from docs/catalog/img:
+//   thumbs: for f in *.jpg; do magick "$f" -resize 480x480 -strip -quality 80 "thumbs/$f"; done
+//   web:    for f in *.jpg; do magick "$f" -resize '960x>' -strip -quality 80 -define webp:method=6 "web/${f%.jpg}.webp"; done
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -59,7 +62,7 @@ for (const a of F.about) front.push(a, "");
 front.push(
   "Two pictures are made from others: §0.1 sets the class map (§2.1) and the workbench (§8.1) side by side, and §7.4 was taken in a 390 × 650 frame, the size of a phone held upright.",
   "",
-  `Pictures are \`img/<part>.<theme>.jpg\` (1152 × 650 unless the part says otherwise), with 480-pixel thumbnails in \`img/thumbs/\`. The pages are written from \`features.json\` by \`build.mjs\`; edit the manifest, not the pages.`,
+  `Pictures are \`img/<part>.<theme>.jpg\` (1152 × 650 unless the part says otherwise), with 480-pixel thumbnails in \`img/thumbs/\` and 960-pixel WebP copies for the web in \`img/web/\`. The pages are written from \`features.json\` by \`build.mjs\`; edit the manifest, not the pages.`,
   "",
 );
 writeFileSync(join(here, "index.md"), front.join("\n"));
