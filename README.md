@@ -10,8 +10,11 @@ image holds the binary alone.
 
 Needs **pgRDF 0.6.42 or later**. The console reads the engine's public SQL surface only.
 
-## Two modes
+## Three modes
 
+- **Records** (key `R`): what the database means, in plain words, for the people who keep
+  it. The home lists every collection with what it holds, its state and its last check, and
+  says how each answer was read. Records only reads; it never changes the data.
 - **Graph mode** (key `G`): the database as a map.
   - Every graph is a box, grouped by namespace. A namespace of more than 12 graphs starts
     folded; zooming in on it opens it, and zooming far out folds it again. Dashed lines are
@@ -70,7 +73,11 @@ Needs **pgRDF 0.6.42 or later**. The console reads the engine's public SQL surfa
   inspector can open a term "on the map", in graph mode, and the graph's header can open its
   class map there.
 
-Both modes have a dark and a light theme (key `T`); graph mode has a few tones of each. Press
+The switch at the top reads records · graph · text (keys `R` `G` `X`) and keeps your place: the
+collection, class or term you are on opens in the mode you switch to.
+
+All modes have a dark and a light theme (key `T`); graph mode has a few tones of each, and
+Records follows the tone you pick there. Press
 `?` in graph mode for every key and for what each colour and line means.
 
 ## Agents: `/mcp`
@@ -171,6 +178,7 @@ Layout:
 - `console/` holds the server. All SQL lives in `console/src/core`; the HTTP and MCP layers
   in `console/src/server` reach the database only through the core's tool calls.
 - `web/` holds the UI (Vite and React):
+  - `src/records/`: Records;
   - `src/graph/`: graph mode;
   - `src/text/`: text mode;
   - `src/lib/`: the API client and shared helpers.
