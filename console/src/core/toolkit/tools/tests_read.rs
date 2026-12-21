@@ -726,3 +726,30 @@ async fn on_an_old_engine_a_graph_above_the_memory_bound_is_refused_before_its_m
     );
     assert!(!statements(&b).iter().any(|s| s.contains("max(t.asserted)")));
 }
+
+#[test]
+fn shapes_says_sparql_walks_a_list_but_loses_its_order() {
+    let d = super::all()
+        .into_iter()
+        .find(|t| t.name == "pgrdf_shapes")
+        .expect("pgrdf_shapes is a tool")
+        .desc;
+    assert!(!d.contains("refuses"), "{d}");
+    assert!(d.contains("rdf:rest*/rdf:first"), "{d}");
+    assert!(d.contains("not their order"), "{d}");
+}
+
+#[test]
+fn validate_offers_validating_as_loaded_as_the_owners_choice() {
+    let t = super::all()
+        .into_iter()
+        .find(|t| t.name == "pgrdf_validate")
+        .expect("pgrdf_validate is a tool");
+    assert!(
+        t.args.iter().any(|(n, _)| *n == "as_loaded"),
+        "{:?}",
+        t.args
+    );
+    assert!(!t.req.contains(&"as_loaded"));
+    assert!(t.desc.contains("as_loaded=true"), "{}", t.desc);
+}

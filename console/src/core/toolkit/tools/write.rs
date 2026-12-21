@@ -178,10 +178,34 @@ pub(crate) async fn materialize_run(c: &mut Call, a: &Args) -> Result<Value, Fai
     Ok(json!({"report": report, "state": prop(Some(&l), "state")?, "next": "pgrdf_validate"}))
 }
 
+/// What a refusal of validate offers instead of the order: the owner may judge the data as loaded.
+const AS_LOADED: &str =
+    "validate as loaded (as_loaded=true): its verdict says the derived facts were not worked out";
+
 pub(crate) async fn validate_run(c: &mut Call, a: &Args) -> Result<Value, Failure> {
     let (data, shapes) = (tpl_arg(a, "data"), tpl_arg(a, "shapes"));
-    guard_order(c, &data, &["materialized", "validated"], "validate").await?;
-    guard_fresh(c, &data, "validate").await?;
+    // The owner's choice: judge the data as it is loaded. No lifecycle or freshness gate, the
+    // engine's materialization state goes into the answer, and the lifecycle never moves.
+    let as_loaded = flag(a, "as_loaded");
+    let materialization = if as_loaded {
+        let Some(g) = inventory_for(c, &data).await? else {
+            return Err(
+                PolicyRefusal::new(format!("unknown graph <{data}>"), "unknown graph").into(),
+            );
+        };
+        Some(tpl(g.get("materialization")))
+    } else {
+        guard_order(
+            c,
+            &data,
+            &["materialized", "validated"],
+            "validate",
+            Some(AS_LOADED),
+        )
+        .await?;
+        guard_fresh(c, &data, "validate", Some(AS_LOADED)).await?;
+        None
+    };
     let data_gid = gid_of(c, &data, true).await?;
     let shapes_gid = gid_of(c, &shapes, true).await?;
     let report = validate_g(
@@ -231,7 +255,7 @@ pub(crate) async fn validate_run(c: &mut Call, a: &Args) -> Result<Value, Failur
     } else {
         "violations"
     };
-    if verdict == "conforms" {
+    if verdict == "conforms" && !as_loaded {
         ledger_set(
             c,
             &data,
@@ -251,11 +275,24 @@ pub(crate) async fn validate_run(c: &mut Call, a: &Args) -> Result<Value, Failur
         jnum(truthy_or_zero(tc_row.get("n"))),
     );
     out.insert("other_target_kinds".into(), jnum(other));
+    if let Some(m) = &materialization {
+        let derived = if m == "current" {
+            "so the derived facts are worked out and current".to_string()
+        } else {
+            "so the derived facts were not worked out; a rule that depends on them may pass without checking anything".to_string()
+        };
+        out.insert("as_loaded".into(), json!(true));
+        out.insert("materialization".into(), json!(m));
+        out.insert(
+            "scope".into(),
+            json!(format!("validated as loaded: the engine reports materialization '{m}', {derived}. Not advanced to validated.")),
+        );
+    }
     out.insert("report".into(), report);
     if vacuous {
         out.insert("WARNING".into(), json!("conforms:true with ZERO focus nodes — nothing was checked. Not advanced to validated."));
     }
-    if verdict == "conforms" {
+    if verdict == "conforms" && !as_loaded {
         out.insert("next".into(), json!("pgrdf_checkpoint"));
     }
     Ok(Value::Object(out))
@@ -271,8 +308,8 @@ fn truthy_or_zero(v: Option<&Value>) -> f64 {
 
 pub(crate) async fn checkpoint_run(c: &mut Call, a: &Args) -> Result<Value, Failure> {
     let iri = tpl_arg(a, "iri");
-    let l = guard_order(c, &iri, &["validated"], "checkpoint").await?;
-    guard_fresh(c, &iri, "checkpoint").await?;
+    let l = guard_order(c, &iri, &["validated"], "checkpoint", None).await?;
+    guard_fresh(c, &iri, "checkpoint", None).await?;
     let gid = gid_of(c, &iri, true).await?;
     let g = js_string(&gid);
     let man = manifest_of(c, &g).await?;

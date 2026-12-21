@@ -30,11 +30,29 @@ const FIXTURE: &str = include_str!("../../tests/fixtures/pgrdf-mcp-0.3.9.surface
 
 /// Where the console differs from pgrdf-mcp on purpose: tool, field, and why. Anything not
 /// listed must be equal, and anything listed must really differ (or it comes off the list).
-const ADAPTED: &[(&str, &str, &str)] = &[(
-    "pgrdf_reload",
-    "description",
-    "pgrdf-mcp hot-swaps its Node module in place; a compiled binary cannot, so the text says what this tool does here",
-)];
+/// A listed field covers its sub-fields too (`inputSchema` covers `inputSchema.properties…`).
+const ADAPTED: &[(&str, &str, &str)] = &[
+    (
+        "pgrdf_reload",
+        "description",
+        "pgrdf-mcp hot-swaps its Node module in place; a compiled binary cannot, so the text says what this tool does here",
+    ),
+    (
+        "pgrdf_shapes",
+        "description",
+        "pgrdf-mcp says list traversal refuses through SPARQL; on the engines this console serves, rdf:rest*/rdf:first walks a list (without its order), so the text says that",
+    ),
+    (
+        "pgrdf_validate",
+        "description",
+        "the console offers the owner a second way: validate as loaded (as_loaded=true), whose answer says whether the derived facts were worked out",
+    ),
+    (
+        "pgrdf_validate",
+        "inputSchema",
+        "the as_loaded argument (optional, default false: pgrdf-mcp's behaviour)",
+    ),
+];
 
 /// The door the test server names (`options`).
 const DOOR: &str = "test.door";
@@ -113,7 +131,12 @@ async fn tools_list(app: &Router, revision: &str) -> Value {
 }
 
 fn adapted(tool: &str, field: &str) -> bool {
-    ADAPTED.iter().any(|(t, f, _)| *t == tool && *f == field)
+    ADAPTED.iter().any(|(t, f, _)| {
+        *t == tool
+            && field
+                .strip_prefix(f)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', ' ']))
+    })
 }
 
 /// Every place one tool differs from pgrdf-mcp's, as `tool.field: pgrdf-mcp … / console …`.

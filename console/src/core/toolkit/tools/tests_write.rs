@@ -568,7 +568,9 @@ async fn validate_is_refused_out_of_order_or_on_a_stale_materialization() {
     );
     assert_eq!(
         r.cure.as_deref(),
-        Some("order: import → materialize → validate → checkpoint")
+        Some(
+            "order: import → materialize → validate → checkpoint — or, the owner's choice, validate as loaded (as_loaded=true): its verdict says the derived facts were not worked out"
+        )
     );
     let (k, _) = kit(vec![ledger_seen(), value("null")]);
     let r = refused(call(&k, "validate", json!({"data": "urn:d", "shapes": "urn:sh"})).await);
@@ -588,7 +590,9 @@ async fn validate_is_refused_out_of_order_or_on_a_stale_materialization() {
     );
     assert_eq!(
         r.cure.as_deref(),
-        Some("run pgrdf_materialize iri=urn:d — the engine records freshness at materialize time")
+        Some(
+            "run pgrdf_materialize iri=urn:d — the engine records freshness at materialize time — or, the owner's choice, validate as loaded (as_loaded=true): its verdict says the derived facts were not worked out"
+        )
     );
     let (k, _) = kit(vec![
         ledger_seen(),
@@ -599,6 +603,110 @@ async fn validate_is_refused_out_of_order_or_on_a_stale_materialization() {
     assert_eq!(
         (r.policy.as_deref(), r.message.as_str()),
         (Some("unknown graph"), "unknown graph <urn:d>")
+    );
+}
+
+/// What `as_loaded` reads: the engine's inventory row, then the same validate and counts.
+fn as_loaded_steps(materialization: &str, report: Value) -> Vec<Step> {
+    vec![
+        inv("urn:d", materialization),
+        v(json!(7)),
+        v(json!(9)),
+        v(report),
+        v(json!([{"focus": "3"}])),
+        v(json!([{"n": "1"}])),
+        v(json!([{"n": "0"}])),
+        v(json!([{"n": "0"}])),
+        v(json!([{"n": "0"}])),
+    ]
+}
+
+#[tokio::test]
+async fn validate_as_loaded_skips_the_order_and_says_the_derived_facts_were_not_worked_out() {
+    let report = json!({"conforms": true, "results": []});
+    let (k, b) = kit(as_loaded_steps("never", report.clone()));
+    let o = call(
+        &k,
+        "validate",
+        json!({"data": "urn:d", "shapes": "urn:sh", "as_loaded": "true"}),
+    )
+    .await;
+    // The owner's choice judges the data as it is: no ledger read, and the lifecycle never moves.
+    assert!(
+        statements(&b)
+            .iter()
+            .all(|s| !s.contains("pgrdf_mcp.ledger")),
+        "{:?}",
+        statements(&b)
+    );
+    assert_eq!(
+        data(&o),
+        json!({"verdict": "conforms", "focus_node_count": 3, "target_classes": 1, "other_target_kinds": 0,
+               "as_loaded": true, "materialization": "never",
+               "scope": "validated as loaded: the engine reports materialization 'never', so the derived facts were not worked out; a rule that depends on them may pass without checking anything. Not advanced to validated.",
+               "report": report, "_door": "bench.door"})
+    );
+    assert_eq!(
+        text(&o),
+        "VALIDATE      CONFORMS
+focus         3 focus nodes · 1 target classes
+scope         as loaded — derived facts not worked out (materialization 'never'); not advanced
+door          bench.door
+
+"
+    );
+}
+
+#[tokio::test]
+async fn validate_as_loaded_on_a_current_materialization_says_the_derived_facts_are_current() {
+    let report = json!({"conforms": false, "results": [{"path": "p"}]});
+    let (k, _) = kit(as_loaded_steps("current", report));
+    let o = call(
+        &k,
+        "validate",
+        json!({"data": "urn:d", "shapes": "urn:sh", "as_loaded": "true"}),
+    )
+    .await;
+    assert_eq!(
+        data(&o)["scope"],
+        json!(
+            "validated as loaded: the engine reports materialization 'current', so the derived facts are worked out and current. Not advanced to validated."
+        )
+    );
+    assert!(
+        text(&o).contains("scope         as loaded — derived facts current; not advanced"),
+        "{}",
+        text(&o)
+    );
+}
+
+#[tokio::test]
+async fn validate_as_loaded_still_refuses_an_unknown_graph() {
+    let (k, _) = kit(vec![v(json!([]))]);
+    let r = refused(
+        call(
+            &k,
+            "validate",
+            json!({"data": "urn:d", "shapes": "urn:sh", "as_loaded": "true"}),
+        )
+        .await,
+    );
+    assert_eq!(
+        (r.policy.as_deref(), r.message.as_str()),
+        (Some("unknown graph"), "unknown graph <urn:d>")
+    );
+}
+
+#[tokio::test]
+async fn checkpoint_refusals_never_offer_validating_as_loaded() {
+    let (k, _) = kit(vec![
+        ledger_seen(),
+        v(json!({"graph_iri": "urn:g", "state": "materialized"})),
+    ]);
+    let r = refused(call(&k, "checkpoint", json!({"iri": "urn:g"})).await);
+    assert_eq!(
+        r.cure.as_deref(),
+        Some("order: import → materialize → validate → checkpoint")
     );
 }
 

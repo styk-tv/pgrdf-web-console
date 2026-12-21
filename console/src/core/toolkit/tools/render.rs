@@ -724,28 +724,45 @@ pub(crate) fn validate(_e: &ToolEnv, _a: &Args, r: &Value) -> Option<String> {
         Some(_) => "undefined".to_string(),
         None => "0".to_string(),
     };
-    Some(
-        [
-            L("VALIDATE", &verdict.to_uppercase()),
-            L(
-                "focus",
-                &format!(
-                    "{} focus nodes · {} target classes",
-                    num_opt(r.get("focus_node_count")),
-                    num_opt(r.get("target_classes"))
-                ),
+    let as_loaded = r.get("as_loaded").is_some_and(truthy);
+    let mut lines = vec![
+        L("VALIDATE", &verdict.to_uppercase()),
+        L(
+            "focus",
+            &format!(
+                "{} focus nodes · {} target classes",
+                num_opt(r.get("focus_node_count")),
+                num_opt(r.get("target_classes"))
             ),
-            match verdict {
-                "conforms" => L("next", "pgrdf_checkpoint — freeze and lock"),
-                "VACUOUS" => L("note", "zero focus nodes — nothing was checked; NOT a pass"),
-                _ => L(
-                    "note",
-                    &format!("{results} result(s) — each names the failing path"),
-                ),
+        ),
+    ];
+    match verdict {
+        // An as-loaded pass is not a step towards checkpoint: the lifecycle did not move.
+        "conforms" if as_loaded => {}
+        "conforms" => lines.push(L("next", "pgrdf_checkpoint — freeze and lock")),
+        "VACUOUS" => lines.push(L(
+            "note",
+            "zero focus nodes — nothing was checked; NOT a pass",
+        )),
+        _ => lines.push(L(
+            "note",
+            &format!("{results} result(s) — each names the failing path"),
+        )),
+    }
+    if as_loaded {
+        let m = tpl(r.get("materialization"));
+        lines.push(L(
+            "scope",
+            &if m == "current" {
+                "as loaded — derived facts current; not advanced".to_string()
+            } else {
+                format!(
+                    "as loaded — derived facts not worked out (materialization '{m}'); not advanced"
+                )
             },
-        ]
-        .join("\n"),
-    )
+        ));
+    }
+    Some(lines.join("\n"))
 }
 
 // ── the "next" hints ─────────────────────────────────────────────────────────

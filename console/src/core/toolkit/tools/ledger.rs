@@ -168,12 +168,14 @@ pub(crate) async fn ledger_drop(c: &mut Call, iri: &str) -> Result<Value, Failur
     .await
 }
 
-/// The ordering policy (I1): this order is this server's opinion, kept.
+/// The ordering policy (I1): this order is this server's opinion, kept as the default. `alt`
+/// is another way the caller may choose instead, named in the cure (validate's as-loaded run).
 pub(crate) async fn guard_order(
     c: &mut Call,
     iri: &str,
     need: &[&str],
     verb: &str,
+    alt: Option<&str>,
 ) -> Result<Value, Failure> {
     let l = ledger_get(c, iri, true).await?;
     let state = l.get("state");
@@ -191,14 +193,30 @@ pub(crate) async fn guard_order(
             ),
             "lifecycle ordering",
         )
-        .cure("order: import → materialize → validate → checkpoint")
+        .cure(with_alt(
+            "order: import → materialize → validate → checkpoint",
+            alt,
+        ))
         .into());
     }
     Ok(l)
 }
 
+/// A cure, then the other way the caller may choose, when there is one.
+fn with_alt(cure: &str, alt: Option<&str>) -> String {
+    match alt {
+        Some(a) => format!("{cure} — or, the owner's choice, {a}"),
+        None => cure.to_string(),
+    }
+}
+
 /// Freshness is the engine's fact (E4).
-pub(crate) async fn guard_fresh(c: &mut Call, iri: &str, verb: &str) -> Result<Value, Failure> {
+pub(crate) async fn guard_fresh(
+    c: &mut Call,
+    iri: &str,
+    verb: &str,
+    alt: Option<&str>,
+) -> Result<Value, Failure> {
     let Some(g) = inventory_for(c, iri).await? else {
         return Err(PolicyRefusal::new(format!("unknown graph <{iri}>"), "unknown graph").into());
     };
@@ -211,8 +229,11 @@ pub(crate) async fn guard_fresh(c: &mut Call, iri: &str, verb: &str) -> Result<V
             ),
             "stale materialization",
         )
-        .cure(format!(
-            "run pgrdf_materialize iri={iri} — the engine records freshness at materialize time"
+        .cure(with_alt(
+            &format!(
+                "run pgrdf_materialize iri={iri} — the engine records freshness at materialize time"
+            ),
+            alt,
         ))
         .into());
     }

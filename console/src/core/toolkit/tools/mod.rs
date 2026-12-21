@@ -84,7 +84,7 @@ pub fn all() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "pgrdf_shapes",
-            desc: "SHACL surface of a shapes graph via SPARQL: NodeShapes, targets, property-shape counts; flags untargeted shapes (they judge nothing). sh:in enumerations come from the ONE licensed private reach (RESIDUAL-1) — rdf list traversal refuses through SPARQL on this engine.",
+            desc: "SHACL surface of a shapes graph via SPARQL: NodeShapes, targets, property-shape counts; flags untargeted shapes (they judge nothing). sh:in enumerations come from the ONE licensed private reach (RESIDUAL-1), which keeps their order; SPARQL walks a list (rdf:rest*/rdf:first) and returns its members, but not their order.",
             args: &[("iri", "shapes graph IRI (required)")],
             req: &["iri"],
             writes: Writes::No,
@@ -252,10 +252,14 @@ pub fn all() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "pgrdf_validate",
-            desc: "SHACL validation, mode 'pgrdf' + strict. Gated on the ENGINE's materialization freshness ('current' — E4's fact, not a client ledger) plus lifecycle order. Computes the focus-node count via one cross-graph SPARQL query: verdict 'conforms' | 'violations' | 'VACUOUS' — vacuous (zero focus nodes) is NOT a pass. The engine's report payload is frozen and passed through verbatim.",
+            desc: "SHACL validation, mode 'pgrdf' + strict. Gated on the ENGINE's materialization freshness ('current' — E4's fact, not a client ledger) plus lifecycle order. Computes the focus-node count via one cross-graph SPARQL query: verdict 'conforms' | 'violations' | 'VACUOUS' — vacuous (zero focus nodes) is NOT a pass. The engine's report payload is frozen and passed through verbatim. The owner may instead validate as loaded (as_loaded=true): no order or freshness gate, the answer carries the engine's materialization state and says whether the derived facts were worked out, and the lifecycle never advances.",
             args: &[
                 ("data", "data graph IRI (required)"),
                 ("shapes", "shapes graph IRI (required)"),
+                (
+                    "as_loaded",
+                    "\"true\" to validate the data as loaded, without the materialize step — the owner's choice (default false)",
+                ),
             ],
             req: &["data", "shapes"],
             writes: Writes::Yes,
