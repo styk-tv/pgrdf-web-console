@@ -86,6 +86,15 @@ pub struct ClassMap {
     pub truncated: Vec<String>,
 }
 
+/// One property used by the records of a type: how many records use it and how many values
+/// they hold for it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FieldCount {
+    pub property: String,
+    pub records: i64,
+    pub values: i64,
+}
+
 /// One page of the triples that differ between two graphs, and the engine's budget for them.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct DiffPage {
@@ -140,6 +149,15 @@ pub trait Engine: Send + Sync {
     /// `carve`/`copy`/`move` act per source graph, newest first.
     async fn relations(&self, graph_ids: &[i64], o: &ReadOpts) -> Result<Vec<Row>, Failure>;
     async fn class_map(&self, iri: &str, limit: u32, o: &ReadOpts) -> Result<ClassMap, Failure>;
+    /// Every property the records of `class` in the graph use, by how many records use it,
+    /// largest first, at most `limit`. `rdf:type` is among them: it counts the records.
+    async fn fields(
+        &self,
+        iri: &str,
+        class: &str,
+        limit: u32,
+        o: &ReadOpts,
+    ) -> Result<Vec<FieldCount>, Failure>;
     async fn shacl_capability(&self, o: &ReadOpts) -> Result<Vec<Row>, Failure>;
     async fn diff_summary(&self, a: i64, b: i64, o: &ReadOpts) -> Result<Value, Failure>;
     /// `limit` rows of the diff from `offset`, in the engine's order.

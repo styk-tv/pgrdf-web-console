@@ -12,8 +12,8 @@ use serde_json::{Map, Value};
 use super::config::Posture;
 use super::door::{Door, Vars};
 use super::engine::{
-    ClassMap, DiffFilter, DiffPage, Engine, EngineIdentity, FeedRow, ListAnswer, ReadOpts, Row,
-    RowAnswer, ShapePart, Triple,
+    ClassMap, DiffFilter, DiffPage, Engine, EngineIdentity, FeedRow, FieldCount, ListAnswer,
+    ReadOpts, Row, RowAnswer, ShapePart, Triple,
 };
 use super::outcome::{DbError, Failure};
 
@@ -145,6 +145,13 @@ struct Counted {
     #[serde(alias = "c", alias = "p")]
     term: Option<String>,
     n: Option<Value>,
+}
+
+#[derive(serde::Deserialize)]
+struct FieldRow {
+    p: Option<String>,
+    records: Option<Value>,
+    values: Option<Value>,
 }
 
 #[derive(serde::Deserialize)]
@@ -430,6 +437,27 @@ select coalesce(json_agg(json_build_object('graph_id', g.id, 'acts', (
 from unnest('{{{ids}}}'::bigint[]) g(id);"
         );
         shaped("relations", self.door.run(&sql, &[], o).await?)
+    }
+
+    async fn fields(
+        &self,
+        iri: &str,
+        class: &str,
+        limit: u32,
+        o: &ReadOpts,
+    ) -> Result<Vec<FieldCount>, Failure> {
+        let q = format!(
+            "SELECT ?p (COUNT(DISTINCT ?s) AS ?records) (COUNT(?o) AS ?values) WHERE {{ GRAPH <{iri}> {{ ?s a <{class}> . ?s ?p ?o }} }} GROUP BY ?p ORDER BY DESC(?records) LIMIT {limit}"
+        );
+        let rows: Vec<FieldRow> = self.sparql("fields", &q, limit, o).await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| FieldCount {
+                property: r.p.unwrap_or_default(),
+                records: count_of(&r.records),
+                values: count_of(&r.values),
+            })
+            .collect())
     }
 
     async fn class_map(&self, iri: &str, limit: u32, o: &ReadOpts) -> Result<ClassMap, Failure> {

@@ -34,8 +34,8 @@ use super::relations_cache::RelationsCache;
 use super::summary_cache::SummaryCache;
 use crate::core::engine::ShapePart;
 use crate::core::gate::{
-    ACTS_DEFAULT, ACTS_MAX, Core, DIFF_MAX_PAGE, DiffRowsAsk, SHAPE_TOP, SHAPE_TOP_MAX,
-    VALIDATE_MODES, key_of,
+    ACTS_DEFAULT, ACTS_MAX, Core, DIFF_MAX_PAGE, DiffRowsAsk, FIELDS_TOP, FieldProfile, SHAPE_TOP,
+    SHAPE_TOP_MAX, VALIDATE_MODES, key_of,
 };
 use crate::core::outcome::{Outcome, Refusal};
 
@@ -462,6 +462,81 @@ impl Api {
         self.send(&reply(&map, &computed_at, stored, false), &[])
     }
 
+    /// The fields of one type's records in one graph (S1), kept per type for exactly the
+    /// content they were counted on. A smaller top is cut from a larger read.
+    async fn fields_route(
+        self: Arc<Self>,
+        iri: String,
+        class: String,
+        top: u32,
+        force: bool,
+        ct: CancellationToken,
+    ) -> Response {
+        let before = self.core.row(&iri, &ct).await;
+        let Some(row) = before.data() else {
+            return self.send(&before, &[]);
+        };
+        let Some(key) = key_of(row) else {
+            return self.send(&before, &[]);
+        };
+        let num = |k: &str| row.get(k).and_then(Value::as_i64).unwrap_or(0);
+        let triples = num("asserted") + num("inferred");
+        let heavy = triples as u64 > self.shape_auto_max_triples;
+        let reply = |p: &FieldProfile,
+                     complete: bool,
+                     computed_at: &str,
+                     stored: bool,
+                     from_cache: bool| {
+            Outcome::result(
+                &self.door,
+                json!({"iri": iri, "class": class, "records": p.records, "fields": p.fields,
+                       "top": top, "complete": complete, "computed_at": computed_at,
+                       "change_seq": key.change_seq, "triples": triples, "heavy": heavy,
+                       "stored": stored, "from_cache": from_cache}),
+            )
+        };
+        if !force
+            && let Some(have) = self
+                .cache
+                .lock()
+                .ok()
+                .and_then(|c| c.fields(&key, &class))
+                .filter(|h| h.answers(top))
+        {
+            let cut = have.cut(top);
+            return self.send(
+                &reply(
+                    &cut.profile,
+                    have.complete_at(top),
+                    &have.computed_at,
+                    true,
+                    true,
+                ),
+                &[],
+            );
+        }
+        let _computing = Computing::start(&self, key.graph_id);
+        let computed = self.core.fields(&iri, &class, top, &ct).await;
+        let Some(profile) = computed.data().cloned() else {
+            return self.send(&computed, &[]);
+        };
+        if ct.is_cancelled() {
+            return self.send(&computed, &[]);
+        }
+        // Kept only if the graph is the same content after the count as before it.
+        let after = self.core.row(&iri, &ct).await;
+        let computed_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        let same = after.data().and_then(key_of).as_ref() == Some(&key);
+        let stored = same
+            && self
+                .cache
+                .lock()
+                .map(|mut c| c.store_fields(&key, &class, profile.clone(), top, &computed_at))
+                .unwrap_or(false);
+        let complete = profile.fields.len() < top as usize;
+        self.send(&reply(&profile, complete, &computed_at, stored, false), &[])
+    }
+
     async fn acts_route(
         self: Arc<Self>,
         iri: String,
@@ -786,7 +861,10 @@ fn methods(path: &str) -> Option<&'static [&'static str]> {
         | "/api/engine/shacl-capability"
         | "/api/graphs/activity"
         | "/api/graphs/diff/rows" => &["GET"],
-        "/api/graphs/shape" | "/api/mcp/exposure" | "/api/validate/preview" => &["POST"],
+        "/api/graphs/shape"
+        | "/api/graphs/fields"
+        | "/api/mcp/exposure"
+        | "/api/validate/preview" => &["POST"],
         _ => return None,
     })
 }
@@ -987,6 +1065,34 @@ pub async fn handle(State(api): State<Arc<Api>>, req: Request) -> Response {
             run(Box::pin(api.clone().shape_route(
                 iri.clone(),
                 part.clone(),
+                top,
+                force,
+                ct.clone(),
+            )))
+            .await
+        }
+        "/api/graphs/fields" => {
+            let Some(iri) = query.get("iri").filter(|s| !s.is_empty()) else {
+                return api.missing("iri");
+            };
+            let Some(class) = query.get("class").filter(|s| !s.is_empty()) else {
+                return api.missing("class");
+            };
+            let top = match query.get("top") {
+                None => FIELDS_TOP,
+                Some(t) => match t.parse::<u32>() {
+                    Ok(n) if (1..=SHAPE_TOP_MAX).contains(&n) => n,
+                    _ => {
+                        return api.invalid(&format!(
+                            "top is how many fields a profile lists, a whole number from 1 to {SHAPE_TOP_MAX}, got '{t}'"
+                        ));
+                    }
+                },
+            };
+            let force = query.get("force").map(String::as_str) == Some("1");
+            run(Box::pin(api.clone().fields_route(
+                iri.clone(),
+                class.clone(),
                 top,
                 force,
                 ct.clone(),

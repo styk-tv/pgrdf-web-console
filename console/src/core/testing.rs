@@ -214,8 +214,8 @@ use std::collections::HashMap;
 use serde_json::{Value, json};
 
 use super::engine::{
-    ClassMap, DiffFilter, DiffPage, Engine, EngineIdentity, FeedRow, ListAnswer, ReadOpts, Row,
-    RowAnswer, ShapePart, Triple,
+    ClassMap, DiffFilter, DiffPage, Engine, EngineIdentity, FeedRow, FieldCount, ListAnswer,
+    ReadOpts, Row, RowAnswer, ShapePart, Triple,
 };
 use super::outcome::Failure;
 
@@ -266,6 +266,8 @@ pub struct EngineCalls {
     pub acts: Vec<(i64, Option<i64>, u32)>,
     pub relations: Vec<Vec<i64>>,
     pub class_map: Vec<(String, u32)>,
+    /// `(iri, class, limit, budget ms)`.
+    pub fields: Vec<(String, String, u32, u64)>,
     pub shacl_capability: usize,
     pub diff: Vec<(i64, i64)>,
     pub diff_rows: Vec<(i64, i64, DiffFilter, u64, u32)>,
@@ -312,6 +314,7 @@ pub struct EngineState {
     pub acts: HashMap<i64, Vec<Row>>,
     pub acts_failure: Option<Failure>,
     pub class_map: Result<ClassMap, Failure>,
+    pub fields: Result<Vec<FieldCount>, Failure>,
     pub shacl_capability: Result<Vec<Row>, Failure>,
     pub diff: Result<Value, Failure>,
     /// Every differing triple, in the engine's order; a page is cut from it.
@@ -339,6 +342,7 @@ impl Default for EngineState {
             acts: HashMap::new(),
             acts_failure: None,
             class_map: Ok(ClassMap::default()),
+            fields: Ok(vec![]),
             shacl_capability: Ok(vec![]),
             diff: Ok(json!({})),
             diff_rows: Ok(vec![]),
@@ -564,6 +568,21 @@ impl Engine for FakeEngine {
             .class_map
             .push((iri.to_string(), limit));
         self.state.lock().unwrap().class_map.clone()
+    }
+    async fn fields(
+        &self,
+        iri: &str,
+        class: &str,
+        limit: u32,
+        o: &ReadOpts,
+    ) -> Result<Vec<FieldCount>, Failure> {
+        self.calls.lock().unwrap().fields.push((
+            iri.to_string(),
+            class.to_string(),
+            limit,
+            o.budget_ms,
+        ));
+        self.state.lock().unwrap().fields.clone()
     }
     async fn shacl_capability(&self, _o: &ReadOpts) -> Result<Vec<Row>, Failure> {
         self.calls.lock().unwrap().shacl_capability += 1;

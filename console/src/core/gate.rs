@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::config::{CoreConfig, Posture};
 use super::door::RunOpts;
-use super::engine::{ClassMap, DiffFilter, Engine, Row, ShapePart, Triple};
+use super::engine::{ClassMap, DiffFilter, Engine, FieldCount, Row, ShapePart, Triple};
 use super::outcome::{Failure, Outcome, PolicyRefusal, answer};
 use super::toolkit::{Capability, Toolkit};
 
@@ -31,6 +31,7 @@ mod budget {
     pub const ACTS: u64 = 10_000;
     pub const RELATIONS: u64 = 30_000;
     pub const CLASS_MAP: u64 = 30_000;
+    pub const FIELDS: u64 = 30_000;
     pub const CAPABILITY: u64 = 5_000;
     pub const DIFF: u64 = 60_000;
     pub const ACTIVITY: u64 = 2_000;
@@ -51,6 +52,17 @@ pub const ACTS_DEFAULT: u32 = 50;
 const ACT_DETAIL_BYTES: usize = 4096;
 /// The class map's links, largest first.
 pub const CLASS_MAP_LINKS: u32 = 200;
+/// How many fields of a type are profiled unless asked for more (at most [`SHAPE_TOP_MAX`]).
+pub const FIELDS_TOP: u32 = 60;
+const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+
+/// The records of one type in one graph, and the fields they use, most-used first.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FieldProfile {
+    /// How many records the graph holds of the type (subjects typed with it).
+    pub records: i64,
+    pub fields: Vec<FieldCount>,
+}
 /// The most predicates and classes a diff summary lists, largest change first.
 pub const DIFF_LIST_MAX: usize = 500;
 /// Rows of a diff per page.
@@ -271,12 +283,28 @@ fn floor_text() -> String {
 }
 
 /// What SPARQL allows between < and >. A name outside it cannot be put in a query.
-fn sparql_name(iri: &str) -> Result<(), Failure> {
-    let ok = !iri.is_empty()
+/// Whether `iri` can be written between `<` and `>` in a SPARQL query.
+fn sparql_safe(iri: &str) -> bool {
+    !iri.is_empty()
         && !iri.chars().any(|c| {
             (c as u32) <= 0x20 || matches!(c, '<' | '>' | '"' | '{' | '}' | '|' | '^' | '`' | '\\')
-        });
-    if ok {
+        })
+}
+
+/// A type named in a read must be writable in SPARQL, like a graph's name.
+fn sparql_type(class: &str) -> Result<(), Failure> {
+    if sparql_safe(class) {
+        return Ok(());
+    }
+    Err(PolicyRefusal::new(
+        "this type name cannot be written in a SPARQL query: it is empty, or holds a space, a control character or one of < > \" { } | ^ ` \\",
+        "invalid argument",
+    )
+    .into())
+}
+
+fn sparql_name(iri: &str) -> Result<(), Failure> {
+    if sparql_safe(iri) {
         return Ok(());
     }
     Err(PolicyRefusal::new(
@@ -885,6 +913,46 @@ impl Core {
             self.engine
                 .class_map(iri, CLASS_MAP_LINKS, &RunOpts::new(budget::CLASS_MAP, ct))
                 .await
+        }
+        .await;
+        answer(self.door(), r)
+    }
+
+    /// The fields the records of `class` use in the graph, most-used first: at most `top`
+    /// (1 to [`SHAPE_TOP_MAX`]), with the record count. `rdf:type` gives the count and is
+    /// not a field.
+    pub async fn fields(
+        &self,
+        iri: &str,
+        class: &str,
+        top: u32,
+        ct: &CancellationToken,
+    ) -> Outcome<FieldProfile> {
+        let r = async {
+            sparql_name(iri)?;
+            sparql_type(class)?;
+            if !(1..=SHAPE_TOP_MAX).contains(&top) {
+                return Err(PolicyRefusal::new(
+                    format!("top is how many fields a profile lists, a whole number from 1 to {SHAPE_TOP_MAX}, got {top}"),
+                    "invalid argument",
+                )
+                .into());
+            }
+            self.pass(ct, true).await?;
+            let rows = self
+                .engine
+                .fields(iri, class, top + 1, &RunOpts::new(budget::FIELDS, ct))
+                .await?;
+            let records = rows
+                .iter()
+                .find(|f| f.property == RDF_TYPE)
+                .map_or(0, |f| f.records);
+            let fields = rows
+                .into_iter()
+                .filter(|f| f.property != RDF_TYPE)
+                .take(top as usize)
+                .collect();
+            Ok(FieldProfile { records, fields })
         }
         .await;
         answer(self.door(), r)
@@ -1898,6 +1966,111 @@ mod tests {
         assert_eq!(
             e.calls(|c| c.class_map.clone()),
             vec![("urn:g".to_string(), 200)]
+        );
+    }
+
+    const RDF_TYPE_IRI: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+    fn counted(p: &str, records: i64, values: i64) -> FieldCount {
+        FieldCount {
+            property: p.into(),
+            records,
+            values,
+        }
+    }
+
+    #[tokio::test]
+    async fn fields_refuses_a_name_sparql_cannot_hold_without_a_read() {
+        let e = FakeEngine::default();
+        for (iri, class) in [
+            ("urn:a b", "urn:T"),
+            ("urn:g>", "urn:T"),
+            ("urn:g", "urn:a b"),
+            ("urn:g", "x>"),
+        ] {
+            assert_eq!(
+                refused(core(&e).fields(iri, class, 60, &ct()).await)
+                    .policy
+                    .as_deref(),
+                Some("invalid argument"),
+                "{iri} {class}"
+            );
+        }
+        assert!(e.calls(|c| c.fields.is_empty()));
+    }
+
+    #[tokio::test]
+    async fn fields_refuses_top_outside_1_to_200_without_a_read() {
+        let e = FakeEngine::default();
+        for top in [0, 201, u32::MAX] {
+            assert_eq!(
+                refused(core(&e).fields("urn:g", "urn:T", top, &ct()).await)
+                    .policy
+                    .as_deref(),
+                Some("invalid argument"),
+                "{top}"
+            );
+        }
+        assert!(e.calls(|c| c.fields.is_empty()));
+    }
+
+    #[tokio::test]
+    async fn the_field_profile_is_read_on_a_budget_of_30_s() {
+        let e = FakeEngine::default();
+        ok(core(&e).fields("urn:g", "urn:T", 60, &ct()).await);
+        assert_eq!(
+            e.calls(|c| c.fields.clone()),
+            vec![("urn:g".to_string(), "urn:T".to_string(), 61, 30_000)]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_record_count_is_the_type_row_and_the_type_row_is_no_field() {
+        let e = FakeEngine::with(|s| {
+            s.fields = Ok(vec![
+                counted(RDF_TYPE_IRI, 3, 3),
+                counted("urn:ex:age", 3, 3),
+                counted("http://xmlns.com/foaf/0.1/knows", 2, 2),
+            ]);
+        });
+        let p = ok(core(&e).fields("urn:g", "urn:T", 60, &ct()).await);
+        assert_eq!(p.records, 3);
+        assert_eq!(
+            p.fields,
+            vec![
+                counted("urn:ex:age", 3, 3),
+                counted("http://xmlns.com/foaf/0.1/knows", 2, 2)
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_fields_are_cut_to_top_once_the_type_row_is_dropped() {
+        let e = FakeEngine::with(|s| {
+            s.fields = Ok(vec![
+                counted("urn:a", 9, 9),
+                counted(RDF_TYPE_IRI, 9, 9),
+                counted("urn:b", 5, 5),
+                counted("urn:c", 2, 2),
+            ]);
+        });
+        let p = ok(core(&e).fields("urn:g", "urn:T", 2, &ct()).await);
+        assert_eq!(p.records, 9);
+        assert_eq!(
+            p.fields,
+            vec![counted("urn:a", 9, 9), counted("urn:b", 5, 5)]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_type_with_no_records_profiles_to_zero_not_an_error() {
+        let e = FakeEngine::with(|s| s.fields = Ok(vec![]));
+        let p = ok(core(&e).fields("urn:g", "urn:T", 60, &ct()).await);
+        assert_eq!(
+            p,
+            FieldProfile {
+                records: 0,
+                fields: vec![]
+            }
         );
     }
 

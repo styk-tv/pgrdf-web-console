@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use serde::Serialize;
 
 use crate::core::engine::{ClassMap, ShapePart};
-use crate::core::gate::ContentKey;
+use crate::core::gate::{ContentKey, FieldProfile};
 
 pub type PartRows = Vec<(String, i64)>;
 
@@ -59,6 +59,57 @@ pub struct CachedMap {
     pub computed_at: String,
 }
 
+/// How many types' field profiles one graph's entry holds; the oldest goes first.
+pub const FIELDS_TYPES_MAX: usize = 64;
+
+/// The field profile of one type, read with `top`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CachedFields {
+    pub profile: FieldProfile,
+    pub top: u32,
+    pub computed_at: String,
+    /// Insertion order is age: the smallest is the oldest.
+    pub born: u64,
+}
+
+impl CachedFields {
+    /// The read held fewer fields than it asked for: the type has no more.
+    pub fn complete(&self) -> bool {
+        self.profile.fields.len() < self.top as usize
+    }
+
+    /// Answers a request for `top` fields without a new read: it asked for at least as many,
+    /// or it already holds every field there is.
+    pub fn answers(&self, top: u32) -> bool {
+        top <= self.top || self.complete()
+    }
+
+    /// The first `top` fields, as a request for `top` would have read them.
+    pub fn cut(&self, top: u32) -> CachedFields {
+        CachedFields {
+            profile: FieldProfile {
+                records: self.profile.records,
+                fields: self
+                    .profile
+                    .fields
+                    .iter()
+                    .take(top as usize)
+                    .cloned()
+                    .collect(),
+            },
+            top: top.min(self.top),
+            computed_at: self.computed_at.clone(),
+            born: self.born,
+        }
+    }
+
+    /// Whether the first `top` fields are every field there is.
+    pub fn complete_at(&self, top: u32) -> bool {
+        let n = self.profile.fields.len();
+        n < top as usize || (self.complete() && n <= top as usize)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Summary {
     /// `cached`, `stale`, `absent`, or (set by the API) `computing`.
@@ -98,6 +149,8 @@ struct Entry {
     classes: Option<CachedPart>,
     predicates: Option<CachedPart>,
     links: Option<CachedMap>,
+    /// Field profiles by type.
+    fields: HashMap<String, CachedFields>,
     /// Insertion order is age: the smallest is the oldest.
     born: u64,
 }
@@ -167,6 +220,53 @@ impl SummaryCache {
         true
     }
 
+    /// The field profile of `class` held for exactly this content, if any.
+    pub fn fields(&self, key: &ContentKey, class: &str) -> Option<CachedFields> {
+        let e = self.entries.get(&key.graph_id)?;
+        (key.verified && Self::same(e, key))
+            .then(|| e.fields.get(class).cloned())
+            .flatten()
+    }
+
+    /// Keeps the profile of `class`, read with `top`, in place of what was held for it; at most
+    /// [`FIELDS_TYPES_MAX`] types per graph, the oldest going first. Returns false, and stores
+    /// nothing, for a key that cannot be trusted.
+    pub fn store_fields(
+        &mut self,
+        key: &ContentKey,
+        class: &str,
+        profile: FieldProfile,
+        top: u32,
+        computed_at: &str,
+    ) -> bool {
+        if !key.verified {
+            return false;
+        }
+        self.clock += 1;
+        let born = self.clock;
+        let e = self.entry_for(key);
+        e.fields.insert(
+            class.to_string(),
+            CachedFields {
+                profile,
+                top,
+                computed_at: computed_at.to_string(),
+                born,
+            },
+        );
+        while e.fields.len() > FIELDS_TYPES_MAX {
+            let oldest = e
+                .fields
+                .iter()
+                .min_by_key(|(_, f)| f.born)
+                .map(|(c, _)| c.clone())
+                .expect("not empty");
+            e.fields.remove(&oldest);
+        }
+        self.trim();
+        true
+    }
+
     /// The entry for this content, made anew (dropping what was held for other content) if
     /// it differs from what is held.
     fn entry_for(&mut self, key: &ContentKey) -> &mut Entry {
@@ -182,6 +282,7 @@ impl SummaryCache {
                     classes: None,
                     predicates: None,
                     links: None,
+                    fields: HashMap::new(),
                     born: self.clock,
                 },
             );
@@ -232,6 +333,7 @@ impl SummaryCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::engine::FieldCount;
 
     fn key(id: i64, stamp: &str, seq: i64, verified: bool) -> ContentKey {
         ContentKey {
@@ -395,6 +497,94 @@ mod tests {
             c.links(&key(1, "t", 4, true)).is_none(),
             "newer content dropped the map read for older content"
         );
+    }
+
+    fn profile(n: i64) -> FieldProfile {
+        FieldProfile {
+            records: n,
+            fields: vec![FieldCount {
+                property: "urn:p".into(),
+                records: n,
+                values: n,
+            }],
+        }
+    }
+
+    #[test]
+    fn fields_are_held_per_type_for_their_content() {
+        let mut c = SummaryCache::new(10);
+        assert!(c.store_fields(&key(1, "t", 3, true), "urn:T", profile(3), 60, "then"));
+        let held = c.fields(&key(1, "t", 3, true), "urn:T").unwrap();
+        assert_eq!((held.profile, held.top), (profile(3), 60));
+        assert_eq!(held.computed_at, "then");
+        assert!(c.fields(&key(1, "t", 3, true), "urn:U").is_none());
+    }
+
+    #[test]
+    fn fields_for_other_content_are_not_given() {
+        let mut c = SummaryCache::new(10);
+        c.store_fields(&key(1, "t", 3, true), "urn:T", profile(3), 60, "then");
+        assert!(c.fields(&key(1, "t", 4, true), "urn:T").is_none());
+        assert!(c.fields(&key(1, "t2", 3, true), "urn:T").is_none());
+        assert!(c.fields(&key(1, "t", 3, false), "urn:T").is_none());
+        c.store(&key(1, "t", 4, true), ShapePart::Classes, rows(), 5, "b");
+        assert!(
+            c.fields(&key(1, "t", 4, true), "urn:T").is_none(),
+            "newer content dropped the fields read for older content"
+        );
+    }
+
+    #[test]
+    fn no_fields_are_stored_under_an_unverified_key() {
+        let mut c = SummaryCache::new(10);
+        assert!(!c.store_fields(&key(1, "t", 3, false), "urn:T", profile(3), 60, "then"));
+        assert!(c.fields(&key(1, "t", 3, true), "urn:T").is_none());
+        assert_eq!(c.lookup(&key(1, "t", 3, true)).state, "absent");
+    }
+
+    #[test]
+    fn an_entry_holds_at_most_64_types_and_lets_the_oldest_go() {
+        let mut c = SummaryCache::new(10);
+        let k = key(1, "t", 3, true);
+        for i in 0..=64 {
+            c.store_fields(&k, &format!("urn:T{i}"), profile(i), 60, "then");
+        }
+        assert!(c.fields(&k, "urn:T0").is_none(), "the oldest went");
+        assert!(c.fields(&k, "urn:T1").is_some());
+        assert!(c.fields(&k, "urn:T64").is_some());
+        // Storing a held type again makes it the newest, not a second copy.
+        c.store_fields(&k, "urn:T1", profile(1), 60, "again");
+        c.store_fields(&k, "urn:T65", profile(65), 60, "then");
+        assert!(c.fields(&k, "urn:T1").is_some());
+        assert!(c.fields(&k, "urn:T2").is_none());
+    }
+
+    #[test]
+    fn held_fields_answer_a_smaller_top_and_a_larger_one_only_when_they_held_every_field() {
+        let held = |n: i64, top| CachedFields {
+            profile: FieldProfile {
+                records: 100,
+                fields: (0..n)
+                    .map(|i| FieldCount {
+                        property: format!("urn:p{i}"),
+                        records: 100 - i,
+                        values: 100 - i,
+                    })
+                    .collect(),
+            },
+            top,
+            computed_at: "t".into(),
+            born: 0,
+        };
+        let full = held(60, 60);
+        assert!(full.answers(10) && full.answers(60) && !full.answers(61));
+        let cut = full.cut(10);
+        assert_eq!(cut.profile.fields, full.profile.fields[..10].to_vec());
+        assert_eq!((cut.top, cut.profile.records), (10, 100));
+        assert!(!full.complete_at(60) && !full.complete_at(10));
+        let whole = held(30, 60);
+        assert!(whole.answers(200) && whole.complete_at(200) && whole.complete_at(30));
+        assert!(!whole.complete_at(29));
     }
 
     #[test]

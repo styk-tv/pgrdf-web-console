@@ -2801,3 +2801,134 @@ async fn with_logins_on_activity_diff_rows_and_the_preview_need_a_token() {
         assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{uri}");
     }
 }
+
+fn person_fields() -> Vec<crate::core::engine::FieldCount> {
+    use crate::core::engine::FieldCount;
+    let f = |p: &str, records, values| FieldCount {
+        property: p.into(),
+        records,
+        values,
+    };
+    vec![
+        f("http://www.w3.org/1999/02/22-rdf-syntax-ns#type", 3, 3),
+        f("urn:ex:age", 3, 3),
+        f("http://xmlns.com/foaf/0.1/knows", 2, 2),
+    ]
+}
+
+#[tokio::test]
+async fn post_fields_reads_once_then_answers_from_the_cache() {
+    let e = bench();
+    e.set(|s| s.fields = Ok(person_fields()));
+    let a = app(options(&e));
+    let first = post(&a, "/api/graphs/fields?iri=urn:g&class=urn:T")
+        .await
+        .json();
+    let d = &first["data"];
+    assert_eq!(
+        (d["iri"].clone(), d["class"].clone()),
+        (json!("urn:g"), json!("urn:T"))
+    );
+    assert_eq!(d["records"], json!(3));
+    assert_eq!(
+        d["fields"],
+        json!([
+            {"property": "urn:ex:age", "records": 3, "values": 3},
+            {"property": "http://xmlns.com/foaf/0.1/knows", "records": 2, "values": 2}
+        ])
+    );
+    assert_eq!(
+        (d["top"].clone(), d["complete"].clone()),
+        (json!(60), json!(true))
+    );
+    assert_eq!(
+        (d["triples"].clone(), d["heavy"].clone()),
+        (json!(40), json!(false))
+    );
+    assert_eq!(
+        (d["stored"].clone(), d["from_cache"].clone()),
+        (json!(true), json!(false))
+    );
+    assert!(d["computed_at"].is_string() && d["change_seq"].is_number());
+    let again = post(&a, "/api/graphs/fields?iri=urn:g&class=urn:T")
+        .await
+        .json();
+    assert_eq!(again["data"]["from_cache"], json!(true));
+    assert_eq!(again["data"]["fields"], d["fields"]);
+    assert_eq!(again["data"]["computed_at"], d["computed_at"]);
+    assert_eq!(e.calls(|c| c.fields.len()), 1);
+    let smaller = post(&a, "/api/graphs/fields?iri=urn:g&class=urn:T&top=1")
+        .await
+        .json();
+    assert_eq!(smaller["data"]["from_cache"], json!(true));
+    assert_eq!(smaller["data"]["fields"].as_array().unwrap().len(), 1);
+    assert_eq!(smaller["data"]["complete"], json!(false));
+    post(&a, "/api/graphs/fields?iri=urn:g&class=urn:T&force=1").await;
+    assert_eq!(e.calls(|c| c.fields.len()), 2);
+    post(&a, "/api/graphs/fields?iri=urn:g&class=urn:U").await;
+    assert_eq!(
+        e.calls(|c| c.fields.len()),
+        3,
+        "another type is read on its own"
+    );
+}
+
+#[tokio::test]
+async fn a_changed_graph_reads_the_fields_again() {
+    let e = bench();
+    e.set(|s| s.fields = Ok(person_fields()));
+    let a = app(options(&e));
+    post(&a, "/api/graphs/fields?iri=urn:g&class=urn:T").await;
+    e.set(|s| {
+        s.graphs[0].insert("change_seq".into(), json!(1));
+    });
+    let second = post(&a, "/api/graphs/fields?iri=urn:g&class=urn:T")
+        .await
+        .json();
+    assert_eq!(second["data"]["from_cache"], json!(false));
+    assert_eq!(e.calls(|c| c.fields.len()), 2);
+}
+
+#[tokio::test]
+async fn fields_needs_iri_and_class_and_a_top_from_1_to_200() {
+    let e = bench();
+    let a = app(options(&e));
+    for (uri, policy) in [
+        ("/api/graphs/fields?class=urn:T", "missing argument"),
+        ("/api/graphs/fields?iri=urn:g", "missing argument"),
+        (
+            "/api/graphs/fields?iri=urn:g&class=urn:T&top=0",
+            "invalid argument",
+        ),
+        (
+            "/api/graphs/fields?iri=urn:g&class=urn:T&top=201",
+            "invalid argument",
+        ),
+        (
+            "/api/graphs/fields?iri=urn:g&class=urn:T&top=abc",
+            "invalid argument",
+        ),
+    ] {
+        let r = post(&a, uri).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{uri}");
+        assert_eq!(r.json()["policy"], json!(policy), "{uri}");
+    }
+    // A type SPARQL cannot hold is refused by the core, which answers like every refusal.
+    let r = post(&a, "/api/graphs/fields?iri=urn:g&class=x%3E").await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.json()["policy"], json!("invalid argument"));
+    assert_eq!(e.calls(|c| c.fields.len()), 0);
+}
+
+#[tokio::test]
+async fn fields_is_post_only() {
+    let r = get(
+        &app(options(&bench())),
+        "/api/graphs/fields?iri=urn:g&class=urn:T",
+    )
+    .await;
+    assert_eq!(
+        (r.status, r.headers["allow"].to_str().unwrap()),
+        (StatusCode::METHOD_NOT_ALLOWED, "POST")
+    );
+}
