@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from "d3-force";
-import { declutter, farLabels, labelAt, labelBox, rounded, routeAll } from "./route.js";
+import { farLabels, lineNames, nameSize, rounded, routeAll } from "./route.js";
 import { forceBoxes, overlaps } from "./forces.js";
 import { forgetPlace, readPlace, writePlace } from "./places.js";
 import { boxInRoom, coastStep, flight, frameFocus, nearestNeighbours, pinchView, releaseVelocity, wheelIntent, zoomAbout } from "./camera.js";
@@ -21,6 +21,9 @@ const pinnedBox = (n) => !!n && n.kind !== "door" && n.fx != null;
 const session = () => { try { return globalThis.sessionStorage ?? null; } catch { return null; } };
 
 const lerp = (a, b, t) => a + (b - a) * t;
+// Which line names win a crowded spot: a link that was used over one only declared, over the
+// rest (kinds, types, imports); among links of a kind, the most used.
+const lineRank = (e) => (e.kind === "rel" ? 3 : e.kind === "rel decl" ? 2 : 1) * 1e9 + (e.n || 0);
 
 // What a screen reader says a box is: its kind, its whole name, and what is written under it.
 const KIND_WORD = { door: "centre", ns: "namespace", graph: "graph" };
@@ -163,6 +166,7 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
       lod.current = level;
     }
     hubNames(level, v.k);
+    placeNames(v.k);
     drawMini();
     const grid = gridRef.current;
     if (grid) {
@@ -425,26 +429,39 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
     }
     const edges = modelRef.current.edges;
     const paths = routeAll(edges, pos, settled ? { budget: 200000 } : undefined);
-    const labels = [];
+    const lines = [];
     for (const e of edges) {
       const el = els.current.edges.get(e.id);
       const pts = paths.get(e.id);
       if (el && pts) el.setAttribute("d", rounded(pts));
       const label = e.label && els.current.labels.get(e.id);
-      const at = label && labelAt(pts);
-      if (at) {
-        label.setAttribute("x", at.x.toFixed(1));
-        label.setAttribute("y", at.y.toFixed(1));
-        label.setAttribute("text-anchor", at.anchor);
-        labels.push({ id: e.id, el: label, box: labelBox(e.label, at) });
-      }
+      if (label && pts) lines.push({ id: e.id, el: label, text: e.label, pts, rank: lineRank(e) });
     }
-    // A label that would sit on another label or on a box is left out.
-    if (labels.length) {
-      const boxes = [];
-      for (const n of pos.values()) boxes.push({ x0: n.x - n.w / 2, y0: n.y - n.h / 2, x1: n.x + n.w / 2, y1: n.y + n.h / 2 });
-      const keep = declutter(labels, boxes);
-      for (const l of labels) l.el.setAttribute("visibility", keep.has(l.id) ? "visible" : "hidden");
+    const boxes = [];
+    if (lines.length) for (const n of pos.values()) boxes.push({ x0: n.x - n.w / 2, y0: n.y - n.h / 2, x1: n.x + n.w / 2, y1: n.y + n.h / 2 });
+    names.current = { lines, boxes, k: 0 };
+    placeNames(view.current.k);
+  };
+
+  // Lines' names: the same size on screen, so the closer you get the more of them fit; far out
+  // none, middling only the selection's. Panning moves them all alike, so only a zoom step or a
+  // move of the boxes places them again.
+  const names = useRef({ lines: [], boxes: [], k: 0 });
+  const namesRef = useRef(null);
+  const placeNames = (k) => {
+    const nm = names.current;
+    if (namesRef.current) namesRef.current.style.fontSize = `${nameSize(k).toFixed(2)}px`;
+    if (!nm.lines.length || (nm.k && Math.abs(k - nm.k) / k < 0.03)) return;
+    nm.k = k;
+    for (const l of nm.lines) l.lit = l.el.classList.contains("hl");
+    const at = lineNames(nm.lines, nm.boxes, k);
+    for (const l of nm.lines) {
+      const a = at.get(l.id);
+      if (!a) { l.el.setAttribute("visibility", "hidden"); continue; }
+      l.el.setAttribute("x", a.x.toFixed(1));
+      l.el.setAttribute("y", a.y.toFixed(1));
+      l.el.setAttribute("text-anchor", a.anchor);
+      l.el.setAttribute("visibility", "visible");
     }
   };
 
@@ -744,6 +761,13 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // A new selection lights other lines: their names come first, so place them again.
+  useLayoutEffect(() => {
+    names.current.k = 0;
+    placeNames(view.current.k);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected]);
+
   // One tab stop for the whole stage (the selected box, else the first): Tab reaches the
   // stage once, and arrows and Tab move inside it.
   const tabStop = selected && model.nodes.some((n) => n.id === selected) ? selected : model.nodes[0]?.id;
@@ -791,7 +815,7 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
         </g>
         {/* An edge's own name (the predicate of a drawn row), on its longest run; near zoom only. */}
         {prefs?.labels !== false && (
-          <g className="k-elabels">
+          <g className="k-elabels" ref={namesRef}>
             {model.edges.filter((e) => e.label).map((e) => (
               <text
                 key={e.id}

@@ -58,26 +58,50 @@ export function rounded(pts, r = 6) {
   return `${d} L${z[0].toFixed(1)},${z[1].toFixed(1)}`;
 }
 
+const LANE_GAP = 6; // between the bend runs of a fan
+const PORT_GAP = 7; // at most this far apart, the ports of a fan on one side of a box
+const PORT_INSET = 5; // and never nearer a corner than this
+
 /**
- * Edges that leave one box towards the same side share a trunk; spreading their bend runs a
- * few px apart keeps parallel runs readable. Answers a lane offset per edge id.
+ * Every line its own way in and out (graph lists, class maps): the lines that leave or reach one
+ * side of a box get ports of their own along that side, ordered by where their other end lies,
+ * and bend runs of their own, the line whose other end lies farthest out running nearest the
+ * box — so the lines of one fan neither share a run nor cross. Answers `{lane, oa, ob}` per edge
+ * id: the run's offset along the main axis, and the offsets of its two ports along their sides.
  */
-export function lanes(edges, pos) {
-  const groups = new Map();
+export function fans(edges, pos) {
+  const info = new Map();
+  const ends = new Map();
+  const add = (key, end) => { if (!ends.has(key)) ends.set(key, []); ends.get(key).push(end); };
   for (const e of edges) {
     const a = pos.get(e.from);
     const b = pos.get(e.to);
-    if (!a || !b) continue;
-    const horizontal = Math.abs(b.x - a.x) * 0.8 >= Math.abs(b.y - a.y);
-    const key = `${e.from}|${horizontal ? (b.x > a.x ? "r" : "l") : b.y > a.y ? "d" : "u"}`;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(e);
+    if (!a || !b || e.from === e.to) continue;
+    const h = Math.abs(b.x - a.x) * 0.8 >= Math.abs(b.y - a.y);
+    const s = (h ? Math.sign(b.x - a.x) : Math.sign(b.y - a.y)) || 1;
+    const cross = (p) => (h ? p.y : p.x);
+    info.set(e.id, { lane: 0, oa: 0, ob: 0 });
+    add(`${e.from}|${h ? "x" : "y"}${s}`, { id: e.id, port: "oa", own: cross(a), other: cross(b), span: h ? a.h : a.w, toward: s });
+    add(`${e.to}|${h ? "x" : "y"}${-s}`, { id: e.id, port: "ob", own: cross(b), other: cross(a), span: h ? b.h : b.w, toward: -s });
   }
-  const out = new Map();
-  for (const list of groups.values()) {
-    list.forEach((e, i) => out.set(e.id, (i - (list.length - 1) / 2) * 5));
+  const order = (p, q) => (p.id < q.id ? -1 : p.id > q.id ? 1 : 0);
+  for (const list of ends.values()) {
+    const n = list.length;
+    list.sort((p, q) => p.other - q.other || order(p, q));
+    const gap = n > 1 ? Math.min(PORT_GAP, Math.max(0, list[0].span - 2 * PORT_INSET) / (n - 1)) : 0;
+    list.forEach((x, i) => { info.get(x.id)[x.port] = (i - (n - 1) / 2) * gap; });
+    for (const dir of [-1, 1]) {
+      const way = list.filter((x) => (x.other < x.own ? -1 : 1) === dir)
+        .sort((p, q) => Math.abs(q.other - q.own) - Math.abs(p.other - p.own) || order(p, q));
+      way.forEach((x, k) => { info.get(x.id).lane += -x.toward * ((way.length - 1) / 2 - k) * LANE_GAP; });
+    }
   }
-  return out;
+  return info;
+}
+
+/** The bend-run offset of each edge (fans' lanes). */
+export function lanes(edges, pos) {
+  return new Map([...fans(edges, pos)].map(([id, f]) => [id, f.lane]));
 }
 
 // ---- routing around boxes -------------------------------------------------------------
@@ -344,12 +368,12 @@ const P = (ax, u, v) => (ax ? [v, u] : [u, v]);
  * facing sb. A Z when sa = -sb. Strict: the route must be clean (else null). Loose: any m
  * the geometry allows, for the fallback.
  */
-function zu(ax, sa, sb, ia, ib, lane, strict) {
+function zu(ax, sa, sb, ia, ib, lane, strict, oa = 0, ob = 0) {
   const C = ax ? G.CY : G.CX, Cc = ax ? G.CX : G.CY, H = ax ? G.HH : G.HW;
   const pa = C[ia] + sa * H[ia];
   const pb = C[ib] + sb * H[ib];
   const eb = pb + sb * GAP;
-  const ca = Cc[ia], cb = Cc[ib];
+  const ca = Cc[ia] + oa, cb = Cc[ib] + ob;
   let stubA = STUB_A, stubB = STUB_B;
   if (sa === -sb) {
     // A Z between two close boxes gets shorter stubs, split between the two sides.
@@ -779,14 +803,14 @@ function badness(pts, ia, ib) {
   return through * 1e7 + near * 1e4 + plen(pts);
 }
 
-function fallback(ia, ib, lane, prim) {
+function fallback(ia, ib, lane, prim, oa = 0, ob = 0) {
   const a = { x: G.CX[ia], y: G.CY[ia], w: G.HW[ia] * 2, h: G.HH[ia] * 2 };
   const b = { x: G.CX[ib], y: G.CY[ib], w: G.HW[ib] * 2, h: G.HH[ib] * 2 };
   const sec = 1 - prim;
   const sp = Math.sign(prim ? b.y - a.y : b.x - a.x) || 1;
   const ss = Math.sign(sec ? b.y - a.y : b.x - a.x) || 1;
   const cands = [
-    zu(prim, sp, -sp, ia, ib, lane, false), zu(sec, ss, -ss, ia, ib, lane, false),
+    zu(prim, sp, -sp, ia, ib, lane, false, oa, ob), zu(sec, ss, -ss, ia, ib, lane, false),
     ell(prim, ia, ib, false), ell(sec, ia, ib, false),
     zu(prim, sp, sp, ia, ib, lane, false), zu(prim, -sp, -sp, ia, ib, lane, false),
     zu(sec, ss, ss, ia, ib, lane, false), zu(sec, -ss, -ss, ia, ib, lane, false),
@@ -804,14 +828,14 @@ function fallback(ia, ib, lane, prim) {
 // ---- one edge, every edge --------------------------------------------------------------
 
 /** The shapes, in the order they read best; null when none of them is clean. */
-function shapes(ia, ib, lane, prim) {
+function shapes(ia, ib, lane, prim, oa = 0, ob = 0) {
   const dx = G.CX[ib] - G.CX[ia], dy = G.CY[ib] - G.CY[ia];
   const sec = 1 - prim;
   const sp = Math.sign(prim ? dy : dx) || 1;
   const ss = Math.sign(sec ? dy : dx) || 1;
   // The Z, then the Z turned, then the Ls: every Z or L is as long as the other.
   G.isU = false;
-  let r = zu(prim, sp, -sp, ia, ib, lane, true) || zu(sec, ss, -ss, ia, ib, lane, true)
+  let r = zu(prim, sp, -sp, ia, ib, lane, true, oa, ob) || zu(sec, ss, -ss, ia, ib, lane, true)
     || ell(prim, ia, ib, true) || ell(sec, ia, ib, true);
   if (r) return r;
   G.isU = true;
@@ -850,24 +874,25 @@ export function routeAll(edges, pos, { budget = PASS_WORK, stats } = {}) {
   const ids = build(pos);
   G.work = 0;
   G.budget = budget;
-  const lane = lanes(edges, pos);
+  const fan = fans(edges, pos);
   // First every edge a shape routes cleanly; the rest wait for the search.
   const wait = [];
   for (const e of edges) {
     const ia = ids.get(e.from), ib = ids.get(e.to);
     if (ia === undefined || ib === undefined) continue;
-    const l = lane.get(e.id) || 0;
+    const f = fan.get(e.id) || { lane: 0, oa: 0, ob: 0 };
+    const l = f.lane;
     if (!G.ok[ia] || !G.ok[ib]) { out.set(e.id, elbow(pos.get(e.from), pos.get(e.to), l)); continue; }
     if (ia === ib) { out.set(e.id, selfLoop(ia)); continue; }
     const prim = Math.abs(G.CX[ib] - G.CX[ia]) * 0.8 >= Math.abs(G.CY[ib] - G.CY[ia]) ? 0 : 1;
-    const r = shapes(ia, ib, l, prim);
+    const r = shapes(ia, ib, l, prim, f.oa, f.ob);
     // A U that swings far around (a wall between the ends) waits for the search too, which
     // may find a gap in the wall; the shorter of the two wins.
     const far = r && G.isU && plen(r) > 1.5 * (Math.abs(G.CX[ib] - G.CX[ia]) + Math.abs(G.CY[ib] - G.CY[ia])) + 150;
     if (r && !far) { info.clean++; out.set(e.id, r); continue; }
     const area = (Math.max(G.X1[ia], G.X1[ib]) - Math.min(G.X0[ia], G.X0[ib]))
       * (Math.max(G.Y1[ia], G.Y1[ib]) - Math.min(G.Y0[ia], G.Y0[ib]));
-    wait.push({ id: e.id, ia, ib, l, prim, area, alt: r, left: false });
+    wait.push({ id: e.id, ia, ib, l, prim, area, alt: r, left: false, oa: f.oa, ob: f.ob });
   }
   // The search, smallest regions first, so a tight budget routes as many edges as it can;
   // then once more over a wider region for the ones that ran off the edge of theirs.
@@ -886,7 +911,7 @@ export function routeAll(edges, pos, { budget = PASS_WORK, stats } = {}) {
   for (const w of wait) {
     if (!w.left) continue;
     info.crossed++;
-    out.set(w.id, fallback(w.ia, w.ib, w.l, w.prim));
+    out.set(w.id, fallback(w.ia, w.ib, w.l, w.prim, w.oa, w.ob));
   }
   return out;
 }
@@ -895,7 +920,7 @@ export function routeAll(edges, pos, { budget = PASS_WORK, stats } = {}) {
  * Where an edge's label goes: the middle of its longest run, above it when the run is
  * horizontal, beside it when vertical. Null for a path of fewer than two points.
  */
-export function labelAt(pts) {
+export function labelAt(pts, s = 1) {
   if (!pts || pts.length < 2) return null;
   let best = 0;
   let at = 0;
@@ -908,15 +933,51 @@ export function labelAt(pts) {
   const x = (ax + bx) / 2;
   const y = (ay + by) / 2;
   return Math.abs(bx - ax) >= Math.abs(by - ay)
-    ? { x, y: y - 4, anchor: "middle" }
-    : { x: x + 5, y: y + 3, anchor: "start" };
+    ? { x, y: y - 4 * s, anchor: "middle" }
+    : { x: x + 5 * s, y: y + 3 * s, anchor: "start" };
 }
 
 /** Roughly the box a 9 px monospace label covers at `at` (from labelAt). */
-export function labelBox(text, at) {
-  const w = String(text).length * 5.5;
+export function labelBox(text, at, s = 1) {
+  const w = String(text).length * 5.5 * s;
   const x0 = at.anchor === "middle" ? at.x - w / 2 : at.x;
-  return { x0, y0: at.y - 8, x1: x0 + w, y1: at.y + 2 };
+  return { x0, y0: at.y - 8 * s, x1: x0 + w, y1: at.y + 2 * s };
+}
+
+/**
+ * A line's name, in world units at zoom k: on screen a step under the boxes' own names
+ * (9 px at k 1, never under 7 px), so it never outshouts them; closer in it grows more slowly
+ * than the boxes, so more names fit. The stage sets this size on the names' group.
+ */
+export function nameSize(k) {
+  return Math.max(7, 9 * Math.sqrt(k)) / k;
+}
+
+/**
+ * Which lines show their names at zoom k, and where. Far out (k < 0.32) none; middling
+ * (k < 0.6) only the selection's (`lit`); near (k < 0.9) the selection's and the links
+ * (`rank` ≥ 2e9: a predicate used or declared); close in, every name that fits. The selection's
+ * come first, then the heaviest; one that would sit on a box or on a name already kept is left
+ * out. `lines` are `{id, text, pts, lit, rank}`; `boxes` are `{x0, y0, x1, y1}` in world
+ * units. Returns a Map id → `{x, y, anchor}`.
+ */
+export function lineNames(lines, boxes, k) {
+  const out = new Map();
+  if (k < 0.32) return out;
+  const s = nameSize(k) / 9;
+  const order = lines
+    .map((l, i) => ({ l, i }))
+    .filter(({ l }) => l.text && (l.lit || k >= 0.9 || (k >= 0.6 && (l.rank || 0) >= 2e9)))
+    .sort((a, b) => (b.l.lit ? 1 : 0) - (a.l.lit ? 1 : 0) || (b.l.rank || 0) - (a.l.rank || 0) || a.i - b.i);
+  const placed = [];
+  for (const { l } of order) {
+    const at = labelAt(l.pts, s);
+    if (!at) continue;
+    placed.push({ id: l.id, at, box: labelBox(l.text, at, s) });
+  }
+  const keep = declutter(placed, boxes);
+  for (const p of placed) if (keep.has(p.id)) out.set(p.id, p.at);
+  return out;
 }
 
 /**

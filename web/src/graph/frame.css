@@ -89,9 +89,12 @@
 .k-edge.judged.unknown { stroke: var(--ask); }
 .k-edge.derived { stroke: var(--teal); stroke-opacity: 0.55; stroke-dasharray: 1 3; }
 .k-edge.judged.hl, .k-edge.derived.hl { stroke-opacity: 0.95; }
-.k-elabel { font-size: 9px; fill: var(--label); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+/* A line's name: its size is set on the group for the zoom (the same on screen), the halo
+   follows it; far out none, middling only the selection's. */
+.k-elabels { font-size: 9px; }
+.k-elabel { fill: var(--dim); paint-order: stroke; stroke: var(--bg); stroke-width: 0.34em; stroke-linejoin: round; pointer-events: none; }
 .k-elabel.hl { fill: var(--accent); }
-.k-world.lod-near .k-elabel, .k-world.lod-mid .k-elabel, .k-world.lod-far .k-elabel { display: none; }
+.k-world.lod-far .k-elabel, .k-world.lod-mid .k-elabel:not(.hl) { display: none; }
 .k-world.focus .k-elabel:not(.hl) { opacity: 0.3; }
 /* A selection lights its lines quietly: no marching, no glare. */
 .k-edge.hl { stroke: rgba(var(--accent-rgb), 0.78); stroke-width: 1.5; }

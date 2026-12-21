@@ -297,10 +297,10 @@ export function classMapModel(graph, part, counts = null, flag = null) {
   for (const e of pairs.values()) {
     if (!kept.has(e.from) || !kept.has(e.to)) continue;
     const ps = [...e.ps.keys()];
-    const label = e.kind === "sub" ? "" : `${short(ps[0])}${ps.length > 1 ? ` +${ps.length - 1}` : ""}${e.kind === "uses" && e.n ? ` · ${compactCount(e.n)}` : ""}`;
+    const label = e.kind === "sub" ? short(SUBCLASS) : `${short(ps[0])}${ps.length > 1 ? ` +${ps.length - 1}` : ""}${e.kind === "uses" && e.n ? ` · ${compactCount(e.n)}` : ""}`;
     const title = e.kind === "sub" ? `${short(e.from)} is a kind of ${short(e.to)}`
       : `${ps.map((p) => `${short(p)}${e.kind === "uses" ? ` (${e.ps.get(p)} links)` : " (declared domain → range)"}`).join("\n")}`;
-    edges.push({ id: `m:${e.kind}:${e.from}>${e.to}`, from: `class:${e.from}`, to: `class:${e.to}`, kind: e.kind === "uses" ? "rel" : e.kind === "decl" ? "rel decl" : "sub", p: ps[0], ps, label, title });
+    edges.push({ id: `m:${e.kind}:${e.from}>${e.to}`, from: `class:${e.from}`, to: `class:${e.to}`, kind: e.kind === "uses" ? "rel" : e.kind === "decl" ? "rel decl" : "sub", p: ps[0], ps, n: e.n || 0, label, title });
   }
   // The subclass tree reads top-down: each class a row below its superclass.
   const layers = subLayers(edges);
@@ -398,7 +398,7 @@ export function withInstances(base, opened) {
         fresh.push(n);
       }
       const eid = `inst:${id}>${c.id}`;
-      if (!edgeIds.has(eid) && id !== c.id) { edgeIds.add(eid); edges.push({ id: eid, from: id, to: c.id, kind: "inst", p: `${NS.rdf}type`, title: `a ${short(cls)}` }); }
+      if (!edgeIds.has(eid) && id !== c.id) { edgeIds.add(eid); edges.push({ id: eid, from: id, to: c.id, kind: "inst", p: `${NS.rdf}type`, label: "rdf:type", title: `a ${short(cls)}` }); }
       drawn += 1;
     }
     c.expanded = true;

@@ -146,9 +146,12 @@ test('parallel edges out of one box keep their bend runs apart (lanes)', () => {
   const r = routeAll(edges, pos);
   const runs = edges.map((e) => r.get(e.id)[1][0]).sort((p: number, q: number) => p - q);
   assert.ok(runs[1] - runs[0] >= 4 && runs[2] - runs[1] >= 4, JSON.stringify(runs));
-  // The offsets are the lanes the stage already used.
+  // Each its own port and run: no shared trunk, no crossing.
+  assert.deepEqual(sharedRuns(r), []);
+  assert.deepEqual(crossings(r), []);
   const lane = lanes(edges, pos);
-  for (const e of edges) assert.deepEqual(r.get(e.id), elbow(pos.get(e.from), pos.get(e.to), lane.get(e.id)));
+  for (const e of edges) assert.equal(r.get(e.id)[1][0], r.get(e.id)[2][0], e.id);
+  assert.equal(new Set([...lane.values()]).size, 3);
 });
 
 test('boxed in with no clean way out, it crosses as few boxes as it can, still at right angles', () => {
@@ -266,4 +269,61 @@ test("far out, the selection's lit graphs share the room with the hubs: the sele
   assert.ok(keep.has("sel"), "the selection keeps its name even when a bigger one overlaps it");
   assert.ok(!keep.has("a") && !keep.has("b"), "names on top of it are hidden");
   assert.ok(keep.has("far"), "a name with room keeps it");
+});
+
+/** Pairs of routes that run along the same line for more than `over` px (a shared trunk). */
+function sharedRuns(routes: Map<string, Pt[]>, over = 2) {
+  const segs: { id: string; h: boolean; at: number; lo: number; hi: number }[] = [];
+  for (const [id, pts] of routes) {
+    for (let i = 1; i < pts.length; i++) {
+      const [p, q] = [pts[i - 1], pts[i]];
+      const h = Math.abs(p[1] - q[1]) < 1e-9;
+      if (h && Math.abs(p[0] - q[0]) < 1e-9) continue;
+      segs.push(h ? { id, h, at: p[1], lo: Math.min(p[0], q[0]), hi: Math.max(p[0], q[0]) }
+        : { id, h, at: p[0], lo: Math.min(p[1], q[1]), hi: Math.max(p[1], q[1]) });
+    }
+  }
+  const out: string[] = [];
+  for (let i = 0; i < segs.length; i++) for (let j = i + 1; j < segs.length; j++) {
+    const a = segs[i], b = segs[j];
+    if (a.id === b.id || a.h !== b.h || Math.abs(a.at - b.at) >= 1) continue;
+    if (Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo) > over) out.push(`${a.id} & ${b.id}`);
+  }
+  return out;
+}
+
+/** Pairs of routes that cross each other. */
+function crossings(routes: Map<string, Pt[]>) {
+  const segs: { id: string; p: Pt; q: Pt }[] = [];
+  for (const [id, pts] of routes) for (let i = 1; i < pts.length; i++) segs.push({ id, p: pts[i - 1], q: pts[i] });
+  const out = new Set<string>();
+  for (const a of segs) for (const b of segs) {
+    if (a.id >= b.id) continue;
+    const ah = Math.abs(a.p[1] - a.q[1]) < 1e-9, bh = Math.abs(b.p[1] - b.q[1]) < 1e-9;
+    if (ah === bh) continue;
+    const [h, v] = ah ? [a, b] : [b, a];
+    const y = h.p[1], x = v.p[0];
+    if (x > Math.min(h.p[0], h.q[0]) + 0.5 && x < Math.max(h.p[0], h.q[0]) - 0.5
+      && y > Math.min(v.p[1], v.q[1]) + 0.5 && y < Math.max(v.p[1], v.q[1]) - 0.5) out.add(`${a.id} x ${b.id}`);
+  }
+  return [...out];
+}
+
+test('a hub and the column of its leaves beside it: every line has a lane of its own, and none cross', () => {
+  const boxes: Record<string, Box> = { hub: box(0, 0, 150, 40) };
+  const edges: Edge[] = [];
+  for (let i = 0; i < 9; i++) { boxes[`c${i}`] = box(-330, -200 + i * 50, 140, 30); edges.push(edge('hub', `c${i}`)); }
+  const r = routeAll(edges, layout(boxes));
+  assert.deepEqual(sharedRuns(r), []);
+  assert.deepEqual(crossings(r), []);
+  for (const e of edges) assert.ok(straight(r.get(e.id)) && onSides(r.get(e.id), boxes.hub, boxes[e.to]), e.id);
+});
+
+test('many lines into one box: they arrive side by side, not on one point', () => {
+  const boxes: Record<string, Box> = { t: box(0, 0, 150, 60) };
+  const edges: Edge[] = [];
+  for (let i = 0; i < 5; i++) { boxes[`s${i}`] = box(-330, -160 + i * 80, 120, 30); edges.push(edge(`s${i}`, 't')); }
+  const r = routeAll(edges, layout(boxes));
+  assert.deepEqual(sharedRuns(r), []);
+  assert.deepEqual(crossings(r), []);
 });

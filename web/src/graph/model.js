@@ -155,7 +155,7 @@ export function catalogModel(graphs, door, opened = new Set(), closed = new Set(
     const b = boxOf(to);
     if (!a || !b || a === b || drawn.has(`${a}>${b}`)) continue;
     drawn.add(`${a}>${b}`);
-    edges.push({ id: `imp:${a}>${b}`, from: a, to: b, kind: "imports", soft: true });
+    edges.push({ id: `imp:${a}>${b}`, from: a, to: b, kind: "imports", soft: true, label: "owl:imports" });
   }
   // What the engine recorded: data → the shapes that judged it (in the verdict's colour), and
   // source → a graph carved, copied or moved from it. Drawn like imports: no pull on the layout.
