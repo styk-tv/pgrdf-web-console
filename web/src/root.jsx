@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { ModeSwitch } from "./shell/mode-switch.jsx";
 import { typing } from "./shell/keys.js";
+import "./shell/tokens.css";
 import "./shell/mode-switch.css";
 
 // Each mode is its own chunk: the page loads only the one it shows.

@@ -32,3 +32,15 @@ test('every rule in frame.css is scoped to graph mode', () => {
 test('frame.css never styles a bare short class like .k', () => {
   assert.equal(/\.k(?![-\w])/.test(css), false);
 });
+
+test('tokens.css only sets custom properties, on graph mode and Records', () => {
+  const tokens = readFileSync(new URL('../src/shell/tokens.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const all = selectors(tokens);
+  assert.equal(all.length, 12, 'six blocks, two selectors each');
+  assert.deepEqual(all.filter((s) => !/^(:root\[data-theme="(light|dark)"\](\[data-tone="[a-z]+"\])? )?\.(kframe|krec)$/.test(s)), []);
+  assert.deepEqual(tokens.match(/^\s*(?!--)[a-z-]+\s*:/gm) || [], [], 'only --custom properties');
+});
+
+test('frame.css no longer defines the colour tokens', () => {
+  assert.doesNotMatch(css, /--accent:/);
+});

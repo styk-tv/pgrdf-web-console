@@ -1,0 +1,39 @@
+/* The console's colour tokens, shared by graph mode (.kframe) and Records (.krec). Text colours meet
+   WCAG AA (4.5:1) on --bg, --box and --panel in every theme and tone: check before changing them
+   (test/tones.test.ts). Only custom properties live here. */
+.kframe, .krec {
+  --mono: ui-monospace, "SF Mono", Menlo, "JetBrains Mono", Consolas, monospace; --panel-w: 272px;
+  --bg: #000; --fg: #f4f4f0; --dim: #85857d; --label: #9d9d95; --accent: #f5e663; --accent-rgb: 245, 230, 99;
+  --on-accent: #000; --cool: #7fd4ff; --hot: #ff5a5a; --ok: #7fd88f; --warn: #f5c542; --ask: #d08bff;
+  --teal: #6fe0c8; --panel: rgba(8, 8, 8, 0.82); --border: rgba(244, 244, 240, 0.12); --border-bright: rgba(244, 244, 240, 0.35);
+  --well: rgba(255, 255, 255, 0.04); --box: #0c0c0d; --ink: 255, 255, 255;
+}
+:root[data-theme="light"] .kframe, :root[data-theme="light"] .krec {
+  --bg: #e6e2d6; --fg: #23211b; --dim: #625e52; --label: #565144; --accent: #9c4b08; --accent-rgb: 156, 75, 8;
+  --on-accent: #fff; --cool: #0b68a5; --hot: #b5303a; --ok: #256b32; --warn: #855400; --ask: #7c3dbd;
+  --teal: #137a6a; --panel: rgba(239, 235, 225, 0.93); --border: rgba(35, 33, 27, 0.15); --border-bright: rgba(35, 33, 27, 0.42);
+  --well: rgba(70, 52, 20, 0.06); --box: #f0ece2; --ink: 35, 33, 27;
+}
+/* Tones: softer or cooler variants of each theme. */
+:root[data-theme="dark"][data-tone="dusk"] .kframe, :root[data-theme="dark"][data-tone="dusk"] .krec {
+  --bg: #121418; --fg: #e9e7e0; --dim: #8e8c84; --label: #a4a29a; --accent: #e9c46a; --accent-rgb: 233, 196, 106;
+  --on-accent: #000; --cool: #8cc8e8; --panel: rgba(21, 23, 27, 0.88); --border: rgba(233, 231, 224, 0.12);
+  --border-bright: rgba(233, 231, 224, 0.32); --well: rgba(255, 255, 255, 0.035); --box: #1a1d22;
+  --ink: 233, 231, 224;
+}
+:root[data-theme="dark"][data-tone="deep"] .kframe, :root[data-theme="dark"][data-tone="deep"] .krec {
+  --bg: #060b15; --fg: #e4ecf6; --dim: #8295ad; --label: #9aaac0; --accent: #7fd4ff; --accent-rgb: 127, 212, 255;
+  --on-accent: #000; --cool: #c3b2ff; --panel: rgba(10, 16, 28, 0.86); --border: rgba(228, 236, 246, 0.12);
+  --border-bright: rgba(228, 236, 246, 0.33); --well: rgba(160, 200, 255, 0.04); --box: #0d1424;
+  --ink: 228, 236, 246;
+}
+:root[data-theme="light"][data-tone="stone"] .kframe, :root[data-theme="light"][data-tone="stone"] .krec {
+  --bg: #d3d6d2; --fg: #1c1f1e; --dim: #4f5450; --label: #454a46; --accent: #1d5a85; --accent-rgb: 29, 90, 133;
+  --on-accent: #fff; --cool: #7a3d8c; --panel: rgba(220, 222, 219, 0.93); --border: rgba(28, 31, 30, 0.15);
+  --border-bright: rgba(28, 31, 30, 0.4); --well: rgba(20, 40, 50, 0.06); --box: #dfe1dd; --ink: 28, 31, 30;
+}
+:root[data-theme="light"][data-tone="sepia"] .kframe, :root[data-theme="light"][data-tone="sepia"] .krec {
+  --bg: #d8cdb8; --fg: #2a2418; --dim: #594f3c; --label: #4f4532; --accent: #8a3a10; --accent-rgb: 138, 58, 16;
+  --on-accent: #fff; --cool: #1f5f74; --panel: rgba(224, 214, 195, 0.93); --border: rgba(42, 36, 24, 0.16);
+  --border-bright: rgba(42, 36, 24, 0.42); --well: rgba(70, 52, 20, 0.07); --box: #e2d8c5; --ink: 42, 36, 24;
+}

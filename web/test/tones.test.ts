@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { TONES, readTone, writeTone } from "../src/graph/prefs.js";
 
 // Every tone's text colours stay at WCAG AA (4.5:1) on its ground, its boxes and its panels.
-const css = readFileSync(new URL("../src/graph/frame.css", import.meta.url), "utf8");
+const css = readFileSync(new URL("../src/shell/tokens.css", import.meta.url), "utf8");
 
 const lum = (hex: string) => {
   let h = hex.replace("#", "");
@@ -24,12 +24,12 @@ const block = (selector: string) => {
 };
 
 const blocks: Record<string, string> = {
-  ink: ".kframe",
-  paper: ':root[data-theme="light"] .kframe',
-  dusk: ':root[data-theme="dark"][data-tone="dusk"] .kframe',
-  deep: ':root[data-theme="dark"][data-tone="deep"] .kframe',
-  stone: ':root[data-theme="light"][data-tone="stone"] .kframe',
-  sepia: ':root[data-theme="light"][data-tone="sepia"] .kframe',
+  ink: ".kframe, .krec",
+  paper: ':root[data-theme="light"] .kframe, :root[data-theme="light"] .krec',
+  dusk: ':root[data-theme="dark"][data-tone="dusk"] .kframe, :root[data-theme="dark"][data-tone="dusk"] .krec',
+  deep: ':root[data-theme="dark"][data-tone="deep"] .kframe, :root[data-theme="dark"][data-tone="deep"] .krec',
+  stone: ':root[data-theme="light"][data-tone="stone"] .kframe, :root[data-theme="light"][data-tone="stone"] .krec',
+  sepia: ':root[data-theme="light"][data-tone="sepia"] .kframe, :root[data-theme="light"][data-tone="sepia"] .krec',
 };
 
 test("every tone named in prefs has its block, and every block's text is AA", () => {
