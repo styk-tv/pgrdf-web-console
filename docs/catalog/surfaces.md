@@ -2,6 +2,8 @@
 
 A reference to the console's surfaces: what each one is, what it reads, and what it never does. The [catalog](index.md) shows them; this page names them. Console 0.5.0 on pgRDF 0.6.44, written 2026-12-21 from the code.
 
+The console serves a designed copy of this page at `/docs/surfaces.html` (from `web/public/docs/`). Change both together.
+
 Three words are used throughout:
 
 - **Summary.** The console keeps a per-graph summary of the classes and predicates in use, with counts. It is computed once per graph content and cached, and it is read on demand.
