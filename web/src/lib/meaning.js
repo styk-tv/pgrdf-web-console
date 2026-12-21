@@ -62,6 +62,7 @@ const localPart = (iri) => String(iri).slice(Math.max(String(iri).lastIndexOf("#
 export function valueType(datatype, lang) {
   if (lang) return { name: "Text with language", hint: `in ${lang}` };
   if (!datatype) return { name: "Text", hint: "" };
+  if (datatype === "http://www.w3.org/2000/01/rdf-schema#Literal") return { name: "Any value", hint: "" };
   if (datatype === `${RDF}langString`) return { name: "Text with language", hint: "" };
   if (datatype.startsWith(XSD)) {
     const t = datatype.slice(XSD.length);
@@ -72,8 +73,10 @@ export function valueType(datatype, lang) {
   return { name: localPart(datatype), hint: "" };
 }
 
-/** "Link to a Person record", "Link to an Organisation record". */
-export const linkTo = (typeName) => `Link to ${/^[aeiou]/i.test(typeName) ? "an" : "a"} ${typeName} record`;
+/** "Link to a Person record", "Link to an Organisation record"; "any": "Link to any record". */
+export const linkTo = (typeName) => typeName === "any"
+  ? "Link to any record"
+  : `Link to ${/^[aeiou]/i.test(typeName) ? "an" : "a"} ${typeName} record`;
 
 /** "1 type", "59 types", "102,800 records". */
 export const plural = (n, one, many = `${one}s`) => `${Number(n).toLocaleString("en")} ${Number(n) === 1 ? one : many}`;

@@ -61,3 +61,8 @@ test('links and counts read as sentences', () => {
   assert.equal(plural(102800, 'record'), '102,800 records');
   assert.equal(plural(2, 'entry', 'entries'), '2 entries');
 });
+
+test('any value and a link to any record are said plainly', () => {
+  assert.equal(valueType('http://www.w3.org/2000/01/rdf-schema#Literal').name, 'Any value');
+  assert.equal(linkTo('any'), 'Link to any record');
+});

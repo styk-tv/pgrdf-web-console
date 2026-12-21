@@ -4,6 +4,7 @@ import { Home } from "./home.jsx";
 import { levelOf, trailTo, upFrom } from "./levels.js";
 import { useRecords } from "./store.js";
 import { tailOf } from "./collections.js";
+import { RdfNamesSwitch } from "./rdf-names.jsx";
 import "./records.css";
 
 const typing = (el) => !!el?.closest?.("input, textarea, select, [contenteditable='true']");
@@ -56,6 +57,7 @@ export default function RecordsApp({ chrome, theme, go }) {
             </React.Fragment>
           ))}
         </nav>
+        <RdfNamesSwitch/>
       </header>
       <main className="r-main">
         {at.level === "collections" && <Home go={go} open={open}/>}
