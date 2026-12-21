@@ -26,6 +26,28 @@
 .r-crumb:hover { color: var(--accent); }
 .r-crumb.here { color: var(--fg); font-weight: 600; cursor: default; }
 .r-sep { color: var(--dim); }
+.r-search { position: relative; margin-left: auto; flex: 0 1 340px; min-width: 180px; }
+.r-search + .r-switch { margin-left: 0; }
+.r-search input {
+  width: 100%; padding: 6px 12px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--well); color: var(--fg); font: inherit; font-size: 14px;
+}
+.r-search input::placeholder { color: var(--dim); }
+.r-search-beat { position: absolute; right: 30px; top: 6px; color: var(--dim); }
+.r-results {
+  position: absolute; top: calc(100% + 6px); right: 0; width: min(560px, 92vw); max-height: 70vh; overflow: auto; z-index: 4;
+  padding: 10px 14px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--box);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+}
+.r-results-head { margin: 0 0 6px; font-size: 13px; }
+.r-results h3 { margin: 12px 0 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--label); }
+.r-results ul { list-style: none; margin: 0; padding: 0; }
+.r-results li button {
+  display: block; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: none; cursor: pointer; text-align: left;
+}
+.r-results li button:hover, .r-results li button:focus-visible { background: var(--well); }
+.r-hit { font-weight: 600; }
+.r-hit-text { display: block; color: var(--dim); font-size: 13px; line-height: 1.4; }
 .r-switch {
   margin-left: auto; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px;
   background: transparent; cursor: pointer; font: 500 12px/1.3 var(--mono); color: var(--dim); white-space: nowrap;
@@ -180,6 +202,8 @@
   .r-switch { order: 1; padding: 3px 8px; }
   .r-wide { display: none; }
   .r-trail { order: 2; flex-basis: 100%; }
+  .r-search { order: 3; flex-basis: 100%; margin-left: 0; }
+  .r-results { left: 0; right: auto; width: 100%; }
   .r-main { padding: 20px 16px 64px; }
   .r-filter { flex-wrap: wrap; gap: 6px; }
   .r-filter input { flex-basis: 100%; }

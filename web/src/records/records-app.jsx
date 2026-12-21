@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { readTone } from "../graph/prefs.js";
 import { Home } from "./home.jsx";
 import { CollectionPage } from "./collection-page.jsx";
@@ -7,6 +7,7 @@ import { levelOf, trailTo, upFrom } from "./levels.js";
 import { useRecords } from "./store.js";
 import { tailOf } from "./collections.js";
 import { RdfNamesSwitch } from "./rdf-names.jsx";
+import { Search } from "./search.jsx";
 import "./records.css";
 
 const typing = (el) => !!el?.closest?.("input, textarea, select, [contenteditable='true']");
@@ -27,10 +28,13 @@ export default function RecordsApp({ chrome, theme, go }) {
   const nameOf = (iri) => names.get(iri) ?? tailOf(iri);
   const open = useCallback((iri) => navigate(trailTo({ collection: iri })), [navigate]);
 
-  // ⌫ goes up one level, unless the key is typing.
+  const searchField = useRef(null);
+  // ⌫ goes up one level and / goes to the search, unless the key is typing.
   useEffect(() => {
     const onKey = (e) => {
-      if (e.key !== "Backspace" || e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
+      if (e.key === "/") { e.preventDefault(); searchField.current?.focus(); return; }
+      if (e.key !== "Backspace") return;
       const up = upFrom(location.search);
       if (up === null) return;
       e.preventDefault();
@@ -59,6 +63,7 @@ export default function RecordsApp({ chrome, theme, go }) {
             </React.Fragment>
           ))}
         </nav>
+        <Search ref={searchField} navigate={navigate}/>
         <RdfNamesSwitch/>
       </header>
       <main className="r-main">

@@ -22,3 +22,5 @@ export const SCAFFOLDING = [
 export const ANY_RECORD = [`${OWL}Thing`, `${RDFS}Resource`];
 /** The rule part that names the type a link leads to (sh:class), by the name the rules reader gives it. */
 export const RULE_LINK_TYPE = "class";
+/** The kinds of term that are types. */
+export const TYPE_KINDS = [`${OWL}Class`, `${RDFS}Class`];

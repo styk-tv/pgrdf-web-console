@@ -11,6 +11,7 @@ const DC = "http://purl.org/dc/elements/1.1/";
 
 import { sparqlSafe } from "../lib/lib.js";
 import { SCAFFOLDING, NAMES, DEFINITIONS } from "./terms.js";
+import { isIdentifier } from "./collection.js";
 
 const LIMIT = 5000;
 // A type is named and not the vocabulary scaffolding (owl:Thing, rdfs:Class, …). isIRI costs about
@@ -107,3 +108,34 @@ export const fieldsQuery = (collection, type) => `POST /api/graphs/fields?iri=${
 
 SELECT ?p (COUNT(DISTINCT ?s) AS ?records) (COUNT(?o) AS ?values)
 WHERE { GRAPH <${collection}> { ?s a <${type}> . ?s ?p ?o } } GROUP BY ?p ORDER BY DESC(?records)`;
+
+/** At most this many words come back from a search; as many back means more may exist. */
+export const SEARCH_LIMIT = 50;
+const KINDS = [`${OWL}Class`, `${RDFS}Class`, `${OWL}DatatypeProperty`, `${OWL}ObjectProperty`, `${RDF}Property`];
+
+/**
+ * The search across every collection, three reads at once (measured on pgRDF 0.6.44, 151
+ * collections): names equal to `text` (0.38 s, a whole scan), names holding it (0.10 s with hits,
+ * 0.39 s with none), definitions holding it (15–45 ms with hits, 0.22 s with none). Names come
+ * apart from definitions so that a word in many definitions does not crowd out the terms named
+ * by it. Then, for the terms `found`, what kind of thing each is. `text` is searchText's answer.
+ */
+export function searchReads(text, found = []) {
+  if (!text) return [];
+  const among = (preds) => preds.map((p) => `<${p}>`).join(", ");
+  const words = (key, what, preds, test) => ({
+    key, what,
+    query: `SELECT ?g ?s ?p ?t (LANG(?t) AS ?lang) WHERE { GRAPH ?g { ?s ?p ?t FILTER(?p IN (${among(preds)})) FILTER(${test}) } } LIMIT ${SEARCH_LIMIT}`,
+  });
+  const reads = [
+    words("exact", "names that are exactly it, in every collection", NAMES, `LCASE(STR(?t)) = "${text}"`),
+    words("names", "names that hold it, in every collection", NAMES, `CONTAINS(LCASE(STR(?t)), "${text}")`),
+    words("definitions", "definitions that hold it, in every collection", DEFINITIONS, `CONTAINS(LCASE(STR(?t)), "${text}")`),
+  ];
+  const these = [...new Set(found)].filter((s) => isIdentifier(s) && sparqlSafe(s));
+  if (!these.length) return reads;
+  return [...reads, {
+    key: "kinds", what: "what kind of thing each one found is",
+    query: `SELECT DISTINCT ?g ?s ?k WHERE { GRAPH ?g { ?s a ?k FILTER(?k IN (${among(KINDS)})) FILTER(?s IN (${these.map((s) => `<${s}>`).join(", ")})) } } LIMIT 500`,
+  }];
+}

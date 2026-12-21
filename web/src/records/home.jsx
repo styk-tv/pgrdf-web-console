@@ -134,18 +134,6 @@ export function Home({ go, open }) {
     }
   };
 
-  // "/" goes to the filter from anywhere in Records.
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.target?.closest?.("input, textarea, select, [contenteditable='true']")) return;
-      e.preventDefault();
-      filterRef.current?.focus();
-    };
-    addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
-  }, []);
-
   if (failed) return <p className="r-note">The collections could not be read: {failed}</p>;
   if (!graphs) return <p className="r-reading r-beat">Reading the collections…</p>;
 
@@ -154,7 +142,7 @@ export function Home({ go, open }) {
     <div className={"r-home" + (sel ? " has-detail" : "")}>
       <div className="r-list-col">
         <div className="r-filter">
-          <input ref={filterRef} type="search" value={filter} placeholder="filter collections ( / )" aria-label="filter collections by name"
+          <input ref={filterRef} type="search" value={filter} placeholder="narrow this list" aria-label="narrow the list of collections by name"
             onChange={(e) => { setFilter(e.target.value); setCursor(0); }}
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") { e.preventDefault(); focusItem(0); }
