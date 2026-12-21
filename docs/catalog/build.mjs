@@ -64,6 +64,8 @@ front.push(
   "",
   `Pictures are \`img/<part>.<theme>.jpg\` (1152 × 650 unless the part says otherwise), with 480-pixel thumbnails in \`img/thumbs/\` and 960-pixel WebP copies for the web in \`img/web/\`. The pages are written from \`features.json\` by \`build.mjs\`; edit the manifest, not the pages.`,
   "",
+  "[What each surface is](surfaces.md) names every level, panel and MCP tool in words: what it is, what it reads, and what it never does. It is written by hand, not from the manifest.",
+  "",
 );
 writeFileSync(join(here, "index.md"), front.join("\n"));
 

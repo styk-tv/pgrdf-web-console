@@ -189,3 +189,5 @@ Every picture was taken twice, in the dark theme and in the light one (key T).
 Two pictures are made from others: §0.1 sets the class map (§2.1) and the workbench (§8.1) side by side, and §7.4 was taken in a 390 × 650 frame, the size of a phone held upright.
 
 Pictures are `img/<part>.<theme>.jpg` (1152 × 650 unless the part says otherwise), with 480-pixel thumbnails in `img/thumbs/` and 960-pixel WebP copies for the web in `img/web/`. The pages are written from `features.json` by `build.mjs`; edit the manifest, not the pages.
+
+[What each surface is](surfaces.md) names every level, panel and MCP tool in words: what it is, what it reads, and what it never does. It is written by hand, not from the manifest.
