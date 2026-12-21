@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { pressKeys } from "./press.js";
 import * as LIB from "../lib/lib.js";
 import { Icon } from "../shell/icons.jsx";
@@ -149,7 +149,7 @@ export function McpPanel({ mcp, onSwitch, switching, toast }) {
       <div className="row" style={{ border: 0, padding: 0 }}>
         <div className="t">
           <span className={"big " + (d.exposed ? "acc" : "dim")}>{d.totals?.active_5m ?? 0}</span>
-          <span className="name lab">agent{d.totals?.active_5m === 1 ? "" : "s"} active · 5 min</span>
+          <span className="name lab">agent{d.totals?.active_5m === 1 ? "" : "s"} active in the last 5 minutes</span>
         </div>
       </div>
       <div className="row" style={{ border: 0, paddingTop: 0 }}>
@@ -162,7 +162,7 @@ export function McpPanel({ mcp, onSwitch, switching, toast }) {
           <span className="dim">{d.totals?.requests ?? 0} requests · {d.totals?.tool_calls ?? 0} calls{d.totals?.in_flight ? <span className="acc"> · {d.totals.in_flight} running</span> : null}</span>
         </div>
       </div>
-      <div className="subh">agents · {d.agents?.length ?? 0}</div>
+      <div className="subh" title="kept in memory, up to 256; a restart forgets them">seen since the console started · {d.agents?.length ?? 0}</div>
       {(d.agents || []).map((a) => (
         <div key={a.id} className={"row click" + (openAgent === a.id ? " sel" : "")} onClick={() => setOpenAgent((cur) => (cur === a.id ? null : a.id))}
           title="click for everything the console knows about this agent">
@@ -333,6 +333,30 @@ export function ResultsPanel({ result, onPickIri, onDraw, onStage = null }) {
   );
 }
 
+// One of a term's own words (its label, comment or definition), cut to a few lines. When the cut
+// hides some of it, "more" shows the whole text: a hover tooltip alone leaves touch and keyboard
+// users with no way to read it.
+function Word({ w }) {
+  const ref = useRef(null);
+  const [cut, setCut] = useState(false);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && !open) setCut(el.scrollHeight > el.clientHeight + 1);
+  }, [w.text, open]);
+  return (
+    <>
+      <p ref={ref} className={w.kind + (open ? " open" : "")} title={`${shortTerm(w.p)}${w.lang ? ` @${w.lang}` : ""}\n${w.text}`}>
+        {w.text}{w.lang && !w.lang.startsWith("en") ? <span className="dim"> @{w.lang}</span> : null}
+      </p>
+      {(cut || open) && (
+        <button className="lnk more" aria-expanded={open} onClick={() => setOpen((o) => !o)}
+          title={open ? "cut it to a few lines again" : "the whole text"}>{open ? "less" : "more"}</button>
+      )}
+    </>
+  );
+}
+
 // The card for a box below the catalog. What it offers depends on what the box is.
 const ROLE = { graph: "graph", class: "class", pred: "predicate", iri: "term", lit: "literal", blank: "blank node", hub: "group", more: "more links", page: "more instances" };
 export function DrillCard({ n, level, graph, links, words, rules, onDrill, quick, running, onRun, openInText, toast, hidden, onFlags, onExpand, isExpanded, onPick, onPickIri, verdict = null, alone = null }) {
@@ -348,11 +372,7 @@ export function DrillCard({ n, level, graph, links, words, rules, onDrill, quick
       {/* The term's own words: what it is called and what it says it is for. */}
       {words?.length > 0 && (
         <div className="words">
-          {words.map((w) => (
-            <p key={w.p + w.text} className={w.kind} title={`${shortTerm(w.p)}${w.lang ? ` @${w.lang}` : ""}\n${w.text}`}>
-              {w.text}{w.lang && !w.lang.startsWith("en") ? <span className="dim"> @{w.lang}</span> : null}
-            </p>
-          ))}
+          {words.map((w) => <Word key={w.p + w.text} w={w}/>)}
         </div>
       )}
       {/* With a SHACL lens on: what its shapes ask of this box (validate how, against what). */}

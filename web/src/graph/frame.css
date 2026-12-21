@@ -203,6 +203,9 @@
 .k-rail .ico.on::after { content: ''; position: absolute; left: 0; top: 7px; width: 2px; height: 10px; background: var(--accent); }
 .k-rail.right .ico.on::after { left: auto; right: 0; }
 .k-rail .gap { height: 12px; }
+/* A rail button's name, beside it while it has keyboard focus (a hover tooltip never shows on focus). */
+.k-rail .ico:focus-visible::before { content: attr(data-label); position: absolute; left: calc(100% + 6px); top: 50%; transform: translateY(-50%); z-index: 30; white-space: nowrap; padding: 2px 7px; border: 1px solid var(--border-bright); border-radius: 3px; background: var(--panel); color: var(--fg); font: 10px/1.4 var(--mono); letter-spacing: 0.04em; pointer-events: none; }
+.k-rail.right .ico:focus-visible::before { left: auto; right: calc(100% + 6px); }
 
 /* The deck sits between the docks, never under them: the docks run to the bottom. */
 .k-dock { position: absolute; top: 40px; bottom: 8px; width: var(--panel-w); z-index: 10; display: flex; flex-flow: column nowrap; gap: 6px; pointer-events: none; transition: bottom 0.2s;
@@ -300,6 +303,8 @@
 .k-card .words { margin: 2px 0 6px; padding: 4px 0 2px 7px; border-left: 2px solid rgba(var(--accent-rgb), 0.45); }
 .k-card .words p { margin: 0 0 3px; color: var(--label); line-height: 1.45; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .k-card .words p.label { color: var(--fg); font-weight: 500; -webkit-line-clamp: 1; }
+.k-card .words p.open { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.k-card .words .more { display: block; margin: -2px 0 4px; font-size: 10px; }
 .kframe .k-rows-rules { margin: 0 0 5px; padding: 2px 0 2px 7px; border-left: 2px dashed var(--ask); color: var(--label); font-size: 10px; line-height: 1.45; overflow-wrap: anywhere; }
 .kframe .k-rows-rules .led { top: 0; margin-right: 5px; }
 .k-where .judged { color: var(--ask); pointer-events: auto; }

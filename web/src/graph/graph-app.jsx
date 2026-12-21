@@ -1090,7 +1090,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
   const bodies = {
     graphs: { num: graphs.length || null, body: <GraphsPanel graphs={graphs} verdicts={verdicts} selectedIri={focusGraph} onPick={(iri) => { pickIri(iri); if (phone) setSolo(null); }} filterRef={filterRef}/> },
     queries: { num: quick.length ? quick.length : null, body: <QueriesPanel graphIri={focusGraph} classIri={focusClass} termIri={focusTerm} items={quick} onRun={runQuick} running={running}/> },
-    mcp: { num: mcp && !mcp.error ? (mcp.exposed ? `${mcp.agents?.length ?? 0} seen` : "off") : null, bad: mcp && !mcp.exposed, body: <McpPanel mcp={mcp} onSwitch={switchMcp} switching={switching} toast={say}/> },
+    mcp: { num: mcp && !mcp.error ? (mcp.exposed ? "on" : "off") : null, bad: mcp && !mcp.exposed, body: <McpPanel mcp={mcp} onSwitch={switchMcp} switching={switching} toast={say}/> },
     door: { num: door?.engine ? `pgRDF ${door.engine.version}` : null, body: <DoorPanel door={door} totals={totals}/> },
     shacl: {
       num: focusGraph ? LIB.shortenMiddle(focusGraph.replace(/^.*[/#:]/, ""), 18) : null,
@@ -1157,8 +1157,12 @@ export default function GraphApp({ chrome, theme, openInText }) {
       {bodies[def.id].body}
     </Panel>
   );
+  // A rail button says whether its panel is open (aria-pressed), and its name shows beside it on
+  // keyboard focus too (data-label), not only in a hover tooltip.
   const railButton = (def) => (
-    <button key={def.id} className={"ico" + (shown(def.id) ? " on" : "")} title={def.tip || def.title} onClick={() => {
+    <button key={def.id} className={"ico" + (shown(def.id) ? " on" : "")} title={def.tip || def.title}
+      aria-pressed={shown(def.id)} data-label={def.title}
+      aria-label={def.id === "mcp" && mcp?.totals?.active_5m ? `${def.title}, ${mcp.totals.active_5m} active` : def.title} onClick={() => {
       // A side that is put away comes back with this panel open, rather than closing it unseen.
       if (middling && def.edge !== "deck" && side !== def.edge) toggle(def.id, true);
       else toggle(def.id);
@@ -1361,7 +1365,7 @@ export default function GraphApp({ chrome, theme, openInText }) {
         <span className="k-stats chrome">
           {totals && <>
             <span>graphs <b>{totals.graphs_total}</b></span>
-            <span>triples <b>{LIB.compactCount(totals.asserted)}</b></span>
+            <span title="triples as loaded; the inferred ones are counted apart, beside it">asserted <b>{LIB.compactCount(totals.asserted)}</b></span>
             <span className="wide">inferred <b>{LIB.compactCount(totals.inferred)}</b></span>
             <span className="wide">terms <b>{LIB.compactCount(totals.terms)}</b></span>
           </>}

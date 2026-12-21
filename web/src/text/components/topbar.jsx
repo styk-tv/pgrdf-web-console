@@ -81,7 +81,7 @@ function SubBar({ shellMode = "browse", view, focus, dbStats }) {
       </div>
 
       <div className="sub-meta">
-        <span>triples <b>{dbStats.triples}</b></span>
+        <span title="triples as loaded; the inferred ones are counted apart, beside it">asserted <b>{dbStats.triples}</b></span>
         <span>inferred <b>{dbStats.inferred}</b></span>
         <span>dict <b>{dbStats.dict}</b></span>
         <span>executor <b style={{ color: dbStats.cache === "degraded" ? "var(--warn)" : "var(--ok)" }}>{dbStats.cache}</b></span>
