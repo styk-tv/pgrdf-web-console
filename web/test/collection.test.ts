@@ -139,3 +139,23 @@ test('the home and the collection page count types by one rule: named, and not t
   const m = collectionModel({ types: [{ c: `${RDFS}Class` }, { c: 'http://www.w3.org/2003/01/geo/wgs84_pos#SpatialThing' }] });
   assert.deepEqual(m.types.map((t: any) => t.name), ['Spatial thing'], 'a W3C type of another vocabulary is still a type');
 });
+
+import { notReadOf, definesNothing } from '../src/records/collection.js';
+
+test('a read that failed says it was not read; it never stands for "none"', () => {
+  const timings = [
+    { key: 'types', what: 'the types it defines', error: 'statement timeout' },
+    { key: 'props', what: 'its fields and links', rows: [] },
+  ];
+  assert.equal(notReadOf(timings, ['types']), 'Not read: the types it defines (statement timeout).');
+  assert.equal(notReadOf(timings, ['props']), null);
+  assert.equal(notReadOf([], ['types']), null);
+});
+
+test('a collection whose type or field read failed is not said to define nothing', () => {
+  const empty = collectionModel({});
+  assert.equal(definesNothing({ landed: true, model: empty, timings: [] }), true);
+  assert.equal(definesNothing({ landed: false, model: empty, timings: [] }), false);
+  assert.equal(definesNothing({ landed: true, model: empty, timings: [{ key: 'types', what: 'x', error: 'boom' }] }), false);
+  assert.equal(definesNothing({ landed: true, model: empty, timings: [{ key: 'props', what: 'x', error: 'boom' }] }), false);
+});

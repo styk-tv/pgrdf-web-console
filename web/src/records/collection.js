@@ -110,3 +110,17 @@ export function collectionModel(answers = {}) {
 
 /** The terms whose words the page asks for: its types and fields, at most `max`. */
 export const wordSubjects = (answers, max = 400) => [...new Set([...list(answers.types).map((r) => r.c).filter(ownType), ...list(answers.props).map((r) => r.p).filter(isIdentifier)])].slice(0, max);
+
+/**
+ * One sentence for the reads among `keys` that failed, or null when each was answered (or has
+ * not landed yet). A read that failed is said as not read: its empty answer never stands for
+ * "there are none".
+ */
+export function notReadOf(timings, keys) {
+  const missed = (timings || []).filter((t) => t?.error && keys.includes(t.key));
+  return missed.length ? `Not read: ${missed.map((t) => `${t.what} (${t.error})`).join("; ")}.` : null;
+}
+
+/** A collection is said to define nothing only when its type and field reads were answered. */
+export const definesNothing = ({ landed, model, timings }) =>
+  !!landed && !model.types.length && !model.fields.length && !notReadOf(timings, ["types", "props"]);

@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { typeReads, wordsRead, fieldsQuery } from "./sparql.js";
-import { readEach, readFields, ruleReads, rulesFor } from "./reads.js";
-import { typeFields, vocabFrom, distinctNames } from "./fields.js";
-import { endOf, isIdentifier, nameWords, namedFrom } from "./collection.js";
+import { readEach, readFields, ruleCollections, ruleReads, rulesFor } from "./reads.js";
+import { typeFields, vocabFrom, distinctNames, holdsNote } from "./fields.js";
+import { endOf, isIdentifier, nameWords, namedFrom, notReadOf } from "./collection.js";
 import { records, useRecords } from "./store.js";
 import { trailTo } from "./levels.js";
 import { Evidence } from "./evidence.jsx";
@@ -65,8 +65,7 @@ export function TypePage({ collection, type, go, navigate }) {
         }
         if ("rulesIn" in got && "rulesImplicit" in got && !got.rulesAsked) {
           got.rulesAsked = true;
-          const gs = [...new Set([...got.rulesIn, ...got.rulesImplicit].map((x) => x.g).filter(isIdentifier))];
-          const reads = ruleReads(gs);
+          const reads = ruleReads(ruleCollections(got.rulesIn, got.rulesImplicit).read);
           take(reads);
           (async () => { for await (const x of readEach(reads, ac.signal)) if (!ac.signal.aborted) land(x); })();
         }
@@ -97,7 +96,7 @@ export function TypePage({ collection, type, go, navigate }) {
   ))), [declarers, found, definers, tr]);
   const ruleAsked = asked.filter((r) => r.key.startsWith("statements ") || r.key.startsWith("types ") || r.key.startsWith("lists "));
   const rules = useMemo(() => (ruleAsked.length && ruleAsked.every((r) => r.key in found) ? rulesFor(type, ruleAsked, found) : []), [found, type, asked]);
-  const ruleCollections = [...new Set([...(found.rulesIn || []), ...(found.rulesImplicit || [])].map((x) => x.g))];
+  const rulesAt = ruleCollections(found.rulesIn, found.rulesImplicit);
 
   // The words of everything named on the page, in the collection in view and in each definer.
   const subjects = useMemo(() => {
@@ -148,7 +147,8 @@ export function TypePage({ collection, type, go, navigate }) {
   const children = [...new Set(vocab.flatMap((v) => v.children))].filter((c) => c !== type);
   const toType = (t, g = collection) => navigate(trailTo({ collection: g, type: t }));
   const toCollection = (g) => navigate(trailTo({ collection: g }));
-  const TypeLink = ({ t }) => <button className="r-link" onClick={() => toType(t)} title={t}>{nameOf(t)}</button>;
+  // A plain element, not a component made in render: a remount would drop the reader's focus.
+  const typeLink = (t) => <button className="r-link" onClick={() => toType(t)} title={t}>{nameOf(t)}</button>;
 
   if (!tr) return <p className="r-note">This type's name cannot be written into a read. ⌫ goes back.</p>;
   const graph = graphs?.find((g) => g.iri === collection);
@@ -157,6 +157,8 @@ export function TypePage({ collection, type, go, navigate }) {
   const vocabRead = declarers.length > 0 && declarers.every((g) => `domains ${g}` in found);
   const reading = !("declaredIn" in found) || (declarers.length > 0 && !vocabRead);
   const elsewhere = (found.elsewhere || []).filter((r) => r.g !== collection && Number(r.n) > 0);
+  // A read of its definitions or rules that failed: said, never taken for "none".
+  const unread = notReadOf(timings, asked.filter((r) => !r.key.startsWith("words ") && r.key !== "elsewhere").map((r) => r.key));
   const s1Read = {
     key: "fields", what: `how many of its records use each field — ${s1 ? (s1.fromCache ? "answered from the kept count" : "counted now and kept") : "counting"}`,
     query: fieldsQuery(collection, type),
@@ -175,8 +177,8 @@ export function TypePage({ collection, type, go, navigate }) {
             {me.g !== collection && <span className="r-dim r-from"> words from {definers.get(me.g) ?? collectionNames.get(me.g) ?? endOf(me.g)}</span>}
           </div>
         )}
-        {parents.length > 0 && <p className="r-facts">is a kind of{" "}{parents.map((p, i) => <React.Fragment key={p}>{i > 0 && ", "}<TypeLink t={p}/></React.Fragment>)}<RdfName text={RDF_NAME.parent}/></p>}
-        {children.length > 0 && <p className="r-facts">more specific kinds:{" "}{children.map((c, i) => <React.Fragment key={c}>{i > 0 && ", "}<TypeLink t={c}/></React.Fragment>)}</p>}
+        {parents.length > 0 && <p className="r-facts">is a kind of{" "}{parents.map((p, i) => <React.Fragment key={p}>{i > 0 && ", "}{typeLink(p)}</React.Fragment>)}<RdfName text={RDF_NAME.parent}/></p>}
+        {children.length > 0 && <p className="r-facts">more specific kinds:{" "}{children.map((c, i) => <React.Fragment key={c}>{i > 0 && ", "}{typeLink(c)}</React.Fragment>)}</p>}
         <p className="r-facts">
           {!profile ? <span className="r-beat">counting its records{graph?.asserted > 0 ? ` among ${Number(graph.asserted).toLocaleString("en")} facts` : ""}…</span>
             : profile.error ? <span className="r-warn">its records not counted: {profile.error}</span>
@@ -186,10 +188,10 @@ export function TypePage({ collection, type, go, navigate }) {
           {!("declaredIn" in found) ? "reading where it is defined…"
             : declarers.length ? <>defined in {declarers.map((g, i) => (
               <React.Fragment key={g}>{i > 0 && (i === declarers.length - 1 ? " and " : ", ")}<button className="r-link" onClick={() => toCollection(g)} title={g}>{definers.get(g)}</button></React.Fragment>
-            ))}</> : "no collection defines it as a type"}
-          {ruleCollections.length > 0 && <> · rules for it in {ruleCollections.map((g, i) => (
+            ))}</> : notReadOf(timings, ["declaredIn"]) ?? "no collection defines it as a type"}
+          {rulesAt.read.length > 0 && <> · rules for it in {rulesAt.read.map((g, i) => (
             <React.Fragment key={g}>{i > 0 && ", "}<button className="r-link" onClick={() => toCollection(g)}>{collectionNames.get(g) ?? endOf(g)}</button></React.Fragment>
-          ))}</>}
+          ))}{rulesAt.more > 0 && <span className="r-dim"> and {plural(rulesAt.more, "more collection")}, not read</span>}</>}
         </p>
         <p className="r-go">
           <button className="r-btn" onClick={() => go("graph")}>see it in graph ⇄</button>
@@ -200,8 +202,9 @@ export function TypePage({ collection, type, go, navigate }) {
       <section aria-labelledby="r-tf-h">
         <h2 id="r-tf-h">What a record of this type holds{model.rows.length ? ` (${model.rows.length})` : ""}<RdfName text={`${RDF_NAME.field} · ${RDF_NAME.link}`}/></h2>
         {model.notes.map((n) => <p key={n} className="r-dim">{n}.</p>)}
-        {!model.rows.length ? (reading || !profile ? <p className="r-reading r-beat">reading…</p> : model.anyMay.length ? <p className="r-dim">No field is declared on it or on a kind it is: its records may use the fields any record may use, below.</p>
-          : <p className="r-dim">Nothing says what it holds: no rule, no field declared on it, no record using one.</p>) : (
+        {unread && model.rows.length > 0 && <p className="r-warn">{unread} The fields below may be fewer than there are.</p>}
+        {!model.rows.length ? (reading || !profile ? <p className="r-reading r-beat">reading…</p>
+          : <p className={unread || profile.error ? "r-warn" : "r-dim"}>{holdsNote({ anyMay: model.anyMay, profile, unread })}</p>) : (
           <table className="r-ftable">
             <caption className="r-sr">its fields, what each holds, and how full</caption>
             <thead>
@@ -248,7 +251,7 @@ export function TypePage({ collection, type, go, navigate }) {
           <h2 id="r-else-h">Records of this type</h2>
           <p>No records of this type in {here}.</p>
           {!("elsewhere" in found) ? <p className="r-reading r-beat">looking in the other collections…</p>
-            : !elsewhere.length ? <p className="r-dim">Not in any other collection either.</p>
+            : !elsewhere.length ? (notReadOf(timings, ["elsewhere"]) ? <p className="r-warn">{notReadOf(timings, ["elsewhere"])}</p> : <p className="r-dim">Not in any other collection either.</p>)
             : (
               <>
                 <p className="r-dim">Elsewhere:</p>

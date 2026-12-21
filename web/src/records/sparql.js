@@ -85,7 +85,7 @@ export function typeReads(collection, type) {
   return {
     declaredIn: { key: "declaredIn", what: "which collections define this type", query: `SELECT DISTINCT ?g WHERE { GRAPH ?g { ${T} a ?k . FILTER(?k IN (<${OWL}Class>, <${RDFS}Class>)) } } LIMIT 200` },
     rulesIn: { key: "rulesIn", what: "which collections hold rules for it", query: `SELECT DISTINCT ?g WHERE { GRAPH ?g { ?s <${SH}targetClass> ${T} } } LIMIT 200` },
-    rulesImplicit: { key: "rulesImplicit", what: "collections where the type carries its own rules", query: `SELECT DISTINCT ?g WHERE { GRAPH ?g { ${T} a <${SH}NodeShape> } } LIMIT 200` },
+    rulesImplicit: { key: "rulesImplicit", what: "collections where the type carries its own rules", query: `SELECT DISTINCT ?g WHERE { GRAPH ?g { ${T} a <${SH}NodeShape> . ${T} a <${RDFS}Class> } } LIMIT 200` },
     elsewhere: { key: "elsewhere", what: "records of this type in other collections", query: `SELECT ?g (COUNT(?s) AS ?n) WHERE { GRAPH ?g { ?s a ${T} } } GROUP BY ?g ORDER BY DESC(?n) LIMIT 50` },
     perDeclarer(g) {
       if (!sparqlSafe(g)) return [];

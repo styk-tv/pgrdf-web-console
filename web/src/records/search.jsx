@@ -1,5 +1,5 @@
 import React, { forwardRef, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { searchText, searchGroups, searchFooter } from "./search.js";
+import { searchText, searchGroups, searchFooter, currentAnswer, firstHit } from "./search.js";
 import { searchReads } from "./sparql.js";
 import { readEach } from "./reads.js";
 import { useRecords } from "./store.js";
@@ -14,11 +14,14 @@ export const Search = forwardRef(function Search({ navigate }, input) {
   const { graphs, names } = useRecords();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
-  const [answer, setAnswer] = useState(null); // { groups, footer } | { error }
+  const [answer, setAnswer] = useState(null); // { for, groups, footer } | { for, error }
   const [busy, setBusy] = useState(false);
   const list = useRef(null);
   const box = useRef(null);
+  // ↵ pressed before this text's answer landed: open its first hit when it does.
+  const enterFor = useRef(null);
   const text = searchText(q);
+  const shown = currentAnswer(answer, text);
 
   // After a pause, the words; then what kind each term is.
   useEffect(() => {
@@ -31,18 +34,20 @@ export const Search = forwardRef(function Search({ navigate }, input) {
       for await (const r of readEach(searchReads(text), ac.signal)) got[r.key] = r;
       if (ac.signal.aborted) return;
       const failed = Object.values(got).find((r) => r.error);
-      if (failed) { setAnswer({ error: failed.error }); setBusy(false); return; }
+      if (failed) { setAnswer({ for: text, error: failed.error }); setBusy(false); return; }
       const words = Object.values(got).flatMap((r) => r.rows);
       const kindsRead = searchReads(text, words.map((r) => r.s))[3];
       let kinds = [];
       if (kindsRead) for await (const r of readEach([kindsRead], ac.signal)) kinds = r.error ? [] : r.rows;
       if (ac.signal.aborted) return;
       const groups = searchGroups(words, kinds, distinctNames((graphs || []).map((g) => g.iri), names), text.replace(/\\'/g, "'"));
-      const shown = groups.reduce((n, g) => n + g.hits.length, 0);
+      const count = groups.reduce((n, g) => n + g.hits.length, 0);
       const rows = Math.max(got.names.rows.length, got.definitions.rows.length);
-      setAnswer({ groups, footer: searchFooter({ collections: graphs?.length ?? 0, ms: performance.now() - t0, shown, rows }) });
+      const got1 = { for: text, groups, footer: searchFooter({ collections: graphs?.length ?? 0, ms: performance.now() - t0, shown: count, rows }) };
+      setAnswer(got1);
       setBusy(false);
       setOpen(true);
+      if (enterFor.current === text) { enterFor.current = null; const h = firstHit(got1); if (h) choose(h); }
     }, PAUSE_MS);
     return () => { clearTimeout(timer); ac.abort(); };
   }, [text]);
@@ -71,22 +76,27 @@ export const Search = forwardRef(function Search({ navigate }, input) {
   return (
     <div className="r-search" ref={box} onKeyDown={close}>
       <input ref={input} type="search" value={q} placeholder="search names and definitions ( / )"
-        aria-label="search the names and definitions in every collection" aria-expanded={open && !!answer} aria-controls="r-results"
-        onChange={(e) => { setQ(e.target.value); setOpen(true); }}
-        onFocus={() => answer && setOpen(true)}
+        aria-label="search the names and definitions in every collection" aria-expanded={open && !!shown} aria-controls="r-results"
+        onChange={(e) => { setQ(e.target.value); setOpen(true); enterFor.current = null; }}
+        onFocus={() => shown && setOpen(true)}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" && list.current) { e.preventDefault(); list.current.querySelector("button")?.focus(); }
-          if (e.key === "Enter" && answer?.groups?.[0]) { e.preventDefault(); choose(answer.groups[0].hits[0]); }
+          if (e.key === "Enter" && text) {
+            e.preventDefault();
+            const h = firstHit(shown);
+            if (h) choose(h);
+            else if (!shown) enterFor.current = text;
+          }
         }}/>
       {busy && <span className="r-search-beat r-beat" aria-hidden="true">…</span>}
-      {open && answer && (
+      {open && shown && (
         <div className="r-results" id="r-results">
-          {answer.error ? <p className="r-warn">The search stopped: {answer.error}</p> : (
+          {shown.error ? <p className="r-warn">The search stopped: {shown.error}</p> : (
             <>
-              <p className="r-dim r-results-head" role="status">{answer.footer}</p>
-              {answer.groups.length > 0 && (
+              <p className="r-dim r-results-head" role="status">{shown.footer}</p>
+              {shown.groups.length > 0 && (
                 <div ref={list} onKeyDown={rovingKey} onFocus={rovingFocus}>
-                  {answer.groups.map((g) => (
+                  {shown.groups.map((g) => (
                     <section key={g.label} aria-label={g.label}>
                       <h3>{g.label}</h3>
                       <ul>

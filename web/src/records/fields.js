@@ -37,9 +37,13 @@ export function vocabFrom(collection, name, answers = {}) {
     kinds.get(r.p).add(r.k);
   }
   const ranges = new Map();
-  for (const r of list(answers.ranges)) if (isIdentifier(r.r) && !ranges.has(r.p)) ranges.set(r.p, r.r);
+  // A range that is an unnamed list of types (one of several) is a range all the same.
+  const unnamedRanges = new Set();
+  for (const r of list(answers.ranges)) {
+    if (isIdentifier(r.r)) { if (!ranges.has(r.p)) ranges.set(r.p, r.r); } else if (r.r) unnamedRanges.add(r.p);
+  }
   const domains = [...list(answers.domains).map((r) => ({ p: r.p, d: r.d })), ...list(answers.unionDomains).map((r) => ({ p: r.p, d: r.m, union: true }))];
-  return { collection, name, edges: list(answers.edges).map((r) => ({ c: r.c, d: r.d })), domains, kinds, ranges, noDomain: list(answers.noDomain).map((r) => r.p).filter(isIdentifier), children: list(answers.children).map((r) => r.c).filter(isIdentifier) };
+  return { collection, name, edges: list(answers.edges).map((r) => ({ c: r.c, d: r.d })), domains, kinds, ranges, unnamedRanges, noDomain: list(answers.noDomain).map((r) => r.p).filter(isIdentifier), children: list(answers.children).map((r) => r.c).filter(isIdentifier) };
 }
 
 const nameOf = (names, iri) => names?.get?.(iri) || nameWords(endOf(iri));
@@ -151,7 +155,7 @@ export function typeFields({ type, rules = [], vocab = [], profile = null, names
     const has = had(profile, at.iri);
     if (min >= 1 && total > 0 && Number.isFinite(has) && has < total) disagree.push(`the rules require it; ${n(has)} of ${plural(total, "record")} have it`);
     const ranged = at.vocab.filter(({ v }) => v.ranges?.get(at.iri));
-    const bare = at.vocab.filter(({ v }) => !v.ranges?.get(at.iri));
+    const bare = at.vocab.filter(({ v }) => !v.ranges?.get(at.iri) && !v.unnamedRanges?.has(at.iri));
     if (ranged.length && bare.length) disagree.push(`${ranged.map(({ v }) => v.name).join(" and ")} ${ranged.length === 1 ? "gives" : "give"} it a range; ${bare.map(({ v }) => v.name).join(" and ")} ${bare.length === 1 ? "does" : "do"} not`);
     const said = [...new Set(ranged.map(({ v }) => v.ranges.get(at.iri)))];
     if (said.length > 1) disagree.push(ranged.map(({ v }) => `${v.name} says ${valueFromRange(v.ranges.get(at.iri), null, names)?.name}`).join("; "));
@@ -190,4 +194,17 @@ export function distinctNames(iris, names) {
   for (const g of iris) seen.set(base(g), (seen.get(base(g)) ?? 0) + 1);
   const tail = (g) => { const e = endOf(g); return e.length > 13 ? `${e.slice(0, 12)}…` : e; };
   return new Map(iris.map((g) => [g, seen.get(base(g)) > 1 ? `${base(g)} (${tail(g)})` : base(g)]));
+}
+
+/**
+ * What the type page says when it can list no field. A read that was not answered (`unread`, a
+ * sentence) or records that were not counted (`profile.error`) are said as such: they never
+ * become "nothing says" or "no record using one".
+ */
+export function holdsNote({ anyMay, profile, unread }) {
+  if (unread) return `${unread} What a record of this type holds cannot be said until it is.`;
+  const counted = profile && !profile.error;
+  if (anyMay?.length) return "No field is declared on it or on a kind it is: its records may use the fields any record may use, below.";
+  if (!counted) return `No rule or field is declared on it. Its records were not counted (${profile?.error ?? "not yet"}), so the fields they use are not known.`;
+  return "Nothing says what it holds: no rule, no field declared on it, no record using one.";
 }

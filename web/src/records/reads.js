@@ -4,8 +4,9 @@ import * as API from "../lib/api.js";
 import { outcomeLine } from "../lib/lib.js";
 import { heldClasses } from "../graph/drill.js";
 import { HOME_READS } from "./sparql.js";
-import { shapeQueries, layersFrom, namedTargets } from "../lib/shacl.js";
+import { shapeQueries, layersFrom } from "../lib/shacl.js";
 import { cutAt, workedOutFrom } from "./home-state.js";
+import { isIdentifier } from "./collection.js";
 
 export const SUMMARY_TOP = 60;
 // The server keeps a collection's glance to its 5 biggest types (SHAPE_TOP).
@@ -34,7 +35,7 @@ export async function* readEach(list, signal) {
     const p = API.call("query", { query: r.query, limit_rows: 5000, timeout_s: 20 }, signal)
       .then((o) => (o?.outcome === "result" ? { rows: o.data?.rows || [] } : { error: outcomeLine(o) }))
       .catch((e) => ({ error: String(e?.message || e) }))
-      .then((x) => ({ ...x, key: r.key, ms: performance.now() - t0, query: r.query }));
+      .then((x) => ({ ...x, key: r.key, what: r.what, ms: performance.now() - t0, query: r.query }));
     return [r.key, p];
   }));
   while (pending.size) {
@@ -83,11 +84,31 @@ export const ruleReads = (collections) => collections.flatMap((g) => shapeQuerie
 export function rulesFor(type, asked, answers) {
   const out = [];
   for (const g of [...new Set(asked.map((r) => r.g))]) {
-    const { shapes } = layersFrom(...asked.filter((r) => r.g === g).map((r) => answers[r.key] ?? []));
+    const mine = asked.filter((r) => r.g === g);
+    const { shapes } = layersFrom(...mine.map((r) => answers[r.key] ?? []));
+    // A node shape is its own rule only as an RDFS class too: the engine applies no other
+    // (a node shape alone, or one that is an OWL class, declares no target to it).
+    const rdfsClass = new Set(mine.filter((r) => r.key.startsWith("types ")).flatMap((r) => answers[r.key] ?? [])
+      .filter((x) => x.class === RDFS_CLASS).map((x) => x.shape));
+    const aims = (s) => (s.targets || []).some((t) => (t.kind === "class" || t.kind === "node") && t.value === type && (!t.implicit || rdfsClass.has(s.iri)));
     for (const s of shapes) {
-      if (s.deactivated || !(s.iri === type || namedTargets(s).includes(type))) continue;
+      if (s.deactivated || !aims(s)) continue;
       for (const property of s.properties || []) if (!property.deactivated && property.predicate) out.push({ collection: g, property });
     }
   }
   return out;
+}
+
+const RDFS_CLASS = "http://www.w3.org/2000/01/rdf-schema#Class";
+
+/** At most this many collections' rules are read for one type, like its definers. */
+export const RULES_MAX = 6;
+
+/**
+ * The collections whose rules aim at a type (from the explicit and the implicit reads): the
+ * first RULES_MAX to read, and how many more were found but not read.
+ */
+export function ruleCollections(explicit, implicit) {
+  const all = [...new Set([...(explicit || []), ...(implicit || [])].map((x) => x.g).filter(isIdentifier))];
+  return { read: all.slice(0, RULES_MAX), more: Math.max(0, all.length - RULES_MAX) };
 }

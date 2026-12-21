@@ -84,3 +84,22 @@ test('a definition hit shows the sentence that holds the word searched', () => {
   assert.equal(searchGroups(words, [], new Map(), 'activities')[0].hits[0].text, 'It records activities as they happen.');
   assert.equal(searchGroups(words, [], new Map())[0].hits[0].text, 'A thing in the world.');
 });
+
+import { currentAnswer, firstHit } from '../src/records/search.js';
+
+test('an answer is shown and acted on only for the text it was read for', () => {
+  const hit = { iri: 'urn:Activity', collection: 'urn:g', kind: 'type' };
+  const answer = { for: 'activity', groups: [{ label: 'types', hits: [hit] }], footer: '' };
+  assert.equal(currentAnswer(answer, 'distribution'), null, 'the earlier search is not this one');
+  assert.equal(currentAnswer(answer, 'activity'), answer);
+  assert.equal(currentAnswer(null, 'activity'), null);
+  assert.equal(firstHit(currentAnswer(answer, 'distribution')), null, '↵ waits for this search');
+  assert.equal(firstHit(currentAnswer(answer, 'activity')), hit);
+  assert.equal(firstHit({ for: 'x', error: 'boom' }), null);
+  assert.equal(firstHit({ for: 'x', groups: [] }), null);
+});
+
+test('words in scripts with combining marks keep their marks', () => {
+  assert.equal(searchText('नमस्ते'), 'नमस्ते');
+  assert.equal(searchText('café'), 'café');
+});

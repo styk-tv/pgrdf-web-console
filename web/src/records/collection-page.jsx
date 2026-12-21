@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { homeRows, recordTypes } from "./collections.js";
-import { collectionModel, endOf, nameWords, wordSubjects } from "./collection.js";
+import { collectionModel, definesNothing, endOf, nameWords, notReadOf, wordSubjects } from "./collection.js";
 import { collectionReads, wordsRead } from "./sparql.js";
 import { readEach, readSummary } from "./reads.js";
 import { records, useRecords } from "./store.js";
@@ -83,7 +83,8 @@ export function CollectionPage({ iri, go, navigate }) {
   }, [model]);
   const own = new Set(model.types.map((t) => t.iri));
   const toType = (type) => navigate(trailTo({ collection: iri, type }));
-  const TypeLink = ({ t }) => <button className="r-link" onClick={() => toType(t)}>{typeName(t)}</button>;
+  // A plain element, not a component made in render: a remount would drop the reader's focus.
+  const typeLink = (t) => <button className="r-link" onClick={() => toType(t)}>{typeName(t)}</button>;
 
   if (!graphs) return <p className="r-reading r-beat">Reading the collections…</p>;
   if (!graph) return <p className="r-note">This collection is not in the list any more. ⌫ goes back.</p>;
@@ -95,7 +96,9 @@ export function CollectionPage({ iri, go, navigate }) {
   const all = wordsAsked ? [...asked, wordsAsked] : asked;
   // A collection that defines nothing (records only, or rules only): its rules first, then its
   // records, and what it does not define in one quiet line.
-  const definesNothing = landed && !model.types.length && !model.fields.length;
+  const nothing = definesNothing({ landed, model, timings });
+  const typesUnread = notReadOf(timings, ["types"]);
+  const fieldsUnread = notReadOf(timings, ["props"]);
   const rulesPart = model.ruleTypes.length > 0 && (
     <section aria-labelledby="r-rules-h">
       <h2 id="r-rules-h">Rules for these types<RdfName text={RDF_NAME.rule}/></h2>
@@ -121,12 +124,12 @@ export function CollectionPage({ iri, go, navigate }) {
         </p>
       </header>
 
-      {definesNothing && rulesPart}
-      {!definesNothing && (
+      {nothing && rulesPart}
+      {!nothing && (
         <section aria-labelledby="r-types-h">
           <h2 id="r-types-h">Types it defines{model.types.length ? ` (${model.types.length})` : ""}<RdfName text={RDF_NAME.type}/></h2>
           {!landed && !model.types.length ? <p className="r-reading r-beat">reading…</p>
-            : !model.types.length ? <p className="r-dim">It defines no types of its own.</p>
+            : !model.types.length ? (typesUnread ? <p className="r-warn">{typesUnread}</p> : <p className="r-dim">It defines no types of its own.</p>)
             : (
               <Roving className="r-glossary" label="types it defines, A to Z">
                 {model.types.map((t) => (
@@ -168,12 +171,12 @@ export function CollectionPage({ iri, go, navigate }) {
         )}
       </section>
 
-      {definesNothing && <p className="r-dim r-gap">It defines no types or fields of its own.</p>}
-      {!definesNothing && (
+      {nothing && <p className="r-dim r-gap">It defines no types or fields of its own.</p>}
+      {!nothing && (
         <section aria-labelledby="r-fields-h">
           <h2 id="r-fields-h">Fields and links{model.fields.length ? ` (${model.fields.length})` : ""}<RdfName text={`${RDF_NAME.field} · ${RDF_NAME.link}`}/></h2>
           {!landed && !model.fields.length ? <p className="r-reading r-beat">reading…</p>
-            : !model.fields.length ? <p className="r-dim">It describes no fields of its own.</p>
+            : !model.fields.length ? (fieldsUnread ? <p className="r-warn">{fieldsUnread}</p> : <p className="r-dim">It describes no fields of its own.</p>)
             : (
               <Roving className="r-fields" label="its fields and links, A to Z">
                 {model.fields.map((f) => (
@@ -181,12 +184,12 @@ export function CollectionPage({ iri, go, navigate }) {
                     <div className="r-fname"><span title={f.iri}>{f.name}</span><RdfName iri={f.iri}/></div>
                     <div className="r-fused">
                       {f.usedOn.length ? <>used on {[...f.usedOn].sort((a, b) => typeName(a).localeCompare(typeName(b))).map((t, i) => (
-                        <React.Fragment key={t}>{i > 0 && ", "}{own.has(t) ? <TypeLink t={t}/> : typeName(t)}</React.Fragment>
+                        <React.Fragment key={t}>{i > 0 && ", "}{own.has(t) ? typeLink(t) : typeName(t)}</React.Fragment>
                       ))}</> : <span className="r-dim">any record may use it<RdfName text={RDF_NAME.anyRecordMay}/></span>}
                     </div>
                     <div className="r-fholds">
                       {f.kind === "link"
-                        ? (f.range ? <>→ {own.has(f.range) ? <TypeLink t={f.range}/> : typeName(f.range)}</> : linkTo("any"))
+                        ? (f.range ? <>→ {own.has(f.range) ? typeLink(f.range) : typeName(f.range)}</> : linkTo("any"))
                         : valueType(f.range).name}
                     </div>
                     {f.definition && <div className="r-def">{f.definition}</div>}
@@ -196,7 +199,7 @@ export function CollectionPage({ iri, go, navigate }) {
             )}
         </section>
       )}
-      {!definesNothing && rulesPart}
+      {!nothing && rulesPart}
 
       <Evidence title={`How this was read: ${all.length} reads of this collection`} reads={all} timings={timings}/>
     </article>

@@ -84,8 +84,9 @@ export function heldClasses(shape, max = 6) {
     .filter((r) => Array.isArray(r) && typeof r[0] === "string" && isIri(r[0]))
     .map(([iri, n]) => ({ iri, n: Number(n) || 0, name: short(iri) }))
     .sort((a, b) => b.n - a.n);
-  // An entry may hold another part (predicates, the class map, a field profile) and not this one.
-  const state = shape?.classes ? shape.state || "absent" : "absent";
+  // An entry may hold another part (predicates, the class map, a field profile) and not this one;
+  // one being counted for the first time holds none yet and says so.
+  const state = shape?.state === "computing" ? "computing" : shape?.classes ? shape.state || "absent" : "absent";
   return { state, rows: rows.slice(0, max), more: Math.max(0, rows.length - max), at: shape?.classes?.computed_at || null };
 }
 

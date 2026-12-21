@@ -943,10 +943,10 @@ impl Core {
                 .engine
                 .fields(iri, class, top + 1, &RunOpts::new(budget::FIELDS, ct))
                 .await?;
-            let records = rows
-                .iter()
-                .find(|f| f.property == RDF_TYPE)
-                .map_or(0, |f| f.records);
+            // Every record of the type carries the type, so its row holds the most records;
+            // when every field is on every record they tie and that row can fall past the
+            // cut, so the count is the largest of any row, not the type row's.
+            let records = rows.iter().map(|f| f.records).max().unwrap_or(0);
             let fields = rows
                 .into_iter()
                 .filter(|f| f.property != RDF_TYPE)
@@ -2058,6 +2058,24 @@ mod tests {
         assert_eq!(
             p.fields,
             vec![counted("urn:a", 9, 9), counted("urn:b", 5, 5)]
+        );
+    }
+
+    #[tokio::test]
+    async fn every_field_on_every_record_ties_and_the_cut_type_row_still_counts_them() {
+        // top + 1 rows came back, all on all 4 records: the type's own row fell past the cut.
+        let e = FakeEngine::with(|s| {
+            s.fields = Ok(vec![
+                counted("urn:a", 4, 4),
+                counted("urn:b", 4, 4),
+                counted("urn:c", 4, 4),
+            ]);
+        });
+        let p = ok(core(&e).fields("urn:g", "urn:T", 2, &ct()).await);
+        assert_eq!(p.records, 4);
+        assert_eq!(
+            p.fields,
+            vec![counted("urn:a", 4, 4), counted("urn:b", 4, 4)]
         );
     }
 

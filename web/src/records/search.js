@@ -10,7 +10,7 @@ const GROUPS = [["type", "types"], ["field", "fields and links"], ["other", "oth
 
 /** What is searched for: lower case, letters, digits, spaces and - _ . ' only, ' escaped; null under 3 characters. */
 export function searchText(raw) {
-  const s = String(raw ?? "").toLowerCase().replace(/[^\p{L}\p{N}\s\-_.']/gu, "").replace(/\s+/g, " ").trim();
+  const s = String(raw ?? "").toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s\-_.']/gu, "").replace(/\s+/g, " ").trim();
   return [...s].length < 3 ? null : s.replace(/'/g, "\\'");
 }
 
@@ -64,3 +64,9 @@ export function searchFooter({ collections, ms, shown, rows }) {
   if (!shown) return `nothing found in all ${plural(collections, "collection")} · ${s}`;
   return `searched all ${plural(collections, "collection")} · ${s} · ${shown} shown${rows >= SEARCH_LIMIT ? " (more may exist)" : ""}`;
 }
+
+/** The answer only when it was read for this text: an earlier search's results are never shown or acted on. */
+export const currentAnswer = (answer, text) => (answer && answer.for === text ? answer : null);
+
+/** The hit ↵ opens: the first of the answer's first group, or null (no answer for this text yet, or none). */
+export const firstHit = (answer) => answer?.groups?.[0]?.hits?.[0] ?? null;

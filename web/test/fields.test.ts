@@ -217,3 +217,64 @@ test('collections that share a name are told apart by the end of their identifie
   const m = distinctNames(['https://www.w3.org/ns/dcat', 'urn:x:d1624d3bbf364f6fc1d43b9a188bbb9e67639b1a', 'urn:p', 'urn:q:only'], names);
   assert.deepEqual([...m.values()], ['DCAT (dcat)', 'DCAT (d1624d3bbf36…)', 'PROV', 'only']);
 });
+
+import { holdsNote } from '../src/records/fields.js';
+
+test('an empty table never says "no record using one" when the records were not counted', () => {
+  const said = holdsNote({ anyMay: [], profile: { error: 'statement timeout' }, unread: null });
+  assert.ok(!/no record using one/.test(said), said);
+  assert.match(said, /not counted \(statement timeout\)/);
+});
+
+test('an empty table after a failed read of its definitions or rules says what was not read', () => {
+  const said = holdsNote({ anyMay: [], profile: { records: 0, fields: [] }, unread: 'Not read: where it is defined (boom).' });
+  assert.match(said, /^Not read: where it is defined \(boom\)\./);
+  assert.ok(!/Nothing says/.test(said));
+});
+
+test('an empty table with every read answered keeps its two plain sentences', () => {
+  assert.match(holdsNote({ anyMay: [], profile: { records: 0, fields: [] }, unread: null }), /^Nothing says what it holds/);
+  assert.match(holdsNote({ anyMay: [{ iri: 'x' }], profile: { records: 0, fields: [] }, unread: null }), /^No field is declared on it/);
+});
+
+test('rules are read from at most 6 collections at once; the rest are counted, not read', async () => {
+  const { ruleCollections, RULES_MAX } = await import('../src/records/reads.js');
+  assert.equal(RULES_MAX, 6);
+  const rows = Array.from({ length: 40 }, (_, i) => ({ g: `urn:shapes:${i}` }));
+  const got = ruleCollections([...rows, { g: 'urn:shapes:0' }, { g: '_:b1' }], []);
+  assert.equal(got.read.length, 6);
+  assert.deepEqual(got.read.slice(0, 2), ['urn:shapes:0', 'urn:shapes:1']);
+  assert.equal(got.more, 34, 'distinct named collections past the cap');
+  assert.deepEqual(ruleCollections([{ g: 'urn:a' }], [{ g: 'urn:a' }]), { read: ['urn:a'], more: 0 });
+});
+
+test('a type that is a node shape is its own rule only when it is also an RDFS class (what the engine applies)', async () => {
+  const { ruleReads, rulesFor } = await import('../src/records/reads.js');
+  const SH = 'http://www.w3.org/ns/shacl#';
+  const T = 'urn:ex:Order';
+  const statements = [
+    { s: T, p: `${SH}property`, o: 'b1' },
+    { s: 'b1', p: `${SH}path`, o: 'urn:ex:total' },
+    { s: 'b1', p: `${SH}minCount`, o: '1', dt: `${XSD}integer` },
+  ];
+  const asked = ruleReads(['urn:shapes']);
+  const shapeOnly: any = { [asked[0].key]: statements, [asked[1].key]: [{ shape: T, type: `${SH}NodeShape` }], [asked[2].key]: [] };
+  assert.deepEqual(rulesFor(T, asked, shapeOnly), [], 'a node shape alone aims at nothing');
+  const withClass: any = { ...shapeOnly, [asked[1].key]: [{ shape: T, type: `${SH}NodeShape`, class: `${RDFS}Class` }] };
+  assert.deepEqual(rulesFor(T, asked, withClass).map((r: any) => r.property.predicate), ['urn:ex:total']);
+  const r = typeReads('urn:a', T);
+  assert.match(r.rulesImplicit.query, /rdf-schema#Class/);
+});
+
+test('a range given as one of several types (an unnamed list) is a range: no "does not give it a range"', async () => {
+  const { vocabFrom } = await import('../src/records/fields.js');
+  const p = `${PROV}atLocation`;
+  const dom = { domains: [{ p, d: `${PROV}Entity` }], kinds: [{ p, k: `${OWL}ObjectProperty` }] };
+  const named = vocabFrom('g1', 'PROV-O', { ...dom, ranges: [{ p, r: `${PROV}Location` }] });
+  const union = vocabFrom('g2', 'PROV', { ...dom, ranges: [{ p, r: '9f3a2b77c1' }] });
+  const got = row(typeFields({ type: `${PROV}Entity`, rules: [], vocab: [named, union], profile: null }), p).disagree;
+  assert.ok(!got.some((d: string) => /does not|do not/.test(d)), JSON.stringify(got));
+  const none = vocabFrom('g3', 'Bare', { ...dom, ranges: [] });
+  const still = row(typeFields({ type: `${PROV}Entity`, rules: [], vocab: [named, none], profile: null }), p).disagree;
+  assert.ok(still.some((d: string) => /Bare does not/.test(d)), 'a vocabulary with no range at all is still said');
+});

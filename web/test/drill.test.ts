@@ -623,3 +623,9 @@ test('a summary entry that holds no classes part has no classes: absent, not cou
   assert.equal(heldClasses({ state: 'stale', change_seq: 1, links_computed_at: 't' }).state, 'absent');
   assert.equal(heldClasses({ state: 'cached', classes: { rows: [], computed_at: 't' } }).state, 'cached', 'a part read with no rows is counted');
 });
+
+test('a summary being counted for the first time says so: computing, never absent (no second count is offered)', async () => {
+  const { heldClasses } = await import('../src/graph/drill.js');
+  assert.equal(heldClasses({ state: 'computing' }).state, 'computing');
+  assert.equal(heldClasses({ state: 'computing', change_seq: 3 }).state, 'computing');
+});
