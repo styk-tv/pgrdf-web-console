@@ -126,7 +126,7 @@ described in [`console/doors/example.env`](console/doors/example.env).
 ### In a container
 
 ```sh
-docker build -t pgrdf-console --build-arg VERSION=0.5.2 .
+docker build -t pgrdf-console --build-arg VERSION=0.5.3 .
 docker run --rm --read-only -p 127.0.0.1:3303:3303 \
   -e PGRDF_HOST=db.example -e PGRDF_PORT=5432 -e PGRDF_DB=pgrdf \
   -e PGRDF_INSTANCE=my-bench -e PGRDF_PASSWORD=change-me \

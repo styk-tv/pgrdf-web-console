@@ -3,7 +3,7 @@
 # The pgRDF console image: one Rust binary that serves the UI, /api and /mcp. Node is used to
 # build the UI and is not in the final image.
 #
-#   docker build -t pgrdf-console --build-arg VERSION=0.5.2 .
+#   docker build -t pgrdf-console --build-arg VERSION=0.5.3 .
 #
 # Stages: web (Node: npm ci + vite build → web/dist) · build (Rust: the release binary, with
 # web/dist built into it) · runtime (distroless: the binary alone, CA certificates, non-root).
