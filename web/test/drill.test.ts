@@ -616,3 +616,10 @@ test("withInstances on a graph's lists: the instances take a lane of their own a
   assert.ok(Math.abs(i0.tx) > Math.abs(c3.tx), "the lane lies outward of the class, away from the graph");
   assert.ok(Math.abs(i0.uy) > Math.abs(c3.uy), "stacked, the instances sit just beyond the class's row");
 });
+
+test('a summary entry that holds no classes part has no classes: absent, not counted as none', async () => {
+  const { heldClasses } = await import('../src/graph/drill.js');
+  assert.equal(heldClasses({ state: 'cached', change_seq: 1 }).state, 'absent');
+  assert.equal(heldClasses({ state: 'stale', change_seq: 1, links_computed_at: 't' }).state, 'absent');
+  assert.equal(heldClasses({ state: 'cached', classes: { rows: [], computed_at: 't' } }).state, 'cached', 'a part read with no rows is counted');
+});
