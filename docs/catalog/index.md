@@ -84,6 +84,7 @@ A web console for a pgRDF database, taken apart into the things it does: every n
 *Who uses my database through MCP?*
 
 - [6.1 The MCP panel](6-agents.md#6-1-mcp-panel) — The console serves pgRDF's tools to agents over MCP.
+- [6.2 An agent's card](6-agents.md#6-2-agent-card) — Click an agent and its card says everything the console knows about it: its name and what that name rests on (it said so in clientInfo, or only its User-Agent, or only its address), the protocol revision, where it called from, its login when logins are on, first and last seen, requests, in flight, refused, cancelled and faults, and its calls per tool.
 
 ### [§7 Getting around](7-getting-around.md)
 
@@ -93,6 +94,8 @@ A web console for a pgRDF database, taken apart into the things it does: every n
 - [7.2 The view panel](7-getting-around.md#7-2-view) — Spacing, the camera's motion, what the wheel does, colour tones, which lines are drawn, and an overview map while part of the drawing is out of sight.
 - [7.3 Places](7-getting-around.md#7-3-places) — b saves where you are (level, selection, view and lens) by name; the places panel lists them and the levels visited in this tab.
 - [7.4 On a phone](7-getting-around.md#7-4-phone) — On a narrow screen one panel at a time slides over the stage, the card becomes a sheet, and touch moves and pinches the map.
+- [7.5 The overview map](7-getting-around.md#7-5-overview) — When the drawing is bigger than the window, a small map of all of it shows the part in view as a frame.
+- [7.6 A section](7-getting-around.md#7-6-sections) — o keeps the selection and its links and fades the rest out.
 
 ### [§8 The workbench](8-workbench.md)
 
@@ -106,6 +109,8 @@ A web console for a pgRDF database, taken apart into the things it does: every n
 *What is it connected to?*
 
 - [9.1 The door panel](9-running.md#9-1-door) — The database the console is connected to: engine and PostgreSQL versions, the role it uses, the version floor it needs, and the totals of graphs, triples and terms.
+- [9.2 Calls through both doors](9-running.md#9-2-calls) — Every tool call, newest first, whether it came from the console's own pages (API) or from an agent (MCP): the tool, the door, how long it took, and a light for running, done, refused or fault.
+- [9.3 The log](9-running.md#9-3-log) — Every notice the console showed, newest first and timed, so a message that faded from the screen is still there to read.
 
 <a id="by-capability"></a>
 
@@ -165,7 +170,7 @@ Shown in: [5.1 Two graphs side by side](5-compare.md#5-1-diff)
 The same reads and writes, served to agents as 22 MCP tools (read-only unless a tool says it writes), with each call counted per agent.
 
 Engine: `MCP: pgrdf_status, pgrdf_graphs, pgrdf_query, pgrdf_shapes, pgrdf_explain …`  
-Shown in: [6.1 The MCP panel](6-agents.md#6-1-mcp-panel)
+Shown in: [6.1 The MCP panel](6-agents.md#6-1-mcp-panel) · [6.2 An agent's card](6-agents.md#6-2-agent-card) · [9.2 Calls through both doors](9-running.md#9-2-calls)
 
 <a id="cap-door"></a>
 
@@ -174,7 +179,7 @@ Shown in: [6.1 The MCP panel](6-agents.md#6-1-mcp-panel)
 What the engine is, which version and build, what the connected role may do, and the totals of the database.
 
 Engine: `pgrdf.version`, `pgrdf.build_id`, `pgrdf.surface`, `pgrdf.stats`  
-Shown in: [9.1 The door panel](9-running.md#9-1-door)
+Shown in: [9.1 The door panel](9-running.md#9-1-door) · [9.2 Calls through both doors](9-running.md#9-2-calls)
 
 <a id="on-itself"></a>
 
