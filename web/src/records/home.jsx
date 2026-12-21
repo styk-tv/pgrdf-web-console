@@ -1,23 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { shortenMiddle } from "../lib/lib.js";
-import { relationsIndex, verdictOf, ago } from "../graph/relations.js";
+import { ago } from "../graph/relations.js";
 import { HOME_READS } from "./sparql.js";
 import { homeRows, homeGroups, narrowGroups, selectedFrom, recordTypes, tailOf } from "./collections.js";
 import { plural } from "../lib/meaning.js";
-import { readCollections, readVerdicts, readHome, readSummary, lastWorkedOut, onChange } from "./reads.js";
-import { notReadLine, keepGroupOpen, clampCursor, inventoryAfter, dropChanged } from "./home-state.js";
+import { readSummary, lastWorkedOut } from "./reads.js";
+import { notReadLine, keepGroupOpen, clampCursor, dropChanged } from "./home-state.js";
+import { records, useRecords } from "./store.js";
 
 const BIG = 1_000_000;
 const NOT_COUNTED = "records: not counted yet";
-
-// The stored check per collection: the engine's own record (it keeps the state of the derived
-// facts at the time of the check).
-function verdictsFrom(data) {
-  const index = relationsIndex(data);
-  const out = new Map();
-  for (const iri of index.keys()) { const v = verdictOf(index, iri); if (v) out.set(iri, v); }
-  return out;
-}
 
 function writeSelection(iri, trailGraph) {
   const params = new URLSearchParams(location.search);
@@ -30,15 +22,9 @@ function writeSelection(iri, trailGraph) {
   history.replaceState(history.state, "", `${location.pathname}${q ? `?${q}` : ""}${location.hash}`);
 }
 
-/** The collections home: every collection in plain words. */
-export function Home({ go }) {
-  const [graphs, setGraphs] = useState(null);
-  const [failed, setFailed] = useState(null);
-  const [note, setNote] = useState(null);
-  const [run, setRun] = useState(0);
-  const [reads, setReads] = useState({});
-  const [timings, setTimings] = useState([]);
-  const [verdicts, setVerdicts] = useState(new Map());
+/** The collections home: every collection in plain words. `open(iri)` goes to its page. */
+export function Home({ go, open }) {
+  const { graphs, failed, note, reads, timings, verdicts, pending } = useRecords();
   const [summaries, setSummaries] = useState(new Map());
   const [worked, setWorked] = useState(new Map());
   const [counting, setCounting] = useState(null);
@@ -49,51 +35,13 @@ export function Home({ go }) {
   const filterRef = useRef(null);
   const listRef = useRef(null);
   const trailGraph = useRef(null);
-  const had = useRef(null);
-  const loading = useRef(null);
-  const again = useRef(null);
-  had.current = graphs;
 
-  // The inventory, again whenever it changes. A newer read cancels the one before it; a failed
-  // one keeps the list that was there and says so.
-  const loadGraphs = useCallback(() => {
-    loading.current?.abort();
-    const ac = new AbortController();
-    loading.current = ac;
-    readCollections(ac.signal).then((list) => ({ graphs: list }), (e) => ({ error: String(e?.message || e) })).then((got) => {
-      if (ac.signal.aborted) return;
-      const r = inventoryAfter(had.current, got);
-      setGraphs(r.graphs); setFailed(r.failed); setNote(r.note);
-    });
-    readVerdicts(ac.signal).then((d) => !ac.signal.aborted && d && setVerdicts(verdictsFrom(d)), () => {});
-  }, []);
-  useEffect(() => {
-    loadGraphs();
-    // A change makes what was read about the collections it names out of date: their counts and
-    // dates are forgotten, the list is read again, and the home reads run again once it settles.
-    const off = onChange((changed) => {
-      setSummaries((m) => dropChanged(m, changed));
-      setWorked((m) => dropChanged(m, changed));
-      loadGraphs();
-      clearTimeout(again.current);
-      again.current = setTimeout(() => setRun((n) => n + 1), 2000);
-    });
-    return () => { loading.current?.abort(); clearTimeout(again.current); off?.(); };
-  }, [loadGraphs]);
-
-  // The home reads, each painted as it lands (what was read before stays until its new answer).
-  useEffect(() => {
-    const ac = new AbortController();
-    setTimings([]);
-    (async () => {
-      for await (const r of readHome(ac.signal)) {
-        if (ac.signal.aborted) return;
-        setReads((was) => ({ ...was, [r.key]: r.error ? { error: r.error } : r.rows }));
-        setTimings((was) => [...was, r]);
-      }
-    })();
-    return () => ac.abort();
-  }, [run]);
+  // A change makes what was read about the collections it names out of date: their counts and
+  // dates are forgotten (the store reads the list and the home reads again).
+  useEffect(() => records.onChanged((changed) => {
+    setSummaries((m) => dropChanged(m, changed));
+    setWorked((m) => dropChanged(m, changed));
+  }), []);
 
   // Arriving with a collection in the address selects it.
   useEffect(() => {
@@ -144,14 +92,18 @@ export function Home({ go }) {
     }
     return out;
   }, [groups, folds, selected, filter]); // eslint-disable-line react-hooks/exhaustive-deps
-  const pending = HOME_READS.length - Object.keys(reads).length;
 
-  // Keep the cursor on the selected row when one is chosen from outside the list.
+  // Keep the cursor on the selected row when one is chosen from outside the list; coming back
+  // from a collection's page, focus lands on its row.
   useEffect(() => {
     const i = items.findIndex((it) => it.kind === "row" && it.row.iri === selected);
     if (i < 0) return;
     setCursor(i);
-    requestAnimationFrame(() => listRef.current?.querySelectorAll("[data-item]")[i]?.scrollIntoView({ block: "nearest" }));
+    requestAnimationFrame(() => {
+      const el = listRef.current?.querySelectorAll("[data-item]")[i];
+      el?.scrollIntoView({ block: "nearest" });
+      if (document.activeElement === document.body) el?.focus();
+    });
   }, [selected, items.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const active = clampCursor(cursor, items.length);
@@ -160,17 +112,20 @@ export function Home({ go }) {
     setCursor(n);
     listRef.current?.querySelectorAll("[data-item]")[n]?.focus();
   };
-  const act = (it) => {
+  // A row is selected by a click or ↵; ↵ on the selected row (or a double click) opens it.
+  const act = (it, { opening = false } = {}) => {
     if (!it) return;
     if (it.kind === "group") setFolds((m) => new Map(m).set(it.group.label, !isOpen(it.group)));
-    else pick(it.row.iri === selected ? null : it.row.iri);
+    else if (opening && it.row.iri === selected) open(it.row.iri);
+    else pick(it.row.iri);
   };
   const onListKey = (e) => {
     if (e.key === "ArrowDown") { e.preventDefault(); focusItem(active + 1); }
     else if (e.key === "ArrowUp") { e.preventDefault(); if (active === 0) filterRef.current?.focus(); else focusItem(active - 1); }
     else if (e.key === "Home") { e.preventDefault(); focusItem(0); }
     else if (e.key === "End") { e.preventDefault(); focusItem(items.length - 1); }
-    else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); act(items[active]); }
+    else if (e.key === "Enter") { e.preventDefault(); act(items[active], { opening: true }); }
+    else if (e.key === " ") { e.preventDefault(); act(items[active]); }
     else if (e.key === "Escape") {
       e.preventDefault();
       // The row stays where it is (its group held open), so focus does not fall to the page.
@@ -219,7 +174,8 @@ export function Home({ go }) {
             </div>
           ) : (
             <div key={it.key} data-item role="option" aria-selected={it.row.iri === selected} tabIndex={i === active ? 0 : -1}
-              className={"r-row" + (it.row.iri === selected ? " on" : "")} onClick={() => { setCursor(i); act(it); }}>
+              className={"r-row" + (it.row.iri === selected ? " on" : "")} onClick={() => { setCursor(i); act(it); }}
+              onDoubleClick={() => open(it.row.iri)}>
               <div className="r-name">{it.row.name}</div>
               <div className="r-id">{shortenMiddle(it.row.iri, 88)}</div>
               <div className="r-holds">{it.row.holds.join(" · ")}</div>
@@ -230,14 +186,14 @@ export function Home({ go }) {
       </div>
       {sel && (
         <Detail row={sel} graph={row} summary={summaries.get(sel.iri)} worked={worked.get(sel.iri)} counting={counting === sel.iri}
-          count={count} go={go} close={() => pick(null)} timings={timings} total={rows.length}
+          count={count} go={go} open={open} close={() => pick(null)} timings={timings} total={rows.length}
           pickRules={(iri) => graphs.some((g) => g.iri === iri) && pick(iri)} rulesIri={verdicts.get(sel.iri)?.other_iri}/>
       )}
     </div>
   );
 }
 
-function Detail({ row, graph, summary, worked, counting, count, go, close, timings, total, pickRules, rulesIri }) {
+function Detail({ row, graph, summary, worked, counting, count, go, open, close, timings, total, pickRules, rulesIri }) {
   const held = summary && (summary.state === "cached" || summary.state === "stale");
   // A whole summary: counted, and not cut at its biggest types.
   const whole = held && !summary.cut;
@@ -276,6 +232,7 @@ function Detail({ row, graph, summary, worked, counting, count, go, close, timin
         <dd>{row.check}{rulesIri && rulesIri !== row.iri && <div><button className="r-link" onClick={() => pickRules(rulesIri)}>show the rules it was checked against</button></div>}</dd>
       </dl>
       <p className="r-go">
+        <button className="r-btn r-primary" onClick={() => open(row.iri)} title="its types, fields and rules (↵)">open ⟶</button>
         <button className="r-btn" onClick={() => go("graph")}>see it in graph ⇄</button>
         <button className="r-btn" onClick={() => go("text")}>open in text ⇄</button>
       </p>

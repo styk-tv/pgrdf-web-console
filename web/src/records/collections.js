@@ -118,9 +118,8 @@ const distinct = (...reads) => {
  * One row per collection. `reads` holds each landed read by key (its rows, or { error }),
  * `verdicts` the stored check per collection, `summaries` the summaries read so far.
  */
-export function homeRows(graphs, reads = {}, verdicts = new Map(), summaries = new Map()) {
-  const n = Object.fromEntries(["types", "datatypeFields", "linkFields", "plainFields", "fieldsTypedTwice", "rules"].map((k) => [k, counted(reads[k])]));
-  n.ruleTypes = distinct(reads.ruleTypes, reads.ruleTypesImplicit);
+/** Every collection's name ({ name, from }) from the home reads that name them. */
+export function collectionNames(graphs, reads = {}) {
   const onts = new Map();
   const add = (rows, via) => {
     for (const r of Array.isArray(rows) ? rows : []) {
@@ -132,8 +131,14 @@ export function homeRows(graphs, reads = {}, verdicts = new Map(), summaries = n
   add(reads.titles, "title");
   add(reads.dcTitles, "dc");
   add(reads.labels, "label");
+  return new Map((graphs || []).map((g) => [g.iri, collectionName(g.iri, onts.get(g.iri))]));
+}
+
+export function homeRows(graphs, reads = {}, verdicts = new Map(), summaries = new Map()) {
+  const n = Object.fromEntries(["types", "datatypeFields", "linkFields", "plainFields", "fieldsTypedTwice", "rules"].map((k) => [k, counted(reads[k])]));
+  n.ruleTypes = distinct(reads.ruleTypes, reads.ruleTypesImplicit);
   const missing = HOME_READS.filter((r) => reads[r.key]?.error).map((r) => `${r.what}: not read (${reads[r.key].error})`);
-  const names = new Map(graphs.map((g) => [g.iri, collectionName(g.iri, onts.get(g.iri))]));
+  const names = collectionNames(graphs, reads);
   const nameOf = (iri) => names.get(iri)?.name ?? tailOf(String(iri ?? ""));
   return graphs.map((g) => {
     const at = (k) => n[k].get(g.iri) || 0;

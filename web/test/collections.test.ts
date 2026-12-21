@@ -104,3 +104,17 @@ test('a type aimed at by a rule and carrying its own rules counts once', () => {
   };
   assert.deepEqual(homeRows([{ iri: g, asserted: 30 }], reads)[0].holds, ['rules for 2 types']);
 });
+
+test('collectionNames names every collection from the home reads, the same as its home row', async () => {
+  const { collectionNames } = await import('../src/records/collections.js');
+  const graphs = [{ iri: 'https://www.w3.org/ns/dcat', asserted: 1 }, { iri: 'urn:x:core.ttl', asserted: 1 }];
+  const reads = {
+    ontologies: [{ g: 'https://www.w3.org/ns/dcat', o: 'https://www.w3.org/ns/dcat', t: 'The data catalog vocabulary', lang: 'en' }],
+    dcTitles: [{ g: 'urn:x:core.ttl', o: 'urn:o', t: 'Core', lang: '' }],
+  };
+  const names = collectionNames(graphs, reads);
+  assert.equal(names.get('https://www.w3.org/ns/dcat').name, 'The data catalog vocabulary');
+  assert.equal(names.get('urn:x:core.ttl').name, 'Core');
+  assert.deepEqual(homeRows(graphs, reads).map((r) => r.name), [...names.values()].map((n) => n.name));
+  assert.equal(collectionNames(null).size, 0);
+});
