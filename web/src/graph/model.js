@@ -48,6 +48,29 @@ export function prefixesOf(iri) {
 }
 
 /**
+ * The namespaces that gather graphs: one for every namespace holding two or more of `iris`,
+ * where no deeper namespace holds exactly the same ones (a chain collapses into its deepest).
+ * `parentOf(name)` is the deepest such namespace a name sits in. Graph mode's catalog draws them
+ * as hubs; Records groups its collections by them.
+ */
+export function namespaceHubs(iris) {
+  const under = new Map();
+  for (const iri of iris) for (const p of prefixesOf(iri)) under.set(p, (under.get(p) || 0) + 1);
+  const hubs = new Set();
+  for (const [p, n] of under) {
+    if (n < 2) continue;
+    const deeper = [...under].some(([q, m]) => q !== p && q.startsWith(p) && m === n);
+    if (!deeper) hubs.add(p);
+  }
+  const parentOf = (name) => {
+    let best = null;
+    for (const h of hubs) if (h !== name && name.startsWith(h) && (!best || h.length > best.length)) best = h;
+    return best;
+  };
+  return { hubs, under, parentOf };
+}
+
+/**
  * The catalog as a tree: the door at the root, a box for every namespace that gathers two or
  * more graphs (a chain of namespaces holding the same graphs collapses into its deepest one),
  * and each graph under the deepest namespace it belongs to.
@@ -83,21 +106,7 @@ export function catalogModel(graphs, door, opened = new Set(), closed = new Set(
   const doorId = "door";
   nodes.push({ id: doorId, kind: "door", label: door?.door || "pgrdf", sub: door?.engine ? `pgRDF ${door.engine.version}` : "", val: "", w: 0, h: 38 });
 
-  const under = new Map();
-  for (const g of graphs) for (const p of prefixesOf(g.iri)) under.set(p, (under.get(p) || 0) + 1);
-  // A namespace is drawn when it gathers two or more graphs and no deeper namespace gathers
-  // exactly the same ones.
-  const hubs = new Set();
-  for (const [p, n] of under) {
-    if (n < 2) continue;
-    const deeper = [...under].some(([q, m]) => q !== p && q.startsWith(p) && m === n);
-    if (!deeper) hubs.add(p);
-  }
-  const parentOf = (name) => {
-    let best = null;
-    for (const h of hubs) if (h !== name && name.startsWith(h) && (!best || h.length > best.length)) best = h;
-    return best;
-  };
+  const { hubs, under, parentOf } = namespaceHubs(graphs.map((g) => g.iri));
   // A namespace of more than OPEN_UP_TO graphs starts closed: one box with its count until it
   // is opened. Whatever holds `keepOpen` (the selected graph) stays open.
   const isOpen = (h) => (opened.has(h) || (keepOpen && keepOpen.startsWith(h))) || (!closed.has(h) && under.get(h) <= OPEN_UP_TO);
