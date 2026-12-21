@@ -7,6 +7,7 @@ import { plural } from "../lib/meaning.js";
 import { readSummary, lastWorkedOut } from "./reads.js";
 import { notReadLine, keepGroupOpen, clampCursor, dropChanged } from "./home-state.js";
 import { records, useRecords } from "./store.js";
+import { Evidence } from "./evidence.jsx";
 
 const BIG = 1_000_000;
 const NOT_COUNTED = "records: not counted yet";
@@ -236,20 +237,7 @@ function Detail({ row, graph, summary, worked, counting, count, go, open, close,
         <button className="r-btn" onClick={() => go("graph")}>see it in graph ⇄</button>
         <button className="r-btn" onClick={() => go("text")}>open in text ⇄</button>
       </p>
-      <details className="r-evidence">
-        <summary>How this was read: {HOME_READS.length} reads across all {total} collections</summary>
-        <ol>
-          {HOME_READS.map((r) => {
-            const t = timings.find((x) => x.key === r.key);
-            return (
-              <li key={r.key}>
-                <div>{r.what} — {t ? (t.error ? `not read: ${t.error}` : `${(t.ms / 1000).toFixed(2)} s · ${t.rows.length} rows`) : "reading…"}</div>
-                <pre>{r.query}</pre>
-              </li>
-            );
-          })}
-        </ol>
-      </details>
+      <Evidence title={`How this was read: ${HOME_READS.length} reads across all ${total} collections`} reads={HOME_READS} timings={timings}/>
     </section>
   );
 }

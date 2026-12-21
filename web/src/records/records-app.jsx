@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { readTone } from "../graph/prefs.js";
 import { Home } from "./home.jsx";
+import { CollectionPage } from "./collection-page.jsx";
 import { levelOf, trailTo, upFrom } from "./levels.js";
 import { useRecords } from "./store.js";
 import { tailOf } from "./collections.js";
@@ -61,7 +62,7 @@ export default function RecordsApp({ chrome, theme, go }) {
       </header>
       <main className="r-main">
         {at.level === "collections" && <Home go={go} open={open}/>}
-        {at.level === "collection" && <Placeholder title={nameOf(at.collection)} what="this collection's types, fields and rules"/>}
+        {at.level === "collection" && <CollectionPage key={at.collection} iri={at.collection} go={go} navigate={navigate}/>}
         {at.level === "type" && <Placeholder title={tailOf(at.type)} what="this type's fields"/>}
       </main>
     </div>

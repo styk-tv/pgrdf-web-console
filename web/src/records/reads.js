@@ -24,8 +24,11 @@ export async function readVerdicts(signal) {
 }
 
 /** The home reads, all at once, each yielded as it lands (with its time and question). */
-export async function* readHome(signal) {
-  const pending = new Map(HOME_READS.map((r) => {
+export const readHome = (signal) => readEach(HOME_READS, signal);
+
+/** Reads ({ key, what, query }) all at once, each yielded as it lands (with its time and question). */
+export async function* readEach(list, signal) {
+  const pending = new Map(list.map((r) => {
     const t0 = performance.now();
     const p = API.call("query", { query: r.query, limit_rows: 5000, timeout_s: 20 }, signal)
       .then((o) => (o?.outcome === "result" ? { rows: o.data?.rows || [] } : { error: outcomeLine(o) }))

@@ -34,8 +34,30 @@
 .r-switch.on { border-color: var(--accent); color: var(--accent); }
 .r-switch.on::before { content: "● "; }
 .r-rdf { margin-left: 6px; font: 12px/1.4 var(--mono); color: var(--dim); white-space: nowrap; }
-.r-page h1 { margin: 0 0 8px; font-size: 24px; line-height: 1.3; }
+.r-page { max-width: 1040px; margin: 0 auto; }
+.r-page h1 { margin: 0 0 4px; font-size: 26px; line-height: 1.25; }
 .r-page h1:focus { outline: none; }
+.r-page-head { padding-bottom: 6px; border-bottom: 1px solid var(--border); margin-bottom: 8px; }
+.r-page-head .r-facts { margin: 4px 0 0; }
+.r-page section { margin-top: 28px; }
+.r-page h2 { margin: 0 0 10px; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--label); }
+.r-page h2 .r-rdf { text-transform: none; letter-spacing: 0; }
+.r-glossary { list-style: none; margin: 0; padding: 0; columns: 2 340px; column-gap: 40px; }
+.r-glossary li { break-inside: avoid; padding: 6px 0 8px; }
+.r-term { padding: 0; border: 0; background: none; cursor: pointer; font-weight: 600; color: var(--fg); text-align: left; }
+.r-term:hover { color: var(--accent); }
+.r-def { color: var(--dim); font-size: 14px; line-height: 1.45; margin-top: 1px; }
+.r-fields { list-style: none; margin: 0; padding: 0; }
+.r-fields li {
+  display: grid; grid-template-columns: minmax(160px, 1fr) minmax(0, 1.6fr) minmax(140px, 1fr); gap: 2px 20px;
+  padding: 8px 0; border-bottom: 1px solid var(--border);
+}
+.r-fields .r-def { grid-column: 1 / -1; }
+.r-fname { font-weight: 600; overflow-wrap: anywhere; }
+.r-fholds { color: var(--label); }
+.r-gap { margin-top: 24px; }
+.r-inline { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.r-collection .r-types { max-width: 560px; }
 .r-main { max-width: 1240px; margin: 0 auto; padding: 28px 24px 96px; }
 .r-reading { color: var(--dim); }
 
@@ -119,8 +141,16 @@
   .r-home.has-detail .r-list-col { padding-bottom: 58vh; }
 }
 
+@media (max-width: 760px) {
+  .r-fields li { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 680px) {
-  .r-top { padding: 8px 12px; gap: 10px; flex-wrap: wrap; }
+  .r-top { padding: 8px 12px; gap: 6px 10px; flex-wrap: wrap; }
+  .r-brand { display: none; }
+  .r-switch { order: 1; padding: 3px 8px; }
+  .r-wide { display: none; }
+  .r-trail { order: 2; flex-basis: 100%; }
   .r-main { padding: 20px 16px 64px; }
   .r-filter { flex-wrap: wrap; gap: 6px; }
   .r-filter input { flex-basis: 100%; }

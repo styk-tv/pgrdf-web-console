@@ -6,10 +6,11 @@ import { NEVER_SAY } from '../src/lib/meaning.js';
 
 // Records never shows the words its readers did not ask for (spec §16). Every string literal and
 // JSX text in src/records is scanned; sparql.js (the evidence pane's questions) and reads.js (the
-// API calls) hold no words a reader sees, and are left out; rdf-names.jsx says the RDF words only
+// API calls) hold no words a reader sees, and are left out, as is terms.js (the W3C identifiers);
+// rdf-names.jsx says the RDF words only
 // when the reader asks for them.
 const dir = join(import.meta.dirname, '../src/records');
-const EXEMPT = new Set(['sparql.js', 'reads.js', 'rdf-names.jsx']);
+const EXEMPT = new Set(['sparql.js', 'reads.js', 'rdf-names.jsx', 'terms.js']);
 const shown = (src: string) => {
   const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1').split('\n').filter((l) => !/^\s*import\b/.test(l)).join('\n');
   const out: string[] = [];

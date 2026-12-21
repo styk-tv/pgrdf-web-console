@@ -46,6 +46,6 @@ export function RdfNamesSwitch() {
   const on = useRdfNames();
   return (
     <button className={"r-switch" + (on ? " on" : "")} aria-pressed={on} onClick={() => setRdfNames(!on)}
-      title="show the RDF name beside each word">RDF names</button>
+      aria-label="RDF names" title="show the RDF name beside each word">RDF<span className="r-wide"> names</span></button>
   );
 }
