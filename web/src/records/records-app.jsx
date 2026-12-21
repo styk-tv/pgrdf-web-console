@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { readTone } from "../graph/prefs.js";
 import { Home } from "./home.jsx";
 import { CollectionPage } from "./collection-page.jsx";
+import { TypePage } from "./type-page.jsx";
 import { levelOf, trailTo, upFrom } from "./levels.js";
 import { useRecords } from "./store.js";
 import { tailOf } from "./collections.js";
@@ -63,18 +64,8 @@ export default function RecordsApp({ chrome, theme, go }) {
       <main className="r-main">
         {at.level === "collections" && <Home go={go} open={open}/>}
         {at.level === "collection" && <CollectionPage key={at.collection} iri={at.collection} go={go} navigate={navigate}/>}
-        {at.level === "type" && <Placeholder title={tailOf(at.type)} what="this type's fields"/>}
+        {at.level === "type" && <TypePage key={`${at.collection} ${at.type}`} collection={at.collection} type={at.type} go={go} navigate={navigate}/>}
       </main>
     </div>
-  );
-}
-
-// Until the collection and type pages land (phase 2, tasks 4 and 5).
-function Placeholder({ title, what }) {
-  return (
-    <section className="r-page" aria-label={title}>
-      <h1 tabIndex={-1}>{title}</h1>
-      <p className="r-note">The page for {what} is being built. ⌫ goes back.</p>
-    </section>
   );
 }

@@ -60,6 +60,14 @@ const named = (iri, said) => {
   return { iri, name: nameWords(name ? String(name.t).trim() : endOf(iri)), definition: definition ? firstSentence(definition.t) : "" };
 };
 
+/** Each term's name, one-line definition and whole definition, from a words read's rows. */
+export function namedFrom(rows) {
+  return new Map([...wordsBy(rows)].map(([iri, said]) => {
+    const full = pick(said.filter((w) => english(w.lang)), DEFINITIONS);
+    return [iri, { ...named(iri, said), full: full ? String(full.t).replace(/\s+/g, " ").trim() : "" }];
+  }));
+}
+
 const byName = (a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }) || a.iri.localeCompare(b.iri);
 const isValueRange = (r) => r.startsWith(XSD) || VALUE_RANGES.includes(r);
 

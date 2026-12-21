@@ -9,7 +9,8 @@ export const SKOS = "http://www.w3.org/2004/02/skos/core#";
 /** Ranges that hold a value, not a link to a record. */
 export const VALUE_RANGES = [`${RDFS}Literal`, `${RDF}langString`, `${RDF}PlainLiteral`];
 export const NAMES = [`${SKOS}prefLabel`, `${RDFS}label`];
-export const DEFINITIONS = [`${SKOS}definition`, `${RDFS}comment`];
+/** In this order: the standard ones, then PROV's own (it gives most of its definitions so), then a description. */
+export const DEFINITIONS = [`${SKOS}definition`, `${RDFS}comment`, "http://www.w3.org/ns/prov#definition", "http://purl.org/dc/terms/description"];
 export const OBJECT_PROPERTY = `${OWL}ObjectProperty`;
 export const DATATYPE_PROPERTY = `${OWL}DatatypeProperty`;
 
@@ -19,3 +20,5 @@ export const SCAFFOLDING = [
 ];
 /** A field used on, or leading to, one of these may be used on, or lead to, any record. */
 export const ANY_RECORD = [`${OWL}Thing`, `${RDFS}Resource`];
+/** The rule part that names the type a link leads to (sh:class), by the name the rules reader gives it. */
+export const RULE_LINK_TYPE = "class";

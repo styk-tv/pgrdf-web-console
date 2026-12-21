@@ -4,6 +4,7 @@ import * as API from "../lib/api.js";
 import { outcomeLine } from "../lib/lib.js";
 import { heldClasses } from "../graph/drill.js";
 import { HOME_READS } from "./sparql.js";
+import { shapeQueries, layersFrom, namedTargets } from "../lib/shacl.js";
 import { cutAt, workedOutFrom } from "./home-state.js";
 
 export const SUMMARY_TOP = 60;
@@ -62,3 +63,31 @@ export async function lastWorkedOut(iri, signal) {
 
 /** Changes to the inventory, as they happen (the collections named, or null). Returns the unsubscribe. */
 export const onChange = (fn) => API.events(fn);
+
+/** A type's field profile in one collection (S1): `{profile, ms}`, the profile `{error}` when refused. */
+export async function readFields(collection, type, { force = false, signal } = {}) {
+  const t0 = performance.now();
+  try {
+    const o = await API.fields(collection, type, { force, signal });
+    const ms = performance.now() - t0;
+    return o?.outcome === "result" ? { profile: o.data, ms } : { profile: { error: outcomeLine(o) }, ms };
+  } catch (e) {
+    return { profile: { error: String(e?.message || e) }, ms: performance.now() - t0 };
+  }
+}
+
+/** The reads of every rule in `collections` (three each), keyed by collection. */
+export const ruleReads = (collections) => collections.flatMap((g) => shapeQueries(g).map((q) => ({ key: `${q.key} ${g}`, what: `the rules in ${g}: ${q.label}`, query: q.sparql, g })));
+
+/** The rules aimed at `type` from the answers of ruleReads: `[{collection, property}]`. */
+export function rulesFor(type, asked, answers) {
+  const out = [];
+  for (const g of [...new Set(asked.map((r) => r.g))]) {
+    const { shapes } = layersFrom(...asked.filter((r) => r.g === g).map((r) => answers[r.key] ?? []));
+    for (const s of shapes) {
+      if (s.deactivated || !(s.iri === type || namedTargets(s).includes(type))) continue;
+      for (const property of s.properties || []) if (!property.deactivated && property.predicate) out.push({ collection: g, property });
+    }
+  }
+  return out;
+}

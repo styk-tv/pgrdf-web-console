@@ -8,10 +8,9 @@ const RDFS = "http://www.w3.org/2000/01/rdf-schema#";
 const SH = "http://www.w3.org/ns/shacl#";
 const DCT = "http://purl.org/dc/terms/";
 const DC = "http://purl.org/dc/elements/1.1/";
-const SKOS = "http://www.w3.org/2004/02/skos/core#";
 
 import { sparqlSafe } from "../lib/lib.js";
-import { SCAFFOLDING } from "./terms.js";
+import { SCAFFOLDING, NAMES, DEFINITIONS } from "./terms.js";
 
 const LIMIT = 5000;
 // A type is named and not the vocabulary scaffolding (owl:Thing, rdfs:Class, …). isIRI costs about
@@ -68,6 +67,43 @@ export function wordsRead(iri, subjects) {
   const these = subjects.filter(sparqlSafe).map((s) => `<${s}>`).join(", ");
   return {
     key: "words", what: "their names and definitions",
-    query: `SELECT ?s ?p ?t (LANG(?t) AS ?lang) WHERE { GRAPH <${iri}> { ?s ?p ?t . FILTER(?p IN (<${RDFS}label>, <${SKOS}prefLabel>, <${RDFS}comment>, <${SKOS}definition>) && ?s IN (${these})) } } LIMIT ${LIMIT}`,
+    query: `SELECT ?s ?p ?t (LANG(?t) AS ?lang) WHERE { GRAPH <${iri}> { ?s ?p ?t . FILTER(?p IN (${[...NAMES, ...DEFINITIONS].map((p) => `<${p}>`).join(", ")}) && ?s IN (${these})) } } LIMIT ${LIMIT}`,
   };
 }
+
+/**
+ * One type's reads (measured on pgRDF 0.6.44, warm): where it is declared (27 ms) and which rules
+ * aim at it, across every collection; then, in each collection that declares it, its kinds and the
+ * fields declared on it or on a kind it is (each ≈10 ms; the first on PROV 100–280 ms). None when
+ * either name could not be written into a read.
+ */
+export function typeReads(collection, type) {
+  if (!sparqlSafe(collection) || !sparqlSafe(type)) return null;
+  const T = `<${type}>`;
+  const up = `${T} <${RDFS}subClassOf>* ?a`;
+  return {
+    declaredIn: { key: "declaredIn", what: "which collections define this type", query: `SELECT DISTINCT ?g WHERE { GRAPH ?g { ${T} a ?k . FILTER(?k IN (<${OWL}Class>, <${RDFS}Class>)) } } LIMIT 200` },
+    rulesIn: { key: "rulesIn", what: "which collections hold rules for it", query: `SELECT DISTINCT ?g WHERE { GRAPH ?g { ?s <${SH}targetClass> ${T} } } LIMIT 200` },
+    rulesImplicit: { key: "rulesImplicit", what: "collections where the type carries its own rules", query: `SELECT DISTINCT ?g WHERE { GRAPH ?g { ${T} a <${SH}NodeShape> } } LIMIT 200` },
+    elsewhere: { key: "elsewhere", what: "records of this type in other collections", query: `SELECT ?g (COUNT(?s) AS ?n) WHERE { GRAPH ?g { ?s a ${T} } } GROUP BY ?g ORDER BY DESC(?n) LIMIT 50` },
+    perDeclarer(g) {
+      if (!sparqlSafe(g)) return [];
+      const q = (pattern, vars) => `SELECT ${vars} WHERE { GRAPH <${g}> { ${pattern} } } LIMIT ${LIMIT}`;
+      return [
+        { key: "edges", what: "the kinds it is", query: q(`${up} . ?a <${RDFS}subClassOf> ?d`, "DISTINCT (?a AS ?c) ?d") },
+        { key: "domains", what: "fields declared on it or on a kind it is", query: q(`${up} . ?p <${RDFS}domain> ?a`, "DISTINCT ?p (?a AS ?d)") },
+        { key: "unionDomains", what: "fields declared on several types, it among them", query: q(`${up} . ?p <${RDFS}domain> ?u . ?u <${OWL}unionOf> ?l . ?l <${RDF}rest>*/<${RDF}first> ?a`, "DISTINCT ?p (?a AS ?m)") },
+        { key: "kinds", what: "what kind of field each is", query: q(`?p a ?k . FILTER(?k IN (<${OWL}DatatypeProperty>, <${OWL}ObjectProperty>, <${RDF}Property>, <${OWL}FunctionalProperty>))`, "?p ?k") },
+        { key: "ranges", what: "what each field holds or leads to", query: q(`?p <${RDFS}range> ?r`, "?p ?r") },
+        { key: "noDomain", what: "fields declared on no type", query: q(`?p a ?k . FILTER(?k IN (<${OWL}DatatypeProperty>, <${OWL}ObjectProperty>, <${RDF}Property>)) OPTIONAL { ?p <${RDFS}domain> ?d } FILTER(!BOUND(?d))`, "DISTINCT ?p") },
+        { key: "children", what: "its more specific kinds", query: q(`?c <${RDFS}subClassOf> ${T}`, "DISTINCT ?c") },
+      ];
+    },
+  };
+}
+
+/** The field profile's question (S1), for the evidence pane: the console asks it once per content and keeps it. */
+export const fieldsQuery = (collection, type) => `POST /api/graphs/fields?iri=${collection}&class=${type}&top=60
+
+SELECT ?p (COUNT(DISTINCT ?s) AS ?records) (COUNT(?o) AS ?values)
+WHERE { GRAPH <${collection}> { ?s a <${type}> . ?s ?p ?o } } GROUP BY ?p ORDER BY DESC(?records)`;

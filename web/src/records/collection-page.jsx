@@ -13,7 +13,7 @@ import { linkTo, plural, valueType } from "../lib/meaning.js";
 const BIG = 1_000_000;
 
 // A list of buttons with one Tab stop.
-function Roving({ as: Tag = "ul", className, label, children }) {
+export function Roving({ as: Tag = "ul", className, label, children }) {
   const ref = useRef(null);
   useLayoutEffect(() => rovingStops(ref.current));
   return <Tag ref={ref} className={className} aria-label={label} onKeyDown={rovingKey} onFocus={rovingFocus}>{children}</Tag>;
