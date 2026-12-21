@@ -6,10 +6,11 @@ import { sameName } from "../graph/imports.js";
 import { namespaceOf, namespaceHubs, OPEN_UP_TO } from "../graph/model.js";
 import { ago } from "../graph/relations.js";
 import { plural } from "../lib/meaning.js";
+import { trailOf } from "../shell/address.js";
 import { HOME_READS } from "./sparql.js";
 
 const english = (lang) => !lang || lang === "en" || lang.startsWith("en-");
-const tailOf = (iri) => {
+export const tailOf = (iri) => {
   const ns = namespaceOf(iri);
   return ns !== iri && iri.length > ns.length ? iri.slice(ns.length) : iri;
 };
@@ -34,7 +35,16 @@ export function collectionName(iri, onts) {
     const pick = these.find((w) => english(w.lang)) ?? these[0];
     if (pick) return { name: String(pick.t).trim(), from: via === "label" ? "label" : "title" };
   }
-  return { name: tailOf(iri), from: "identifier" };
+  return { name: identifierName(iri), from: "identifier" };
+}
+
+// The end of an identifier, with the part before it when the end alone is no name ("390", "c1").
+function identifierName(iri) {
+  const tail = tailOf(iri);
+  if (tail.length > 3 && /[A-Za-z]{3}/.test(tail)) return tail;
+  const parts = iri.slice(0, iri.length - tail.length).split(/[:/#]+/).filter(Boolean);
+  const before = parts[parts.length - 1];
+  return before && !/^(urn|https?)$/i.test(before) ? `${before} ${tail}` : tail;
 }
 
 // The vocabulary's own bookkeeping (its types, fields, rules) is not records.
@@ -148,4 +158,22 @@ export function homeGroups(rows) {
   return [...by.entries()]
     .map(([ns, list]) => ({ ns, label: ns ?? "others", rows: list.sort(byName), open: list.length <= OPEN_UP_TO }))
     .sort((a, b) => (a.ns === null) - (b.ns === null) || a.label.localeCompare(b.label));
+}
+/** The groups of the whole list, each keeping only the collections whose name or identifier holds the text. */
+export function narrowGroups(groups, text) {
+  const f = String(text || "").trim().toLowerCase();
+  if (!f) return groups;
+  return groups
+    .map((g) => ({ ...g, rows: g.rows.filter((r) => r.name.toLowerCase().includes(f) || r.iri.toLowerCase().includes(f)) }))
+    .filter((g) => g.rows.length);
+}
+
+/** The collection the address names: ?graph= first, then the trail's; never one not held. */
+export function selectedFrom(search, graphIris) {
+  const held = new Set(graphIris);
+  const graph = new URLSearchParams(search).get("graph");
+  if (graph && held.has(graph)) return graph;
+  const trail = trailOf(search);
+  const g = trail.find((e) => e.kind === "g")?.name ?? (trail[0]?.kind === "d" ? trail[0].name.split(" ")[0] : null);
+  return g && held.has(g) ? g : null;
 }

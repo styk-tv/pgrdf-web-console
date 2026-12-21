@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { collectionName, holdsWords, stateWords, lastCheckWords, recordTypes, homeRows, homeGroups } from '../src/records/collections.js';
+import { collectionName, holdsWords, stateWords, lastCheckWords, recordTypes, homeRows, homeGroups, narrowGroups } from '../src/records/collections.js';
 import { HOME_READS } from '../src/records/sparql.js';
 import { NEVER_SAY } from '../src/lib/meaning.js';
 
@@ -57,4 +57,23 @@ test('every home read names its graph and uses no OPTIONAL or VALUES', () => {
     assert.doesNotMatch(r.query, /OPTIONAL|VALUES/, r.key);
     for (const w of NEVER_SAY) assert.doesNotMatch(r.what.toLowerCase(), new RegExp(`\\b${w}\\b`), `${r.key}: ${w}`);
   }
+});
+
+test('a short or numeric identifier end keeps the part before it, so it reads as a name', () => {
+  assert.equal(collectionName('urn:x:predict:390', []).name, 'predict 390');
+  assert.equal(collectionName('urn:x:world:c1', []).name, 'world c1');
+  assert.equal(collectionName('urn:x:atlas:0.8', []).name, 'atlas 0.8');
+  assert.equal(collectionName('http://example.org/demo/data', []).name, 'data');
+  assert.equal(collectionName('urn:x:choices', []).name, 'choices');
+});
+
+test('narrowing keeps each collection in the group it has in the whole list', () => {
+  const row = (iri: string, name: string) => ({ iri, name });
+  const groups = homeGroups([row('http://e.org/demo/data', 'data'), row('http://e.org/demo/shapes', 'shapes'), row('urn:z', 'zed')] as any);
+  const narrowed = narrowGroups(groups, 'demo/data');
+  assert.equal(narrowed.length, 1);
+  assert.equal(narrowed[0].label, 'http://e.org/demo/');
+  assert.deepEqual(narrowed[0].rows.map((r: any) => r.name), ['data']);
+  assert.deepEqual(narrowGroups(groups, '  ').map((g) => g.rows.length), groups.map((g) => g.rows.length));
+  assert.equal(narrowGroups(groups, 'ZED')[0].rows[0].name, 'zed');
 });
