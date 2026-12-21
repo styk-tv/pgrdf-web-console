@@ -327,3 +327,13 @@ test('many lines into one box: they arrive side by side, not on one point', () =
   assert.deepEqual(sharedRuns(r), []);
   assert.deepEqual(crossings(r), []);
 });
+
+import { groupFrames } from '../src/graph/route.js';
+
+test('a frame holds its hub and every leaf of the hub, with room around them', () => {
+  const pos = layout({ hub: box(0, 0, 100, 34), a: box(200, -40), b: box(200, 40), stray: box(600, 0) });
+  const nodes = new Map([...pos].map(([id, b]) => [id, { ...b, id, group: id === 'a' || id === 'b' ? 'hub' : undefined }]));
+  const f = groupFrames(nodes, 10).get('hub');
+  assert.deepEqual(f, { x0: -60, y0: -67, x1: 270, y1: 67 });
+  assert.equal(groupFrames(nodes, 10).size, 1, 'a box in no group makes no frame');
+});

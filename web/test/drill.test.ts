@@ -629,3 +629,19 @@ test('a summary being counted for the first time says so: computing, never absen
   assert.equal(heldClasses({ state: 'computing' }).state, 'computing');
   assert.equal(heldClasses({ state: 'computing', change_seq: 3 }).state, 'computing');
 });
+
+test('the two lists: each hub frames its own leaves; the lines that only say "in this list" are kept but not drawn', () => {
+  const m = schemaModel(
+    { iri: G, asserted: 486350 },
+    [['urn:ds41f#NextLink', 80718], ['urn:ds41f#RouteFamily', 16]],
+    [['urn:ds41f#to', 80718]],
+  );
+  const leaf = (id: string) => m.nodes.find((n: { id: string }) => n.id === id);
+  assert.equal(leaf('class:urn:ds41f#NextLink').group, 'h:classes');
+  assert.equal(leaf('pred:urn:ds41f#to').group, 'h:predicates');
+  assert.equal(leaf('h:classes').group, undefined, 'the hub heads its frame');
+  const member = m.edges.filter((e: { from: string }) => e.from.startsWith('h:'));
+  assert.equal(member.length, 3);
+  assert.ok(member.every((e: { hidden?: boolean }) => e.hidden), 'kept for Tab and the selection, never drawn');
+  assert.ok(m.edges.filter((e: { from: string }) => e.from === 'c').every((e: { hidden?: boolean }) => !e.hidden), 'the graph to each hub stays a line');
+});

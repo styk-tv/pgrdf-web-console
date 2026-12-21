@@ -218,12 +218,14 @@ export function schemaModel(graph, classes, predicates, note = "", complete = nu
     edges.push({ id: `c>${hub.id}`, from: "c", to: hub.id });
     const leaves = rows.map(([iri, n], i) => ({
       id: `${role}:${iri}`, kind: "graph", role, iri, label: short(iri), sub: nsOf(iri), val: compactCount(n), n,
-      w: 0, h: 30, state: role, ...spot.at(i),
+      w: 0, h: 30, state: role, group: hub.id, ...spot.at(i),
     }));
     size(leaves, rows.map((r) => r[1]));
     for (const leaf of leaves) {
       nodes.push(leaf);
-      edges.push({ id: `${hub.id}>${leaf.id}`, from: hub.id, to: leaf.id, kind: "list" });
+      // The frame round the list says a leaf is in it; the line is kept (Tab walks it, a
+      // selected hub lights its leaves) but not drawn.
+      edges.push({ id: `${hub.id}>${leaf.id}`, from: hub.id, to: leaf.id, kind: "list", hidden: true });
     }
   };
   part("classes", "classes", classes, "class");

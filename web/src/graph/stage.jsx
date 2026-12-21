@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from "d3-force";
-import { farLabels, lineNames, nameSize, rounded, routeAll } from "./route.js";
+import { farLabels, groupFrames, lineNames, nameSize, rounded, routeAll } from "./route.js";
+import { carriedFrom } from "./carry.js";
 import { forceBoxes, overlaps } from "./forces.js";
 import { forgetPlace, readPlace, writePlace } from "./places.js";
 import { boxInRoom, coastStep, flight, frameFocus, nearestNeighbours, pinchView, releaseVelocity, wheelIntent, zoomAbout } from "./camera.js";
@@ -48,7 +49,7 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
   // The overview's corner of the free room (see quietCorner).
   const [corner, setCorner] = useState("bl");
   const cornerRef = useRef("bl");
-  const els = useRef({ nodes: new Map(), edges: new Map(), labels: new Map() });
+  const els = useRef({ nodes: new Map(), edges: new Map(), labels: new Map(), frames: new Map() });
   const byId = useRef(new Map());
   const roomRef = useRef(room);
   roomRef.current = room;
@@ -427,7 +428,18 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
       const n = pos.get(id);
       if (n) el.setAttribute("transform", `translate(${(n.x - n.w / 2).toFixed(1)},${(n.y - n.h / 2).toFixed(1)})`);
     }
-    const edges = modelRef.current.edges;
+    // A list's frame holds its hub and its leaves; the lines that only say "in this list" are not drawn.
+    if (els.current.frames.size) {
+      for (const [id, f] of groupFrames(pos, 14)) {
+        const el = els.current.frames.get(id);
+        if (!el) continue;
+        el.setAttribute("x", f.x0.toFixed(1));
+        el.setAttribute("y", f.y0.toFixed(1));
+        el.setAttribute("width", (f.x1 - f.x0).toFixed(1));
+        el.setAttribute("height", (f.y1 - f.y0).toFixed(1));
+      }
+    }
+    const edges = modelRef.current.edges.filter((e) => !e.hidden);
     const paths = routeAll(edges, pos, settled ? { budget: 200000 } : undefined);
     const lines = [];
     for (const e of edges) {
@@ -503,7 +515,7 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
       // where the user pinned it is remembered.
       const kept = n.tx != null && !saved.get(n.id)?.pinned ? null : unpack(saved.get(n.id));
       // Arriving at a level, where the boxes were left here wins; within a level, where they are now.
-      const was = arriving ? (kept || live) : (live || kept);
+      const was = carriedFrom(n, live, kept, arriving);
       // A list box with nowhere to come back to starts at its spot, so a list appears in place
       // instead of being laid out again from its hub.
       const spot = !was && n.tx != null ? { x: (upright ? n.ux ?? n.tx : n.tx) * spacing, y: (upright ? n.uy ?? n.ty : n.ty) * spacing } : null;
@@ -799,8 +811,19 @@ export function Stage({ model, edgeMarks = null, place = "catalog", label = "the
       </defs>
       {prefs?.grid !== false && <rect className="k-grid" data-skip="" width="100%" height="100%" fill="url(#k-dots)"/>}
       <g ref={worldRef} className={selected ? "k-world focus" : "k-world"}>
+        {/* A frame round each of a graph's two lists, under everything. */}
+        <g className="k-frames">
+          {model.nodes.filter((n) => model.nodes.some((x) => x.group === n.id)).map((h) => (
+            <rect
+              key={h.id}
+              rx="10"
+              ref={(el) => (el ? els.current.frames.set(h.id, el) : els.current.frames.delete(h.id))}
+              className={"k-frame" + (lit.has(h.id) ? " hl" : "")}
+            />
+          ))}
+        </g>
         <g className="k-edges">
-          {model.edges.map((e) => (
+          {model.edges.filter((e) => !e.hidden).map((e) => (
             <path
               key={e.id}
               ref={(el) => (el ? els.current.edges.set(e.id, el) : els.current.edges.delete(e.id))}

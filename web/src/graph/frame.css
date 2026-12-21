@@ -52,8 +52,10 @@
 .k-edge.decl { stroke-dasharray: 5 3; }
 .k-edge.sub { stroke: var(--dim); stroke-dasharray: 1 3; }
 .k-edge.inst { stroke: var(--cool); stroke-opacity: 0.55; stroke-dasharray: 2 2; }
-/* A graph's two lists: the columns sit beside their hub, so the lines to them stay faint until one is selected. */
-.k-edge.list:not(.hl) { stroke-opacity: 0.5; }
+/* A graph's two lists: a frame holds each hub and its leaves (the frame, not a line per leaf,
+   says a leaf is in the list). */
+.k-frame { fill: var(--box); fill-opacity: 0.3; stroke: var(--border-bright); stroke-dasharray: 4 4; stroke-width: 1; }
+.k-frame.hl { stroke: var(--accent); stroke-opacity: 0.6; }
 /* Two graphs compared: what only A holds, what only B holds. */
 .k-edge.gone { stroke: var(--hot); stroke-opacity: 0.55; }
 .k-edge.new { stroke: var(--ok); stroke-opacity: 0.65; }

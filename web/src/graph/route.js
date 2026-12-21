@@ -1014,3 +1014,25 @@ export function farLabels(hubs, k, first = new Set(), selected = null) {
   });
   return declutter(labels, []);
 }
+
+/**
+ * The frame round each list: its hub and every box whose `group` names that hub, grown by
+ * `pad`. `nodes` is a Map id → {x, y, w, h, group?}. Returns a Map hub id → {x0, y0, x1, y1}.
+ */
+export function groupFrames(nodes, pad = 14) {
+  const out = new Map();
+  const grow = (id, n) => {
+    const f = out.get(id) ?? { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    f.x0 = Math.min(f.x0, n.x - n.w / 2 - pad);
+    f.y0 = Math.min(f.y0, n.y - n.h / 2 - pad);
+    f.x1 = Math.max(f.x1, n.x + n.w / 2 + pad);
+    f.y1 = Math.max(f.y1, n.y + n.h / 2 + pad);
+    out.set(id, f);
+  };
+  for (const n of nodes.values()) {
+    if (!n.group) continue;
+    if (!out.has(n.group) && nodes.get(n.group)) grow(n.group, nodes.get(n.group));
+    grow(n.group, n);
+  }
+  return out;
+}
