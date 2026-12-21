@@ -179,6 +179,48 @@ fn code_label(code: &str) -> Option<&'static str> {
     })
 }
 
+/// Deliberate refusals that pgRDF still raises as XX000, by the start of their message (and,
+/// where the message names a graph in the middle, a part it always holds). The engine's guide
+/// (chapter 8, "XX000 means a defect, with named exceptions") lists six and says to treat
+/// them as refusals and any other XX000 as a defect; validate's strict refusal of an
+/// unenforced constraint component is raised the same way and is not listed yet (0.6.44).
+const XX000_REFUSALS: &[(&str, Option<&str>, &str)] = &[
+    ("load_turtle: turtle parse error", None, "parse_error"),
+    ("parse_trig: quad parse error", None, "parse_error"),
+    ("parse_nquads: quad parse error", None, "parse_error"),
+    ("load_turtle: failed to open", None, "file_not_opened"),
+    (
+        "validate: shapes graph ",
+        Some("declares no SHACL target"),
+        "no_shacl_target",
+    ),
+    (
+        "validate: unenforced constraint component",
+        None,
+        "unenforced_constraint",
+    ),
+    (
+        "pgrdf staged loader requires pgrdf in shared_preload_libraries",
+        None,
+        "loader_not_preloaded",
+    ),
+    (
+        "pgRDF#117: canonicalization budget exceeded",
+        None,
+        "canonicalization_budget",
+    ),
+];
+
+/// The label of an XX000 that is one of the engine's deliberate refusals; None for a defect.
+fn deliberate_xx000(message: &str) -> Option<&'static str> {
+    XX000_REFUSALS
+        .iter()
+        .find(|(start, holds, _)| {
+            message.starts_with(start) && holds.is_none_or(|h| message.contains(h))
+        })
+        .map(|(_, _, label)| *label)
+}
+
 fn line(key: &str, value: Option<&str>) -> String {
     match value {
         Some(v) if !v.is_empty() => format!("{key:<10}{v}\n"),
@@ -214,6 +256,9 @@ pub fn to_outcome<T>(failure: &Failure, door: &str) -> Outcome<T> {
             let hint = nonempty(&e.hint);
             let detail = nonempty(&e.detail);
             let label = code.and_then(|c| {
+                if c == "XX000" {
+                    return deliberate_xx000(&e.message);
+                }
                 let class = &c[..2];
                 if class == "XX" {
                     None
@@ -327,6 +372,51 @@ mod tests {
     fn class_xx_is_a_fault() {
         let f = fault(to_outcome(&db("XX000", "internal error"), "bench"));
         assert_eq!(f.sqlstate.as_deref(), Some("XX000"));
+    }
+
+    /// pgRDF's guide names the XX000s that are refusals; measured on 0.6.44 through
+    /// pgrdf_validate, the no-target one arrived as a fault ("no verdict was reached").
+    #[test]
+    fn an_xx000_the_engine_names_as_a_refusal_is_one_and_any_other_stays_a_fault() {
+        let no_target = "validate: shapes graph 126030 declares no SHACL target (6 triples). Nothing would be selected, so a verdict would be vacuous — a missing or wrong graph id reports the same `conforms:true` as a clean validation. Re-run with strict => false to accept a vacuous pass.";
+        let r = refusal(to_outcome(&db("XX000", no_target), "bench"));
+        assert_eq!(
+            (r.sqlstate.as_deref(), r.class.as_deref()),
+            (Some("XX000"), Some("no_shacl_target"))
+        );
+        assert!(
+            r.text
+                .starts_with("REFUSED   no_shacl_target · SQLSTATE XX000\n")
+        );
+        for (message, label) in [
+            ("load_turtle: turtle parse error at line 3", "parse_error"),
+            ("parse_nquads: quad parse error: bad IRI", "parse_error"),
+            ("load_turtle: failed to open /x.ttl", "file_not_opened"),
+            (
+                "validate: unenforced constraint component sh:sparql",
+                "unenforced_constraint",
+            ),
+            (
+                "pgRDF#117: canonicalization budget exceeded (n=9)",
+                "canonicalization_budget",
+            ),
+        ] {
+            let r = refusal(to_outcome(&db("XX000", message), "bench"));
+            assert_eq!(r.class.as_deref(), Some(label), "{message}");
+        }
+        // The same words anywhere but the start, or the start without its part, are a defect.
+        for message in [
+            "internal: validate: shapes graph 1 declares no SHACL target",
+            "validate: shapes graph 1 could not be read",
+            "load_turtle: unexpected state",
+        ] {
+            fault(to_outcome(&db("XX000", message), "bench"));
+        }
+        // Only XX000: another code in class XX is a fault whatever it says.
+        fault(to_outcome(
+            &db("XX001", "load_turtle: turtle parse error"),
+            "bench",
+        ));
     }
 
     #[test]
