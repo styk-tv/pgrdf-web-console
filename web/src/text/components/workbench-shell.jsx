@@ -30,8 +30,8 @@ function WorkbenchShell({
     { key: "sql", label: "SQL" },
   ];
   const panelButtons = [
-    { key: "left", label: "Left", ariaLabel: "Toggle left panel", icon: "left" },
-    { key: "bottom", label: "Bottom", ariaLabel: "Toggle bottom tray", icon: "bottom" },
+    { key: "left", label: "Left panel", ariaLabel: "Toggle left panel", icon: "left" },
+    { key: "bottom", label: "Bottom tray", ariaLabel: "Toggle bottom tray", icon: "bottom" },
     { key: "right", label: "Inspector", ariaLabel: "Toggle inspector", icon: "right" },
   ];
 
@@ -69,11 +69,11 @@ function WorkbenchShell({
             key={panel.key}
             type="button"
             aria-label={panel.ariaLabel}
+            title={panel.label}
             aria-pressed={panels[panel.key] ? "true" : "false"}
             onClick={() => onTogglePanel(panel.key)}
           >
             <PanelIcon side={panel.icon}/>
-            <span>{panel.label}</span>
           </button>
         ))}
       </div>

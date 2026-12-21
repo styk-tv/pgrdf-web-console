@@ -144,8 +144,9 @@ button { font-family: inherit; color: inherit; }
 .panel-strip button {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 8px;
+  justify-content: center;
+  width: 24px;
+  padding: 0;
 }
 
 .panel-strip button[aria-pressed="true"] {
@@ -1237,16 +1238,6 @@ button { font-family: inherit; color: inherit; }
 
 @media (max-width: 1180px) {
   .sub-meta {
-    display: none;
-  }
-
-  .panel-strip button {
-    justify-content: center;
-    width: 24px;
-    padding: 0;
-  }
-
-  .panel-strip button span {
     display: none;
   }
 }
