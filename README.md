@@ -141,7 +141,10 @@ docker run --rm --read-only -p 127.0.0.1:3303:3303 \
 ```
 
 The image runs as non-root on a distroless base, and its root filesystem can be read-only.
-`--health` is a built-in health probe.
+`--health` is a built-in health probe: it asks the running server's `/api/health` over plain
+TCP, so it works in an image with no shell, no curl and no CA certificates. It says the server
+answers, not that the database does; `/api/door` reports the database. `--version` prints the
+name and version and exits.
 
 The console listens on `0.0.0.0` only if one of these holds:
 

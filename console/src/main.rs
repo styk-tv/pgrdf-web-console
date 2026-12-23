@@ -28,6 +28,12 @@ fn say(line: &str) {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    // `--version`: the name and version, then exit. A release gate compares it with the tag,
+    // so it needs no settings and starts nothing.
+    if matches!(std::env::args().nth(1).as_deref(), Some("--version" | "-V")) {
+        println!("{CORE_NAME} {CORE_VERSION}");
+        return ExitCode::SUCCESS;
+    }
     let env: HashMap<String, String> = std::env::vars().collect();
     // `--health`: ask the running server whether it is up, then exit (container health checks).
     if std::env::args().nth(1).as_deref() == Some("--health") {
