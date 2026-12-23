@@ -137,17 +137,16 @@ described in [`console/doors/example.env`](console/doors/example.env).
 ### In a container
 
 **With PostgreSQL and pgRDF, in one `docker run`.** The
-[oci-germination](https://github.com/sporaxis-com/oci-germination#pgrdf-with-its-console-one-docker-run)
-project publishes an attested image that holds PostgreSQL 18, pgRDF and this console, already
-connected to each other:
+[pgrdf-pkg](https://github.com/styk-tv/pgrdf-pkg#readme) project publishes an attested image
+that holds PostgreSQL 18, pgRDF and this console, already connected to each other:
 
 ```sh
-docker run -d --name pgrdf -p 127.0.0.1:3303:3303 ghcr.io/sporaxis-com/ociger-pg18-pgrdf-console:v0.1.0
+docker run -d --name pgrdf -p 127.0.0.1:3303:3303 ghcr.io/styk-tv/pgrdf
 ```
 
 Then open <http://localhost:3303/>; agents connect to `http://localhost:3303/mcp`. The console
 in it is read-only and asks for no login, so keep the port on `127.0.0.1`. Its page has the
-digests and how to verify them.
+version tags, the digests, how to verify them, and how to load data.
 
 **The console alone**, to put in front of a database you already run:
 
