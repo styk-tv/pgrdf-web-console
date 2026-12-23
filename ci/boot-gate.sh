@@ -13,7 +13,7 @@
 #
 # Needs docker, curl and jq; readelf for the binary facts (skipped with a note without it).
 #
-#   IMAGE=pgrdf-console:gate VERSION=0.5.4 PGRDF_FILES=/path/to/bundle ci/boot-gate.sh
+#   IMAGE=pgrdf-console:gate VERSION=0.5.5 PGRDF_FILES=/path/to/bundle ci/boot-gate.sh
 #
 # Environment:
 #   IMAGE          the image to gate (required)

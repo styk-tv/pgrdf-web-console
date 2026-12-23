@@ -1,6 +1,6 @@
 [package]
 name = "pgrdf-console"
-version = "0.5.4"
+version = "0.5.5"
 edition = "2024"
 license = "MIT"
 description = "Web console and MCP endpoint for pgRDF, the PostgreSQL RDF extension"
