@@ -11,7 +11,6 @@ use pgrdf_console::core::db::Backend;
 use pgrdf_console::core::door::Door;
 use pgrdf_console::core::emissions::Emissions;
 use pgrdf_console::core::gate::{CORE_NAME, CORE_VERSION, Core};
-use pgrdf_console::core::outcome::Outcome;
 use pgrdf_console::core::pg::PgBackend;
 use pgrdf_console::core::toolkit::call::ToolEnv;
 use pgrdf_console::core::toolkit::{Toolkit, tools};
@@ -20,6 +19,7 @@ use pgrdf_console::server::auth::OAuth;
 use pgrdf_console::server::health;
 use pgrdf_console::server::http::{ServerOptions, app};
 use pgrdf_console::server::settings::read_server_settings;
+use pgrdf_console::server::startup;
 use tokio_util::sync::CancellationToken;
 
 fn say(line: &str) {
@@ -178,33 +178,17 @@ async fn main() -> ExitCode {
         say(&format!("mcp: {note}"));
     }
 
-    // Say at once what this door faces. The server stays up either way: the page shows the same.
+    // Say at once what this door faces, and keep asking until the database answers: a console
+    // may start before its PostgreSQL. The server stays up either way: the page shows the same.
     let c = core.clone();
-    tokio::spawn(async move {
-        match c.identity(&CancellationToken::new()).await {
-            Outcome::Result { data: id, .. } => say(&format!(
-                "database: pgRDF {} ({}) · role {} {}{}",
-                id.engine.version,
-                if id.engine.citable {
-                    "citable"
-                } else {
-                    "NOT CITABLE"
-                },
-                id.role.connected_as,
-                id.role.verdict,
-                if id.floor.met {
-                    String::new()
-                } else {
-                    format!(
-                        " · the graph list and the glance need pgRDF {} and are refused; the tools run",
-                        id.floor.required
-                    )
-                }
-            )),
-            Outcome::Refusal(r) => say(&format!("database: {}", r.message)),
-            Outcome::Fault(f) => say(&format!("database: {}", f.message)),
-        }
-    });
+    tokio::spawn(startup::announce(
+        move || {
+            let c = c.clone();
+            async move { startup::word(&c.identity(&CancellationToken::new()).await) }
+        },
+        say,
+        startup::pause,
+    ));
 
     let shutdown = async {
         let ctrl_c = tokio::signal::ctrl_c();

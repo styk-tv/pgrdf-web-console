@@ -111,6 +111,33 @@ async fn a_write_tool_on_a_read_only_door_is_refused_before_it_sends_anything() 
     assert!(statements(&b).iter().all(|s| s == "rollback"));
 }
 
+/// The refusal must be true on any database, also one where pgRDF is the only extension:
+/// it says what this console is and how to write, and names pgCK only as a case.
+#[tokio::test]
+async fn the_read_only_refusal_fits_a_database_with_no_other_application() {
+    let (k, _) = kit_on(read_only(), vec![]);
+    let r = refused(call(&k, "graph_create", json!({"iri": "urn:g"})).await);
+    for wrong in ["another application", "kernel", "I22", "substrate"] {
+        assert!(
+            !r.message.contains(wrong),
+            "claims '{wrong}' about a database it has not looked at: {}",
+            r.message
+        );
+    }
+    assert!(
+        r.message.contains("PGRDF_POSTURE=read-only"),
+        "{}",
+        r.message
+    );
+    assert!(r.message.contains("Nothing was changed"), "{}", r.message);
+    let cure = r.cure.as_deref().unwrap_or_default();
+    assert!(cure.contains("full posture"), "{cure}");
+    assert!(
+        cure.contains("Where pgCK governs"),
+        "pgCK only as a case: {cure}"
+    );
+}
+
 // ── graph_op ─────────────────────────────────────────────────────────────────
 
 #[tokio::test]

@@ -6,6 +6,7 @@ pub mod health;
 pub mod http;
 pub mod mcp;
 pub mod settings;
+pub mod startup;
 
 #[cfg(test)]
 mod http_tests;

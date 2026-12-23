@@ -454,12 +454,12 @@ impl Toolkit {
             if writes && self.env.read_only() {
                 return Err(PolicyRefusal::new(
                     format!(
-                        "{} refused: {} is a read-only door.\nThis database belongs to another application, which manages its own writes; pgRDF access here is SELECT so you can read and compare. A write through pgRDF carries no identity — it would land unattributed in a kernel-governed substrate (I22).",
+                        "{} refused: {} is a read-only door.\nThis console runs in read-only posture (PGRDF_POSTURE=read-only): it reads, and it refuses every tool that would write. Nothing was changed.",
                         t.name, self.env.door
                     ),
                     "read-only posture",
                 )
-                .cure("read and compare here; write through a full-posture door, or seal through the pgCK door where the act gets an identity")
+                .cure("read and compare here. To write: a console in full posture, or the database's own tools (psql). Where pgCK governs this database, write through its door, where the act gets an identity")
                 .into());
             }
             (t.run)(call, args).await
