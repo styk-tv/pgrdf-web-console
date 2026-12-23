@@ -72,6 +72,7 @@ ARG REVISION
 LABEL org.opencontainers.image.title="pgrdf-console" \
       org.opencontainers.image.description="Web console and MCP endpoint for pgRDF, the PostgreSQL RDF extension: one binary serving the UI, /api and /mcp" \
       org.opencontainers.image.source="https://github.com/styk-tv/pgrdf-web-console" \
+      org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
 COPY --from=build /out/pgrdf-console /pgrdf-console

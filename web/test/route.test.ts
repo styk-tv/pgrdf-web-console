@@ -262,7 +262,7 @@ test("far out, colliding hub names keep the door, then the selection's, then the
 
 test("far out, the selection's lit graphs share the room with the hubs: the selection's own name always stays, a crowd is thinned", async () => {
   const { farLabels } = await import("../src/graph/route.js");
-  const g = (id: string, x: number, y: number, asserted: number) => ({ id, kind: "graph", x, y, w: 160, h: 30, short: "onto-model:file:abcdef0123", graph: { asserted } });
+  const g = (id: string, x: number, y: number, asserted: number) => ({ id, kind: "graph", x, y, w: 160, h: 30, short: "model:file:abcdef0123", graph: { asserted } });
   const sel = g("sel", 0, 0, 1);
   const crowd = [g("a", 4, 3, 50), g("b", 8, 6, 40), g("far", 4000, 4000, 1)];
   const keep = farLabels([...crowd, sel], 0.3, new Set(["sel", "a", "b", "far"]), "sel");

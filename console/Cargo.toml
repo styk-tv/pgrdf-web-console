@@ -2,6 +2,10 @@
 name = "pgrdf-console"
 version = "0.5.4"
 edition = "2024"
+license = "MIT"
+description = "Web console and MCP endpoint for pgRDF, the PostgreSQL RDF extension"
+repository = "https://github.com/styk-tv/pgrdf-web-console"
+publish = false
 
 [dependencies]
 async-trait = "0.1.92"

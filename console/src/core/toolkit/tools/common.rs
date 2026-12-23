@@ -867,7 +867,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            locale_cmp("onto-model:file:5e3", "onto-model:file:c69"),
+            locale_cmp("model:file:5e3", "model:file:c69"),
             Ordering::Less
         );
     }

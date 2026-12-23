@@ -190,3 +190,7 @@ Layout:
   - `src/graph/`: graph mode;
   - `src/text/`: text mode;
   - `src/lib/`: the API client and shared helpers.
+
+## Licence
+
+MIT. See [`LICENSE`](LICENSE).

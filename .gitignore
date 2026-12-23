@@ -10,11 +10,6 @@ __pycache__/
 .venv/
 venv/
 
-# compose runtime data + operator-supplied extension binaries (see NOTES.md)
-compose/pg-data*/
-compose/extensions/lib/*.so
-compose/extensions/share/extension/pgrdf--*.sql
-
 # test / playwright output
 test-results/
 playwright-report/

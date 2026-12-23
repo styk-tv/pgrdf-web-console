@@ -3,16 +3,16 @@ import { test } from 'node:test';
 // @ts-expect-error — the UI is plain JavaScript with no type declarations
 import { classModel, crumb, drillable, drillQueries, iriModel, isIri, PER_HUB, schemaModel, zoomPage } from '../src/graph/drill.js';
 
-const G = 'urn:ds41f:predict:390';
+const G = 'urn:demo:predict:390';
 
 test('every drill query names its graph, so it never reads the union of all graphs', () => {
   for (const q of [
-    drillQueries.instances(G, 'urn:ds41f#RouteFamily'),
-    drillQueries.out(G, 'urn:ds41f/C.L0.E0'),
-    drillQueries.in(G, 'urn:ds41f/C.L0.E0'),
-    drillQueries.uses(G, 'urn:ds41f#to'),
-    drillQueries.degreeOut(G, 'urn:ds41f/C.L0.E0'),
-    drillQueries.degreeIn(G, 'urn:ds41f/C.L0.E0'),
+    drillQueries.instances(G, 'urn:demo#RouteFamily'),
+    drillQueries.out(G, 'urn:demo/C.L0.E0'),
+    drillQueries.in(G, 'urn:demo/C.L0.E0'),
+    drillQueries.uses(G, 'urn:demo#to'),
+    drillQueries.degreeOut(G, 'urn:demo/C.L0.E0'),
+    drillQueries.degreeIn(G, 'urn:demo/C.L0.E0'),
   ]) {
     assert.match(q, new RegExp(`GRAPH <${G}>`));
     assert.match(q, /LIMIT \d+$/);
@@ -26,7 +26,7 @@ test('a name SPARQL cannot write is not drilled into', () => {
 });
 
 test('a term is an IRI only when it has a scheme and no spaces', () => {
-  assert.equal(isIri('urn:ds41f#to'), true);
+  assert.equal(isIri('urn:demo#to'), true);
   assert.equal(isIri('http://www.w3.org/1999/02/22-rdf-syntax-ns#type'), true);
   assert.equal(isIri('code'), false);
   assert.equal(isIri('type User struct { Name'), false);
@@ -37,14 +37,14 @@ test('a term is an IRI only when it has a scheme and no spaces', () => {
 test('the schema level: the graph in the middle, a hub for classes and one for predicates', () => {
   const m = schemaModel(
     { iri: G, asserted: 486350 },
-    [['urn:ds41f#NextLink', 80718], ['urn:ds41f#RouteFamily', 16]],
-    [['urn:ds41f#to', 80718]],
+    [['urn:demo#NextLink', 80718], ['urn:demo#RouteFamily', 16]],
+    [['urn:demo#to', 80718]],
   );
   const ids = m.nodes.map((n: { id: string }) => n.id);
-  assert.deepEqual(ids, ['c', 'h:classes', 'class:urn:ds41f#NextLink', 'class:urn:ds41f#RouteFamily', 'h:predicates', 'pred:urn:ds41f#to']);
+  assert.deepEqual(ids, ['c', 'h:classes', 'class:urn:demo#NextLink', 'class:urn:demo#RouteFamily', 'h:predicates', 'pred:urn:demo#to']);
   assert.equal(m.nodes[0].kind, 'door');
-  const big = m.nodes.find((n: { id: string }) => n.id === 'class:urn:ds41f#NextLink');
-  const small = m.nodes.find((n: { id: string }) => n.id === 'class:urn:ds41f#RouteFamily');
+  const big = m.nodes.find((n: { id: string }) => n.id === 'class:urn:demo#NextLink');
+  const small = m.nodes.find((n: { id: string }) => n.id === 'class:urn:demo#RouteFamily');
   assert.equal(big.label, 'NextLink');
   assert.ok(big.size > small.size, 'the bigger class has the longer bar');
   assert.ok(m.edges.every((e: { from: string; to: string }) => ids.includes(e.from) && ids.includes(e.to)));
@@ -58,7 +58,7 @@ test('the schema level before its parts arrive is only the graph', () => {
 });
 
 test('the class level: instances point at their class, each drawn once', () => {
-  const m = classModel(G, 'urn:ds41f#RouteFamily', 16, [{ s: 'urn:ds41f/Y.k16.j0' }, { s: 'urn:ds41f/Y.k16.j1' }, { s: 'urn:ds41f/Y.k16.j0' }]);
+  const m = classModel(G, 'urn:demo#RouteFamily', 16, [{ s: 'urn:demo/Y.k16.j0' }, { s: 'urn:demo/Y.k16.j1' }, { s: 'urn:demo/Y.k16.j0' }]);
   assert.equal(m.nodes.filter((n: { id: string }) => n.id !== 'page').length, 3);
   assert.equal(m.nodes.at(-1).id, 'page', '13 not read yet: a box for the next page');
   assert.equal(m.nodes[0].sub, '2 of 16 shown');
@@ -71,31 +71,31 @@ test('the class level: instances point at their class, each drawn once', () => {
 });
 
 test('the IRI level: links out through a hub per predicate, links in through another', () => {
-  const me = 'urn:ds41f/C.L0.E0';
+  const me = 'urn:demo/C.L0.E0';
   const m = iriModel(
     G, me,
     [
-      { p: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type', o: 'urn:ds41f#ContextLabel' },
-      { p: 'urn:ds41f#domain', o: 'code' },
-      { p: 'urn:ds41f#strongestFor', o: '    ' },
-      { p: 'urn:ds41f#strongestFor', o: '   ' },
-      { p: 'urn:ds41f#self', o: me },
+      { p: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type', o: 'urn:demo#ContextLabel' },
+      { p: 'urn:demo#domain', o: 'code' },
+      { p: 'urn:demo#strongestFor', o: '    ' },
+      { p: 'urn:demo#strongestFor', o: '   ' },
+      { p: 'urn:demo#self', o: me },
     ],
-    [{ s: 'urn:ds41f/L0.E0', p: 'urn:ds41f#of' }, { s: 'urn:ds41f#ContextLabel', p: 'urn:ds41f#sees' }],
+    [{ s: 'urn:demo/L0.E0', p: 'urn:demo#of' }, { s: 'urn:demo#ContextLabel', p: 'urn:demo#sees' }],
   );
   const byId = new Map(m.nodes.map((n: { id: string }) => [n.id, n]));
-  assert.equal(byId.get('h:out:urn:ds41f#strongestFor').val, '2');
-  assert.equal(byId.get('h:in:urn:ds41f#of').label, '← of');
-  assert.equal(byId.get('t:urn:ds41f#ContextLabel').role, 'iri', 'met out and in, drawn once');
+  assert.equal(byId.get('h:out:urn:demo#strongestFor').val, '2');
+  assert.equal(byId.get('h:in:urn:demo#of').label, '← of');
+  assert.equal(byId.get('t:urn:demo#ContextLabel').role, 'iri', 'met out and in, drawn once');
   assert.equal(m.nodes.filter((n: { role: string }) => n.role === 'lit').length, 3);
-  assert.ok(m.edges.some((e: { from: string; to: string }) => e.from === 'h:out:urn:ds41f#self' && e.to === 'c'), 'a link to itself goes back to the middle');
-  assert.ok(m.edges.some((e: { from: string; to: string }) => e.from === 't:urn:ds41f/L0.E0' && e.to === 'h:in:urn:ds41f#of'));
+  assert.ok(m.edges.some((e: { from: string; to: string }) => e.from === 'h:out:urn:demo#self' && e.to === 'c'), 'a link to itself goes back to the middle');
+  assert.ok(m.edges.some((e: { from: string; to: string }) => e.from === 't:urn:demo/L0.E0' && e.to === 'h:in:urn:demo#of'));
 });
 
 test('the trail names each level by its local name', () => {
   assert.equal(crumb({ kind: 'schema', graph: G }), '390');
-  assert.equal(crumb({ kind: 'class', graph: G, cls: 'urn:ds41f#RouteFamily' }), 'RouteFamily');
-  assert.equal(crumb({ kind: 'iri', graph: G, iri: 'urn:ds41f/Y.k16.j0' }), 'Y.k16.j0');
+  assert.equal(crumb({ kind: 'class', graph: G, cls: 'urn:demo#RouteFamily' }), 'RouteFamily');
+  assert.equal(crumb({ kind: 'iri', graph: G, iri: 'urn:demo/Y.k16.j0' }), 'Y.k16.j0');
 });
 
 test('a predicate with many links shows PER_HUB of them and one box for the rest', () => {
@@ -116,8 +116,8 @@ test('the trail goes into the address and comes back out the same', async () => 
   const { trailToSearch, trailFromSearch } = await import('../src/graph/drill.js');
   const trail = [
     { kind: 'schema', graph: G },
-    { kind: 'class', graph: G, cls: 'urn:ds41f#RouteFamily' },
-    { kind: 'iri', graph: G, iri: 'urn:ds41f/Y.k16.j0' },
+    { kind: 'class', graph: G, cls: 'urn:demo#RouteFamily' },
+    { kind: 'iri', graph: G, iri: 'urn:demo/Y.k16.j0' },
   ];
   const search = trailToSearch('?graph=keep', trail);
   assert.match(search, /^\?graph=keep&at=g%3A/);
@@ -365,7 +365,7 @@ test('two graphs compared: sides, the boxes that changed, and the trail in the a
 
 test('two graphs with the same short name are told apart by where they differ', async () => {
   const { distinctNames } = await import('../src/graph/drill.js');
-  assert.deepEqual(distinctNames('urn:autopilot:slot:evo:shapes', 'urn:autopilot:slot:probe-record:shapes'), ['evo', 'probe-record']);
+  assert.deepEqual(distinctNames('urn:acme:slot:evo:shapes', 'urn:acme:slot:probe-record:shapes'), ['evo', 'probe-record']);
   assert.deepEqual(distinctNames('urn:x:a', 'urn:y:b'), ['a', 'b']);
   assert.deepEqual(distinctNames('http://e.org/v1/onto.ttl', 'http://e.org/v2/onto.ttl'), ['v1', 'v2']);
 });
@@ -509,14 +509,14 @@ test('a long literal is cut at its end, a long name in its middle', async () => 
 test('a namespace lists the graphs it gathers, biggest first', async () => {
   const { graphsUnder, catalogModel } = await import('../src/graph/model.js');
   const gs = [
-    { iri: 'urn:ds41f:routes:p1', asserted: 5 },
-    { iri: 'urn:ds41f:routes:p2', asserted: 50 },
-    { iri: 'urn:ds41f:atlas:0.9', asserted: 7 },
+    { iri: 'urn:demo:routes:p1', asserted: 5 },
+    { iri: 'urn:demo:routes:p2', asserted: 50 },
+    { iri: 'urn:demo:atlas:0.9', asserted: 7 },
     { iri: 'urn:other:x', asserted: 1 },
   ];
   const ns = catalogModel(gs, null).nodes.find((n: { kind: string; count: number }) => n.kind === 'ns' && n.count === 2);
   assert.ok(ns, 'a namespace of two graphs');
-  assert.deepEqual(graphsUnder(gs, ns.ns).map((g: { iri: string }) => g.iri), ['urn:ds41f:routes:p2', 'urn:ds41f:routes:p1']);
+  assert.deepEqual(graphsUnder(gs, ns.ns).map((g: { iri: string }) => g.iri), ['urn:demo:routes:p2', 'urn:demo:routes:p1']);
   assert.equal(graphsUnder(gs, 'urn:nothing:').length, 0);
 });
 
@@ -633,12 +633,12 @@ test('a summary being counted for the first time says so: computing, never absen
 test('the two lists: each hub frames its own leaves; the lines that only say "in this list" are kept but not drawn', () => {
   const m = schemaModel(
     { iri: G, asserted: 486350 },
-    [['urn:ds41f#NextLink', 80718], ['urn:ds41f#RouteFamily', 16]],
-    [['urn:ds41f#to', 80718]],
+    [['urn:demo#NextLink', 80718], ['urn:demo#RouteFamily', 16]],
+    [['urn:demo#to', 80718]],
   );
   const leaf = (id: string) => m.nodes.find((n: { id: string }) => n.id === id);
-  assert.equal(leaf('class:urn:ds41f#NextLink').group, 'h:classes');
-  assert.equal(leaf('pred:urn:ds41f#to').group, 'h:predicates');
+  assert.equal(leaf('class:urn:demo#NextLink').group, 'h:classes');
+  assert.equal(leaf('pred:urn:demo#to').group, 'h:predicates');
   assert.equal(leaf('h:classes').group, undefined, 'the hub heads its frame');
   const member = m.edges.filter((e: { from: string }) => e.from.startsWith('h:'));
   assert.equal(member.length, 3);
