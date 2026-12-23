@@ -1,0 +1,342 @@
+name: release
+
+# The only way an image of the console is published (PROVENANCE.md).
+#
+#   push of a tag vX.Y.Z  → check → build + boot gate on both architectures → push →
+#                           attest each architecture → index → attest the index →
+#                           verify every attestation → anonymous pull → LATEST.md
+#   run by hand (dry run) → check → build + boot gate on both architectures, nothing pushed
+#
+# Nothing is pushed unless the boot gate passed on BOTH architectures, and LATEST.md moves
+# only after `gh attestation verify` accepted the index and both architecture manifests.
+
+on:
+  push:
+    tags: ["v*"]
+  # Run by hand from a branch: a dry run. It builds and gates both architectures and
+  # pushes nothing. Only a tag publishes.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/styk-tv/pgrdf-console
+  # The PostgreSQL the boot gate runs: the base pgRDF itself is released against, pinned by
+  # the digest of its multi-arch index (18.7 at this pin).
+  PG_IMAGE: docker.io/library/postgres:18-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+  # The attested pgRDF extension bundle the boot gate installs, per architecture, by digest
+  # (styk-tv/pgRDF LATEST.md). Its attestation is verified before it is used.
+  PGRDF_VERSION: "0.6.44"
+  PGRDF_REPO: styk-tv/pgRDF
+  PGRDF_BUNDLE_AMD64: ghcr.io/styk-tv/pgrdf-bundle@sha256:d173d2abc73c62d2aa5685bb73614a9f89e1fd9e65cf7baffe0e0efdd3bc70f4
+  PGRDF_BUNDLE_ARM64: ghcr.io/styk-tv/pgrdf-bundle@sha256:d6f0d5fe5b784a521d78891fb7b65b3ff0b5b2de513e7784934c3da3032a72eb
+
+jobs:
+  # ── What is being released, and whether the source is fit to release ──────────────────
+  check:
+    name: version
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read # to ask the registry whether this version already exists
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Resolve the version
+        id: v
+        run: |
+          set -euo pipefail
+          CARGO_VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' console/Cargo.toml | head -1)"
+          [ -n "${CARGO_VERSION}" ] || { echo "::error::no version in console/Cargo.toml"; exit 1; }
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+            case "${TAG}" in
+              v[0-9]*.[0-9]*.[0-9]*) ;;
+              *) echo "::error::'${TAG}' is not a release tag (vX.Y.Z)"; exit 1 ;;
+            esac
+            # The tag, the Cargo version and what the binary reports are one number.
+            [ "${TAG#v}" = "${CARGO_VERSION}" ] || { echo "::error::tag ${TAG} != console/Cargo.toml version ${CARGO_VERSION}: bump the version, commit, then tag"; exit 1; }
+            echo "publish=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "publish=false" >> "${GITHUB_OUTPUT}"
+          fi
+          echo "version=${CARGO_VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "version ${CARGO_VERSION} · publish $([ "${GITHUB_REF_TYPE}" = "tag" ] && echo yes || echo no)"
+
+      - name: A published version is never published again
+        if: steps.v.outputs.publish == 'true'
+        run: |
+          set -euo pipefail
+          VER="${{ steps.v.outputs.version }}"
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          if docker buildx imagetools inspect "${IMAGE}:${VER}" >/dev/null 2>&1; then
+            echo "::error::${IMAGE}:${VER} already exists. Versions are never reused: bump forward."
+            exit 1
+          fi
+
+  tests:
+    name: tests (the pinned build images)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Read the pinned build images from the Dockerfile
+        id: pins
+        run: |
+          set -euo pipefail
+          NODE_IMAGE="$(sed -n 's/^ARG NODE_IMAGE=\(.*@sha256:[0-9a-f]\{64\}\)$/\1/p' Dockerfile)"
+          RUST_IMAGE="$(sed -n 's/^ARG RUST_IMAGE=\(.*@sha256:[0-9a-f]\{64\}\)$/\1/p' Dockerfile)"
+          RUNTIME_IMAGE="$(sed -n 's/^ARG RUNTIME_IMAGE=\(.*@sha256:[0-9a-f]\{64\}\)$/\1/p' Dockerfile)"
+          for v in NODE_IMAGE RUST_IMAGE RUNTIME_IMAGE; do
+            [ -n "${!v}" ] || { echo "::error::${v} in the Dockerfile is not pinned by digest"; exit 1; }
+            echo "${v}=${!v}" >> "${GITHUB_OUTPUT}"
+          done
+
+      - name: UI tests and build
+        run: |
+          set -euo pipefail
+          docker run --rm -v "${PWD}:/src" -w /src/web "${{ steps.pins.outputs.NODE_IMAGE }}" \
+            sh -c 'npm ci --no-audit --no-fund && npm test && npm run build'
+
+      - name: Server format, lints and tests
+        run: |
+          set -euo pipefail
+          docker run --rm -v "${PWD}:/src" -w /src/console "${{ steps.pins.outputs.RUST_IMAGE }}" \
+            sh -c 'rustup component add rustfmt clippy >/dev/null && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked'
+
+  # ── Build each architecture on its own runner, gate it, then (on a tag) push and attest ──
+  build:
+    name: build + boot gate (${{ matrix.arch }})
+    needs: [check, tests]
+    strategy:
+      fail-fast: true
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Build the image
+        run: |
+          set -euo pipefail
+          # No buildx provenance or SBOM manifests: one plain image manifest per architecture,
+          # attested below with GitHub's signer instead.
+          docker buildx build --load --provenance=false --sbom=false \
+            --build-arg VERSION="${VERSION}" --build-arg REVISION="${GITHUB_SHA}" \
+            -t pgrdf-console:gate .
+
+      - name: Install ORAS
+        uses: oras-project/setup-oras@22ce207df3b08e061f537244349aac6ae1d214f6 # v1.2.4
+
+      - name: Fetch the attested pgRDF bundle (verified before use)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          BUNDLE="${{ matrix.arch == 'arm64' && env.PGRDF_BUNDLE_ARM64 || env.PGRDF_BUNDLE_AMD64 }}"
+          # An upstream artifact is consumed only after its provenance verifies.
+          gh attestation verify "oci://${BUNDLE}" --repo "${PGRDF_REPO}"
+          mkdir -p bundle/dl
+          oras pull "${BUNDLE}" -o bundle/dl
+          tar -xzf bundle/dl/*.tar.gz -C bundle/
+          DIR="bundle/pgrdf-${PGRDF_VERSION}-pg18-glibc-${{ matrix.arch }}"
+          [ -f "${DIR}/lib/pgrdf.so" ] || { echo "::error::unexpected bundle layout"; ls -la bundle; exit 1; }
+          echo "PGRDF_FILES=${PWD}/${DIR}" >> "${GITHUB_ENV}"
+
+      - name: Boot gate
+        run: |
+          set -euo pipefail
+          IMAGE=pgrdf-console:gate REVISION="${GITHUB_SHA}" GATE_OUT="${PWD}/gate.env" \
+            ci/boot-gate.sh
+          grep -q '^glibc_floor=GLIBC_' gate.env || { echo "::error::the gate did not measure the glibc floor"; exit 1; }
+          cat gate.env
+
+      - name: Push (tag only)
+        id: push
+        if: needs.check.outputs.publish == 'true'
+        run: |
+          set -euo pipefail
+          REF="${IMAGE}:${VERSION}-${{ matrix.arch }}"
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag pgrdf-console:gate "${REF}"
+          docker push "${REF}"
+          # The manifest for this architecture. If the daemon pushed an index around it,
+          # take the image manifest inside.
+          DESC="$(docker buildx imagetools inspect "${REF}" --format '{{json .Manifest}}')"
+          case "$(echo "${DESC}" | jq -r .mediaType)" in
+            *index*|*manifest.list*)
+              DIGEST="$(docker buildx imagetools inspect "${REF}" --raw | jq -r --arg a "${{ matrix.arch }}" '.manifests[] | select(.platform.os == "linux" and .platform.architecture == $a) | .digest')"
+              ;;
+            *)
+              DIGEST="$(echo "${DESC}" | jq -r .digest)"
+              ;;
+          esac
+          case "${DIGEST}" in
+            sha256:*) ;;
+            *) echo "::error::could not resolve the pushed manifest digest for ${REF}"; exit 1 ;;
+          esac
+          echo "digest=${DIGEST}" >> "${GITHUB_OUTPUT}"
+          echo "pushed ${REF} @ ${DIGEST}"
+
+      - name: Attest this architecture (tag only)
+        if: needs.check.outputs.publish == 'true'
+        uses: actions/attest-build-provenance@ef244123eb79f2f7a7e75d99086184180e6d0018 # v1.4.4
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+  # ── One name for both architectures ──────────────────────────────────────────────────
+  index:
+    name: index + attest
+    needs: [check, build]
+    if: needs.check.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    outputs:
+      index: ${{ steps.index.outputs.index }}
+      amd64: ${{ steps.index.outputs.amd64 }}
+      arm64: ${{ steps.index.outputs.arm64 }}
+    steps:
+      - name: Create the index
+        id: index
+        run: |
+          set -euo pipefail
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          resolve() {
+            local ref="${IMAGE}:${VERSION}-$1" desc
+            desc="$(docker buildx imagetools inspect "${ref}" --format '{{json .Manifest}}')"
+            case "$(echo "${desc}" | jq -r .mediaType)" in
+              *index*|*manifest.list*)
+                docker buildx imagetools inspect "${ref}" --raw | jq -r --arg a "$1" '.manifests[] | select(.platform.os == "linux" and .platform.architecture == $a) | .digest' ;;
+              *) echo "${desc}" | jq -r .digest ;;
+            esac
+          }
+          AMD64="$(resolve amd64)"
+          ARM64="$(resolve arm64)"
+          docker buildx imagetools create -t "${IMAGE}:${VERSION}" "${IMAGE}@${AMD64}" "${IMAGE}@${ARM64}"
+          INDEX="$(docker buildx imagetools inspect "${IMAGE}:${VERSION}" --format '{{json .Manifest}}' | jq -r .digest)"
+          # The index must name exactly the two manifests that were gated and attested.
+          RAW="$(docker buildx imagetools inspect "${IMAGE}:${VERSION}" --raw)"
+          for pair in "amd64 ${AMD64}" "arm64 ${ARM64}"; do
+            set -- ${pair}
+            GOT="$(echo "${RAW}" | jq -r --arg a "$1" '.manifests[] | select(.platform.os == "linux" and .platform.architecture == $a) | .digest')"
+            [ "${GOT}" = "$2" ] || { echo "::error::index names ${GOT} for $1, expected $2"; exit 1; }
+          done
+          {
+            echo "index=${INDEX}"
+            echo "amd64=${AMD64}"
+            echo "arm64=${ARM64}"
+          } >> "${GITHUB_OUTPUT}"
+          echo "index ${INDEX} · amd64 ${AMD64} · arm64 ${ARM64}"
+
+      - name: Both architectures are the same release
+        run: |
+          set -euo pipefail
+          # Same commit, same version, same C-library floor, same libraries on both
+          # architectures: what a downstream consumer compares before it pins.
+          facts() {
+            local ref="${IMAGE}@$2" cid
+            docker pull -q --platform "linux/$1" "${ref}" >/dev/null
+            echo "revision=$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "${ref}")"
+            echo "version=$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "${ref}")"
+            cid="$(docker create --platform "linux/$1" "${ref}")"
+            docker cp "${cid}:/pgrdf-console" "bin-$1" >/dev/null
+            docker rm "${cid}" >/dev/null
+            echo "glibc_floor=$(readelf --dyn-syms -W "bin-$1" | grep -o 'GLIBC_[0-9][0-9.]*' | sort -u -t_ -k2 -V | tail -1)"
+            echo "needed=$(readelf -d "bin-$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | grep -v '^ld-linux' | sort | tr '\n' ' ')"
+          }
+          facts amd64 "${{ steps.index.outputs.amd64 }}" > facts-amd64
+          facts arm64 "${{ steps.index.outputs.arm64 }}" > facts-arm64
+          cat facts-amd64
+          diff facts-amd64 facts-arm64 || { echo "::error::the two architectures differ"; exit 1; }
+          grep -qx "revision=${GITHUB_SHA}" facts-amd64 || { echo "::error::revision label is not this commit"; exit 1; }
+          grep -qx "version=${VERSION}" facts-amd64 || { echo "::error::version label is not ${VERSION}"; exit 1; }
+
+      - name: Attest the index
+        uses: actions/attest-build-provenance@ef244123eb79f2f7a7e75d99086184180e6d0018 # v1.4.4
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.index.outputs.index }}
+          push-to-registry: true
+
+  # ── Prove it the way a consumer would, then say so in LATEST.md ───────────────────────
+  # This job changes nothing in the registry, so it can be re-run on its own (for example
+  # after the package was made public).
+  verify:
+    name: verify + LATEST.md
+    needs: [check, index]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: read
+      attestations: read
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      INDEX: ${{ needs.index.outputs.index }}
+      AMD64: ${{ needs.index.outputs.amd64 }}
+      ARM64: ${{ needs.index.outputs.arm64 }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+
+      - name: Verify every attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          for d in "${INDEX}" "${AMD64}" "${ARM64}"; do
+            gh attestation verify "oci://${IMAGE}@${d}" --repo "${GITHUB_REPOSITORY}"
+          done
+
+      - name: Anyone can pull and run it
+        run: |
+          set -euo pipefail
+          docker logout ghcr.io >/dev/null 2>&1 || true
+          if ! docker pull -q "${IMAGE}@${INDEX}"; then
+            echo "::error::${IMAGE} cannot be pulled anonymously. Make the package public (the package's settings on GitHub → Change visibility), then re-run this job. LATEST.md was not advanced."
+            exit 1
+          fi
+          GOT="$(docker run --rm "${IMAGE}@${INDEX}" --version)"
+          [ "${GOT}" = "pgrdf-web-console ${VERSION}" ] || { echo "::error::--version says '${GOT}'"; exit 1; }
+          echo "anonymous pull + run: ${GOT}"
+
+      - name: Advance LATEST.md
+        run: |
+          set -euo pipefail
+          ci/render-latest.sh > LATEST.md
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add LATEST.md
+          if git diff --cached --quiet; then
+            echo "LATEST.md already current"
+            exit 0
+          fi
+          git commit -m "docs(latest): v${VERSION}, attestations verified"
+          git push origin main
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT: ${{ github.sha }}

@@ -1,9 +1,7 @@
-# syntax=docker/dockerfile:1
-#
 # The pgRDF console image: one Rust binary that serves the UI, /api and /mcp. Node is used to
 # build the UI and is not in the final image.
 #
-#   docker build -t pgrdf-console --build-arg VERSION=0.5.4 .
+#   docker build -t pgrdf-console --build-arg VERSION=0.5.4 --build-arg REVISION=$(git rev-parse HEAD) .
 #
 # Stages: web (Node: npm ci + vite build → web/dist) · build (Rust: the release binary, with
 # web/dist built into it) · runtime (distroless: the binary alone, CA certificates, non-root).
@@ -32,9 +30,11 @@
 # The root filesystem can be read-only (--read-only). Backups are written under $HOME/.cache:
 # mount a volume there to keep them (-v pgrdf-console-cache:/home/nonroot/.cache).
 
-ARG NODE_IMAGE=node:26-slim
-ARG RUST_IMAGE=rust:1.100-bookworm
-ARG RUNTIME_IMAGE=gcr.io/distroless/cc-debian12:nonroot
+# Every base is pinned by the digest of its multi-arch index, so both architectures of a
+# release build from the same images (PROVENANCE.md, rule 4). Move a pin on purpose, in a commit.
+ARG NODE_IMAGE=docker.io/library/node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
+ARG RUST_IMAGE=docker.io/library/rust:1.100-bookworm@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d
+ARG RUNTIME_IMAGE=gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
 
 # --- web: the UI, built and minified into /src/web/dist ---
 FROM ${NODE_IMAGE} AS web

@@ -113,7 +113,13 @@ switch it:
 ## Run it
 
 You need a pgRDF database and a role for the console named `pgrdf_mcp__<instance>`. The console
-checks at start that it is connected as that role.
+checks that it is connected as that role and refuses every call otherwise. Create the role as
+a superuser, in the database that holds pgRDF:
+
+```sh
+psql -v role=pgrdf_mcp__my_bench -f console/doors/role-read-only.sql   # reads only
+psql -v role=pgrdf_mcp__my_bench -f console/doors/role-full.sql        # then this, for a console that writes
+```
 
 ```sh
 cp console/doors/example.env console/doors/my-bench.env   # fill in the database and password
@@ -130,8 +136,11 @@ described in [`console/doors/example.env`](console/doors/example.env).
 
 ### In a container
 
+Released images are built, gated and attested on CI only. [`PROVENANCE.md`](PROVENANCE.md) has
+the rules and how to verify an image. To build one yourself:
+
 ```sh
-docker build -t pgrdf-console --build-arg VERSION=0.5.4 .
+docker build -t pgrdf-console --build-arg VERSION=0.5.4 --build-arg REVISION=$(git rev-parse HEAD) .
 docker run --rm --read-only -p 127.0.0.1:3303:3303 \
   -e PGRDF_HOST=db.example -e PGRDF_PORT=5432 -e PGRDF_DB=pgrdf \
   -e PGRDF_INSTANCE=my-bench -e PGRDF_PASSWORD=change-me \
@@ -145,6 +154,11 @@ The image runs as non-root on a distroless base, and its root filesystem can be 
 TCP, so it works in an image with no shell, no curl and no CA certificates. It says the server
 answers, not that the database does; `/api/door` reports the database. `--version` prints the
 name and version and exits.
+
+The console may start before its PostgreSQL. It stays up, says once in its log why the database
+did not answer, and keeps asking (every 30 seconds at the slowest) until it does; the log then
+says `database: pgRDF … · answered on try N`. Requests connect on their own, so nothing needs a
+restart.
 
 The console listens on `0.0.0.0` only if one of these holds:
 
